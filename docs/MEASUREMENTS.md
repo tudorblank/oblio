@@ -1,0 +1,319 @@
+# Oblio desktop measurements
+
+Baseline numbers for the restructure (docs/AUDIT.md task 0.2, also oblio-core step 0). Every later change made for
+performance is measured again with the same scenario and compared with the numbers here.
+
+## Machine and method
+
+- Laptop: Ryzen 7 5800H (8 cores, 16 threads), about 5.6 GiB usable RAM plus 5.6 GiB zram swap, screen eDP-1
+  1920x1080 at 165 Hz, scale 1. On battery, CPU governor `performance`.
+- Software: kernel 7.3.5-2-cachyos, Hyprland 0.57.2, Quickshell 0.3.2, Qt 6.12.0. Shell style Default = glass
+  (oblio-glass loaded).
+- Scripts: `.local-dev/measure/` (local, not in the repo), read-only, everything from `/proc`:
+  - `snap.sh [-i SEC] PID...`: CPU % over the interval (100 % = one core), RSS, PSS (`smaps_rollup`), swap, open
+    file descriptors, threads, context switches per second summed over all threads (voluntary + involuntary; the
+    stand-in for wakeups).
+  - `spawns.sh [-v] PID SECONDS`: child processes started by PID, by command. `/proc` is polled every 5 ms; a child
+    counts as PID's when its parent chain leads to PID, or when it carries PID's own `HL_INITIAL_WORKSPACE_TOKEN`
+    (Hyprland gives each app it starts its own token; children detached with a double fork keep it). A child that
+    lives less than one poll can be missed, so the system-wide fork count (`/proc/stat` "processes", which also
+    counts threads) is printed as a ceiling.
+  - `baseline.sh [-m MIN]`: the idle scenario against the running shell (`qs -p ~/.config/oblio-shell`, found by its
+    exact command line) and its parent Hyprland: one sample per minute plus the spawn watch the whole time.
+- Not available on this machine (nothing installed for this): strace, bpftrace, perf, pidstat, ltrace, smem,
+  valgrind, heaptrack, hyperfine. Frame times come from the nested runs (scenarios 2-12).
+
+## Scenarios
+
+### 1. Idle, 10 minutes, the user's bar
+
+2026-12-03 22:20-22:30, `baseline.sh -m 10`. The running session, nothing touched. Two windows open (terminals),
+the shell up for 3.5 hours. The bar is the user's (three islands: settings | brightness, volume, clock, workspaces,
+media, notifications, network, bluetooth, battery | power), dock at the bottom, Default style = glass. The user
+could have been at the machine; a second test session (nested Hyprland) was open but idle.
+
+| Per-minute samples (min / mean / max) | qs | Hyprland |
+|---|---|---|
+| CPU (% of one core) | 0.08 / 0.14 / 0.30 | 0.02 / 0.23 / 0.67 |
+| RSS (MiB) | 65.6 / 69.8 / 72.6 | 55.6 / 56.0 / 56.0 |
+| PSS (MiB) | 43.4 / 60.5 / 64.8 | 36.0 / 47.3 / 48.6 |
+| Swapped out (zram, MiB) | 225.4 / 225.8 / 227.8 | 77.9 / 77.9 / 77.9 |
+| Open fds | 76 (flat) | 166-172 |
+| Threads | 70 (flat) | 25 (flat) |
+| Context switches /s, all threads | 8.9 / 15.1 / 39.4 | 3.9 / 17.3 / 45.6 |
+
+- qs context switches by thread (mean /s): main thread 6.0, a QThread 4.3, Wayland event thread 2.4, thread pool 1.5,
+  render thread 0.3. After the first 4 minutes (screen quiet) qs settled at about 9-10 /s and Hyprland at about 4 /s.
+- Most of the shell's memory is in swap: about 226 MiB swapped against about 70 MiB resident, so RSS alone
+  understates its size (about 295 MiB in all). Hyprland: about 78 MiB swapped, 56 MiB resident.
+- Child processes started by qs: 160 in 600 s seen (16 per minute): `busctl` 79, `networkctl` 59, 21 that exited
+  before their command line could be read, all on the 6-second network timer (they start at x.62 s every 6 s). The
+  code runs 3 commands every 6 s (30 per minute: networkctl, busctl GetManagedObjects, and busctl GetOrderedNetworks
+  whenever a Wi-Fi station exists; see scenario 2), so about half were too short-lived for the 5 ms poll.
+  One `wl-copy` was the parallel test's, not the shell's. Hyprland started none. System-wide forks and clones:
+  1,788 in the 10 minutes.
+- An earlier 10-minute run (22:09, while the parallel test was busy: load average 9.9) gave qs 0.22 % CPU mean,
+  0.42 % max, 24 context switches /s mean; its child count is not used (it counted processes of a terminal the
+  dock had started).
+- The measuring script itself used about 13 % of one core (it lists `/proc` about 165 times a second).
+
+### Nested session: how scenarios 2-12 were measured
+
+2026-12-03, 22:34-22:55. All in one **nested session**: a second Hyprland running as a window inside the user's
+session (`.local-dev/desktop-spike/session.sh`, its own HOME, private D-Bus, one headless output `SPIKE` 1600x900 at
+60 Hz, Hyprland animations off, no oblio-glass, Default style = blur, default bar), with a copy of the shell
+(`/tmp/oblio-testshell`) and of windows.lua. Nested numbers are **relative, not absolute**: the nested qs renders
+into a headless output through the host compositor, has no swap pressure (its RSS includes what the host shell
+keeps in zram) and runs a default configuration. Compare them with each other and with later nested runs, not with
+scenario 1.
+
+- The copy carries log probes only (`.local-dev/phase0-lab/`: `probes.py`, `frames.py`, `dkprobe.py`, `wpprobe.py`):
+  every shell window logs a line with a millisecond timestamp on each `frameSwapped`; `fstats.py` turns them into
+  frame intervals. "Slow frames" = intervals above 25 ms (1.5x the 16.7 ms refresh). Qt redraws only when something
+  changes, so pauses with nothing moving are not frames; where a run has such pauses (between key presses, a held
+  pointer), intervals over 100 ms are left out and said so.
+- `netsafe.py` makes the copy's network actions (connect, disconnect, forget, power, scan) log instead of run: the
+  nested shell reads the real `iwd`/`networkd` over the system bus, and nothing may act on them.
+- CPU, RSS, PSS, threads, fds, context switches: `measure.py snap` (100 % = one core). Children: `measure.py spawns`
+  (5 ms `/proc` poll; it costs about 13 % of a core itself and was never running during a frame-time window, except
+  in scenario 3 where frames don't matter). Short-lived children are missed: the code's own rate is given next to it.
+- `QSG_RENDER_TIMING=1` was tried (scenario 7): render and sync took 0 ms per frame at millisecond resolution, all
+  frame time was the swap/vsync wait, and the logging itself added about 1.7 % of a core. All other runs had it off.
+- Input: a virtual pointer with moves every 8 ms (`phase0-lab/fastdrag`, 125 Hz like a real mouse) and the virtual
+  keyboard, both on the nested display only.
+
+### 2. Network popup open
+
+Method: `net2.sh`. 30 s with the popup closed (the bar's network widget only), then the popup opened by a click on
+the bar icon and 30 s open; closed again with `qs ipc call menus close` (no row touched). The copy's scan on open was
+blocked (the real shell runs one `iwctl station DEV scan` per open).
+
+| | Closed | Open |
+|---|---|---|
+| Poll timer | every 6 s | every 2.5 s |
+| Commands per tick (from the code) | 3: `busctl` GetManagedObjects, `networkctl list`, then `busctl` GetOrderedNetworks | same 3 |
+| Commands per minute (code) | 30 | 72 (+1 `iwctl` scan per open) |
+| Children seen in 30 s (5 ms poll) | 11 | 17 |
+| System-wide forks + clones in 30 s | 32 | 74 |
+| qs CPU (% of one core, 30 s mean) | 0.10 | 0.20 |
+| qs RSS (MiB) | 452 | 460 |
+
+- GetOrderedNetworks also runs every tick while the popup is closed (as soon as a Wi-Fi station exists), so the
+  closed rate is 3 commands per 6 s, not 2. About half of the children live less than one 5 ms poll.
+
+### 3. Desktop folder with 300 files and a download in progress
+
+Method: `dl3.sh`. 300 items made at once on the nested Desktop (250 text files, 50 pictures, 25 folders: about 105
+are on screen), then 15 s idle, then a file growing by 64 KB every 50 ms for 20 s (`big.download.part`, renamed to
+`big.download` at the end), watched for 30 s.
+
+| | Value |
+|---|---|
+| 300 items appear: full listings | 1, all 302 icons listed 363 ms after the burst started |
+| qs RSS before / after the 300 icons | about 435 MiB / 497 MiB (+62 MiB) |
+| qs CPU, 10 s around the burst | 4.5 % |
+| qs CPU idle with 300 items | 0.40 % |
+| Download, 30 s: full re-listings of the folder | **26** (each one a `sh` + `gio info` of all 302 items) |
+| Download, 30 s: children seen | 86 (172 per minute): `sh` 41, `gio` 24, 9 unread, network 8, `mkdir`/`rm` 2 |
+| Download, 30 s: system-wide forks + clones | 250 |
+| Download, 30 s: qs CPU / nested Hyprland CPU | 5.3 % / 0.17 % (about 8 % during the 20 s of writing) |
+| Desktop window frames during the download | 37 in 20 s (the icons barely redraw) |
+
+- Every change event from `gio monitor` (about 1.3 per second while a file grows) re-lists the whole folder.
+- Startup with the 302 items: bar, wallpaper and desktop drew their first frame at 450 ms, the listing arrived at
+  733 ms, and the desktop then stalled 423 ms (no frame between 488 and 911 ms) while it built the icons.
+
+### 4. Select all on the desktop
+
+Method: `selall4.sh`, 302 items. A click on empty desktop (it takes the keys), then Ctrl+A; 4 runs. A probe in the
+copy's `Desktop.selectAll()` logs its start and, via `Qt.callLater`, the end of that JS turn.
+
+| | Value (4 runs) |
+|---|---|
+| `selectAll()` + the bindings it triggers (GUI thread busy) | 27-31 ms |
+| Key handled to the first desktop frame | 50-55 ms (3 refresh intervals) |
+| Frames | 2, 2-4 ms apart, none slow |
+| qs CPU over the 2 s around it | 2.5-3.5 % |
+
+### 5. StyleCard slider drag
+
+Method: `slider5.sh`. Settings > Appearance, Default style's Opacity slider, a real pointer drag: press, 100 moves
+8 ms apart (about 0.9 s), 200 ms still, release. Counts from probes in the copy; a style apply is one
+`Hyprland.dispatch`.
+
+| | Drag right (30 -> 93 %) | Drag left (93 -> 21 %) | Slow drag, 15 moves 60 ms apart |
+|---|---|---|---|
+| Frames while moving (mean / p95 / max interval) | 16.8 / 22 / 25 ms (about 61/s) | 16.7 / 22 / 27 ms | one frame per move |
+| Slow frames while moving | 0 | 2 (26-27 ms) | n/a |
+| qs CPU / nested Hyprland CPU (2.5 s window) | 24.8 % / 4.4 % | 24.4 % / 4.4 % | 8.8 % / 3.6 % |
+| Settings value changes (save timer restarts) | 63 | 69 | 15 |
+| settings.json writes | 1 (400 ms after release) | 1 | 1 |
+| Style applies = Hyprland dispatches | **1**, 950 ms after the press (after the last move) | 1 | **15** (one per move) |
+| Saved value = shown value after release | yes (93 / 93 %) | yes (21 / 21 %) | yes (63) |
+
+- ST-M9 / SET-2 with a real drag: NOT REPRODUCED. Every save wrote the value the slider showed.
+- The style apply timer is restarted by every change (40 ms debounce), so a fast drag (moves under 40 ms apart)
+  updates Hyprland's rules only once, after the pointer stops; shell surfaces follow live. Each save is followed by
+  `fileChanged` and a reload of the file the shell just wrote.
+
+### 6. Settings open and scroll
+
+Method: `set6.sh` and `scroll6.sh`, right after a fresh start of the nested shell. Opened by `qs ipc call settings
+open` (the ipc call itself returns in 37 ms); first frame from the probe. Scroll: 20 wheel notches 0.1-0.15 s apart
+over the Appearance page.
+
+| | First open | Second open |
+|---|---|---|
+| ipc call -> first Settings frame | 74 ms | 61 ms |
+| Open animation | 16 frames, mean 15.7 ms, max 17 ms, none slow | same, max 19 ms |
+| qs RSS before -> open -> closed | 414.1 -> 447.6 -> 435.7 MiB | 435.7 -> 450.7 -> 438.2 MiB |
+| qs PSS before -> open -> closed | 321.0 -> 348.7 -> 340.9 MiB | 340.9 -> 353.0 -> 344.6 MiB |
+| Threads open / closed | 73 / 66 | 73 / 66 |
+
+| Scroll, 20 notches in 2.9 s | Value |
+|---|---|
+| Frames | 185 in 3.07 s (60/s: the scroll animation runs between notches) |
+| Interval mean / p95 / max | 16.7 / 19 / 27 ms |
+| Slow frames | 2 |
+| qs CPU / nested Hyprland CPU | 14.7 % / 5.5 % |
+
+- SET-16: the first open costs about +34 MiB RSS, of which about 22 MiB stays after closing; later opens add about
+  12-15 MiB while open and give it back. The Display page is already built at start (it is the first page).
+
+### 7. Three toasts counting down
+
+Method: `toast7.sh`. The notification server on the private bus was checked first: `busctl --user status
+org.freedesktop.Notifications` -> the nested qs. 3 x `notify-send -t 10000`, measured over 8 s of the countdown.
+
+| | Idle (8 s, nothing on screen) | 3 toasts counting down (8 s) |
+|---|---|---|
+| qs CPU | 0.00 % | **14.0 %** |
+| Nested Hyprland CPU | 0.00 % | **7.2 %** |
+| qs context switches /s | 9.4 | 1,335 |
+| Toast window frames | 0 | 484 in 8.05 s (60/s), mean 16.7 ms, p95 17, max 18, none slow |
+
+- The countdown line redraws the toast layer at the full refresh rate for the whole timeout. With
+  `QSG_RENDER_TIMING` on: render and sync 0 ms per frame, the whole interval is the swap wait; qs 15.7 % (the
+  logging costs about 1.7 points).
+
+### 8. Minimize and restore
+
+Method: `minres8.sh`, an `alacritty` window (floating, 600x300) through the windows.lua copy
+(`oblio.minimize` / `oblio.restore` by `hyprctl dispatch`); times from the dispatch to each channel message the shell
+took (probe), genie frames from the probe. 4 pairs.
+
+| | Minimize | Restore |
+|---|---|---|
+| First message (`leave` / `arrive`) | +5-6 ms | +8 ms |
+| `go` (motion starts) | +62-92 ms | +77-79 ms (with `keys`) |
+| `drop` (done) | +274-305 ms | +519-522 ms (includes the 250 ms hold) |
+| Genie frames during the flight (go -> done) | about 60/s, max 19 ms, none slow | about 60/s, max 19 ms, none slow |
+| Pauses outside the flight | 26-28 ms before `go`, about 51 ms after `drop` | about 51 ms waiting for `go`, about 51 ms at `drop` |
+| qs / nested Hyprland CPU (3 s around one pair) | 6.7 % / 3.7 % | |
+
+- The pauses are the picture waiting still for the next message, not dropped frames.
+
+### 9. Dock previews with 2 and 8 tiles
+
+Method: `prev9.sh`. N `alacritty` windows of one class (each running `sleep`, nothing changes in them), the pointer
+held on the dock icon, measured over 6 s with the card open, then 6 s closed. Probes count capture re-attaches and
+when a tile gets its picture.
+
+| Tiles | qs CPU | Nested Hyprland CPU | Previews frames | Re-attaches at open |
+|---|---|---|---|---|
+| 2 | 14.0-15.5 % | 10.3-10.8 % | 60/s, max 18-26 ms | 2 |
+| 3 | 15.2 % | 11.6 % | 60/s, max 19 ms | n/a |
+| 4 | 14.8 % | 12.0 % | 60/s, max 25 ms | n/a |
+| 5 | 15.0 % | 12.6 % | 60/s, max 25 ms | n/a |
+| 6 | 14.0 % | 12.8 % | 60/s, max 20 ms | 5 |
+| 8 | 14.7 % | 13.5 % | 60/s (365 in 6.07 s), max 20 ms, none slow | 11 |
+| Card closed | 0.00-0.17 % | 0.00 % | 0 | |
+
+- The card redraws at the full refresh rate even though no window changes: every 33 ms capture is a new picture.
+  qs stays about 15 % whatever the count; Hyprland's share grows with each tile (about +0.5 % per tile). qs gains
+  about 7 threads while the card is open.
+- DK-M2 CONFIRMED: at 8 tiles the card is wider than the 1600 px output: tile 7 is cut at the right edge and tile 8
+  is off-screen (screenshot). By the formula the card overflows from 7 tiles at 1600 px.
+- DK-M3 NOT REPRODUCED here: each tile re-attaches once (1-2 ticks) before its first picture, which arrives about
+  25 ms later; a minimized window's tile got its picture the same way. A slow first frame (sleeping dGPU) can't be
+  made in the nested session.
+- A first 2-tile run read 3.0 % / 1.8 %: the card closed about 1 s into the 6 s window (frames stop there); not used.
+
+### 10. Search typing
+
+Method: `search10.sh`. `qs ipc call search open`, then 10 letters through the virtual keyboard about 0.25 s apart.
+Intervals over 100 ms (waiting for the next key) left out. 2 runs.
+
+| | Value |
+|---|---|
+| ipc call -> first Search frame | 46-51 ms |
+| Open animation | 36 frames, mean 16.1 ms, max 17 ms, none slow |
+| Typing 10 letters (2.5 s): frames | 69-70 (about 6-7 per key: the pill's spring) |
+| Interval mean / p95 / max while typing | 16.5 / 18 / 18 ms (one run had one 29 ms frame) |
+| qs CPU / nested Hyprland CPU | 8.0-8.7 % / 4.0-4.7 % |
+
+### 11. 20 shell reloads
+
+From the Phase 0.1 lab (same nested session type, 2026-12-03): 20 live reloads of the nested shell (an in-place edit
+of the copy's `shell.qml`, 6 s apart), after each one:
+
+| | Start | After 20 | Per reload |
+|---|---|---|---|
+| RSS | 449,744 kB | 470,400 kB | about +1 MB (noisy) |
+| Open fds | 74 | 94 | +1 exactly: one more `quickshell/vfs/oblio/tooling.lock`, Quickshell's own |
+| Threads | 69 | 69 | flat |
+| Child processes | 2 | 2 | flat (the two `gio monitor`; old ones are stopped) |
+
+### 12. One `hyprctl reload`
+
+Method: `reload12.sh`, 5 reloads of the **nested** Hyprland (its small test config plus the windows.lua copy, not
+Oblio's full config), with children watched for 4 s around each. `env.lua`'s `io.popen` cost isolated by timing a
+dispatch of an empty Lua function against one that runs `dofile(env.lua)` (10 each).
+
+| | Value |
+|---|---|
+| `hyprctl reload` call returns after | 76 ms the first time, then 8-11 ms |
+| Children of Hyprland | 0 |
+| Children of qs per reload | 2: `hyprctl -j plugin list` (Glass probe on `configreloaded`) and one more too short to read |
+| qs CPU, 4 s window | 3.8 % the first time, then 0-0.5 % |
+| Empty dispatch | 4.3-5.7 ms |
+| `dofile(env.lua)` (3 `io.popen`: `systemd-detect-virt`, `cat`, `ls`/`grep`) | 80 ms the first time, then 12.1-14.8 ms |
+
+- `env.lua` blocks the compositor for about 8 ms per config load (about 75 ms when the commands are cold), on the
+  main thread, at every reload and at login.
+
+### Shell startup
+
+Method: `startup.sh`, 4 restarts of the nested qs (only it, by its exact command line), the start time taken in the
+script that starts it; first frames from the probes; memory 10 s later. One note file on the Desktop.
+
+| | Value (4 runs) |
+|---|---|
+| Process start -> first frame of wallpaper, bar and desktop | 431-443 ms (all in the same frame) |
+| -> first dock frame | 439-447 ms |
+| CPU time used in the first 10 s | 0.57-0.58 s |
+| RSS / PSS 10 s after start | 415-420 / 322-327 MiB |
+| Threads / fds | 70-71 / 68-69 |
+
+- With 302 Desktop items: first frame at 450 ms, icons drawn at 911 ms (scenario 3).
+
+### Wallpaper after a fade (DK-m16)
+
+Method: `wpprobe.py` logs both Images 1 s after each fade; `QSG_RENDERER_DEBUG=render` for the wallpaper window.
+Two generated 800x450 PNGs set one after the other through `qs ipc call settings set wallpaper`.
+
+- DK-m16 CONFIRMED: after the fade both Images are visible, opacity 1, loaded, with the same source, and the
+  renderer draws "Opaque: 2 nodes in 2 batches" on every later wallpaper frame (during the fade: 1 opaque + 1
+  alpha). Both pictures stay as textures. With opaque pictures the depth test keeps the hidden one from costing
+  much fill; the wallpaper layer only redraws when something on it changes.
+- Side note (nested only, not checked on real outputs): the nested shell also kept a wallpaper window for the
+  disabled `WAYLAND-1` output (1280x720).
+
+## Other measured facts
+
+- Backlight changes are announced (2026-12-03, `brightnessctl -d amdgpu_bl1 s 1%+`, then back to the exact raw
+  value 18611): each write gave a kernel `change` uevent for `amdgpu_bl1` (subsystem backlight) within about 20 ms,
+  and `poll()` with POLLPRI on `actual_brightness` woke with the new value (19275, then 18504). `poll()` on
+  `brightness` did not wake. So the 1 Hz sysfs poll can be replaced by either event.
+- Hyprland request socket: connect, send `j/plugin list`, read until Hyprland closes: one reply chunk of 200 bytes,
+  4.7 ms round trip, no process needed.

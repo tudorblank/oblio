@@ -1,0 +1,550 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Lints the desktop side and counts findings per tool, category and file. See README.md.
+#   tools/lint/run                      everything, summary on stdout
+#   tools/lint/run --files A.qml B.lua  only these files
+#   tools/lint/run --check              fail if a category (or, with --files, a file) got worse than baseline.json
+#   tools/lint/run --update-baseline    write baseline.json from a full run
+
+import argparse
+import collections
+import concurrent.futures as cf
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+BASELINE = os.path.join(HERE, "baseline.json")
+BUILD = os.environ.get("OBLIO_LINT_DIR") or os.path.join(
+    os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "oblio-lint")
+
+SHELL = "desktop/oblio-shell"
+GREETER = "desktop/greeter"
+GLASS = "desktop/glass"
+LUA_DIRS = ["desktop/config", "desktop/greeter"]
+SCRIPTS = ["desktop/setup", "desktop/oblio-shell/scripts/*", "base/packages/oblio-settings/oblio-desktop",
+           "base/packages/oblio-settings/oblio-update", "tools/*", "tools/installer/*"]
+
+QMLLINT = "/usr/lib/qt6/bin/qmllint"
+
+# Defaults of qmllint 6.12 except where noted.
+QMLLINT_INI = """[General]
+DisableDefaultImports=false
+MaxWarnings=-1
+OnlyExplicitCategories=false
+Warnings=warning
+
+[Warnings]
+UnusedImports=warning
+QtDesignStudio.FunctionsNotSupportedInQmlUi=disable
+QtDesignStudio.ImperativeCodeNotEditableInVisualDesigner=disable
+QtDesignStudio.InvalidIdeInVisualDesigner=disable
+QtDesignStudio.ReferenceToParentItemNotSupportedByVisualDesigner=disable
+QtDesignStudio.TranslationFunctionMismatch=disable
+QtDesignStudio.UnsupportedRootTypeInQmlUi=disable
+QtDesignStudio.UnsupportedTypeInQmlUi=disable
+"""
+
+# Gaps in Quickshell 0.3.2's installed qmltypes, not in our code (each checked against the .qmltypes):
+QMLLINT_KNOWN = [
+    # PanelWindowInterface is exported as uncreatable; the plugin swaps in the layer-shell window at runtime
+    ("uncreatable-type", re.compile(r'^Type PanelWindow is not creatable')),
+    # property types written without their C++ namespace (the types are qs::bluetooth::/qs::io::...)
+    ("unresolved-type", re.compile(r'"(BluetoothAdapter|FileViewAdapter)"')),
+    # UntypedObjectModel.values is a QObjectList, which qmllint can't resolve
+    ("missing-property", re.compile(r'^Member "values" not found on type "UntypedObjectModel"')),
+]
+
+LUA_GLOBALS = set("""_G _VERSION assert collectgarbage dofile error getmetatable ipairs load loadfile next pairs
+pcall print rawequal rawget rawlen rawset require select setmetatable tonumber tostring type warn xpcall
+coroutine debug io math os package string table utf8 hl oblio""".split())
+LUA_WRITABLE = {"oblio"}
+
+GLASS_WARNINGS = ["-Wall", "-Wextra", "-Wpedantic", "-Wshadow"]
+
+
+class Lint:
+    def __init__(self):
+        self.findings = []
+        self.tools = {}
+        self.linted = set()
+
+    def add(self, tool, category, path, line, msg):
+        self.findings.append({"tool": tool, "category": f"{tool}:{category}", "file": path,
+                              "line": int(line or 0), "message": msg.strip()})
+
+    def tool(self, name, available, version="", note=""):
+        self.tools[name] = {"available": available, "version": version, "note": note}
+
+
+def rel(path):
+    return os.path.relpath(os.path.realpath(path), REPO)
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def first_line(cmd):
+    try:
+        out = run(cmd)
+        return (out.stdout or out.stderr).strip().splitlines()[0]
+    except (OSError, IndexError):
+        return ""
+
+
+def expand(patterns):
+    import glob
+    out = []
+    for p in patterns:
+        out += sorted(f for f in glob.glob(os.path.join(REPO, p)) if os.path.isfile(f))
+    return [rel(f) for f in out]
+
+
+def walk(top, ext):
+    out = []
+    for d, dirs, files in os.walk(os.path.join(REPO, top)):
+        dirs.sort()
+        out += [rel(os.path.join(d, f)) for f in sorted(files) if f.endswith(ext)]
+    return out
+
+
+# ---------- QML ----------
+
+def module_tree(qml_root):
+    """Copies the shell into qml_root/qs/<folder>/ with a qmldir per folder, as Quickshell generates them.
+    Copies, not symlinks: qmllint resolves links to the real folder, which has no qmldir."""
+    mapping = {}
+    src = os.path.join(REPO, SHELL)
+    for d, dirs, files in os.walk(src):
+        dirs.sort()
+        qml = sorted(f for f in files if f.endswith(".qml"))
+        if not qml:
+            continue
+        sub = os.path.relpath(d, src)
+        parts = [] if sub == "." else sub.split(os.sep)
+        out = os.path.join(qml_root, "qs", *parts)
+        os.makedirs(out, exist_ok=True)
+        lines = ["module " + ".".join(["qs"] + parts)]
+        for f in qml:
+            text = open(os.path.join(d, f), encoding="utf-8").read()
+            single = re.search(r"^pragma Singleton\b", text, re.M)
+            lines.append(f"{'singleton ' if single else ''}{f[:-4]} 1.0 {f}")
+            shutil.copyfile(os.path.join(d, f), os.path.join(out, f))
+            mapping[os.path.join("qs", *parts, f)] = rel(os.path.join(d, f))
+        with open(os.path.join(out, "qmldir"), "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+    gdir = os.path.join(qml_root, "greeter")
+    os.makedirs(gdir, exist_ok=True)
+    for f in walk(GREETER, ".qml"):
+        shutil.copyfile(os.path.join(REPO, f), os.path.join(gdir, os.path.basename(f)))
+        mapping[os.path.join("greeter", os.path.basename(f))] = f
+    return mapping
+
+
+def lint_qml(L, files):
+    if not files:
+        return
+    if not os.access(QMLLINT, os.X_OK):
+        L.tool("qmllint", False, note="qt6-declarative")
+        return
+    L.tool("qmllint", True, first_line([QMLLINT, "--version"]))
+    qml_root = os.path.join(BUILD, "qml")
+    shutil.rmtree(qml_root, ignore_errors=True)
+    os.makedirs(qml_root)
+    with open(os.path.join(qml_root, ".qmllint.ini"), "w") as fh:
+        fh.write(QMLLINT_INI)
+    back = module_tree(qml_root)
+    wanted = set(files)
+    groups = collections.defaultdict(list)
+    for copy, real in back.items():
+        if real in wanted:
+            groups[os.path.dirname(copy)].append(copy)
+    suppressed = 0
+
+    def one(item):
+        d, copies = item
+        out = os.path.join(BUILD, "qmllint-" + (d.replace(os.sep, ".") or "root") + ".json")
+        cmd = [QMLLINT, "-I", qml_root, "--json", out]
+        qmldir = os.path.join(d, "qmldir")
+        if os.path.exists(os.path.join(qml_root, qmldir)):
+            # the folder's own qmldir (relative, like the files: an absolute one is not matched to them)
+            cmd += ["-i", qmldir]
+        run(cmd + sorted(copies), cwd=qml_root)
+        return json.load(open(out))
+
+    with cf.ThreadPoolExecutor(os.cpu_count() or 4) as ex:
+        results = list(ex.map(one, sorted(groups.items())))
+    for res in results:
+        for f in res.get("files", []):
+            path = back.get(os.path.normpath(f["filename"]), f["filename"])
+            L.linted.add(path)
+            for w in f.get("warnings", []):
+                cat, msg = w.get("id") or w.get("type", "unknown"), w.get("message", "")
+                if msg.startswith("Note: "):
+                    continue  # second half of the warning before it (id-shadows-member)
+                if any(c == cat and r.search(msg) for c, r in QMLLINT_KNOWN):
+                    suppressed += 1
+                    continue
+                L.add("qmllint", cat, path, w.get("line"), msg)
+    L.tools["qmllint"]["note"] = f"{suppressed} known Quickshell qmltypes gaps not counted"
+
+
+def lint_qs_rules(L, files):
+    """Quickshell traps from docs/AGENTS.md that fail silently at runtime."""
+    if not files:
+        return
+    L.tool("qs-rules", True, note="regex checks for silent Quickshell traps")
+    for path in files:
+        text = open(os.path.join(REPO, path), encoding="utf-8").read()
+        lines = text.splitlines()
+        m = re.search(r"^pragma Singleton\b", text, re.M)
+        if m and "{" in text[:m.start()]:
+            L.add("qs-rules", "brace-before-singleton", path, text[:m.start()].count("\n") + 1,
+                  "a { above pragma Singleton makes Quickshell miss the pragma")
+        if m:
+            folder = os.path.relpath(os.path.dirname(path), SHELL).replace(os.sep, ".")
+            for i, ln in enumerate(lines, 1):
+                if re.match(rf"\s*import\s+qs\.{re.escape(folder)}\s*$", ln):
+                    L.add("qs-rules", "singleton-imports-own-folder", path, i, "a singleton importing its own folder fails")
+        declared = set(re.findall(r"\bproperty\s+[\w<>.]+\s+(\w+)", text) + re.findall(r"\bsignal\s+(\w+)", text))
+        for i, ln in enumerate(lines, 1):
+            code = ln.split("//", 1)[0]
+            m2 = re.search(r"\bproperty\s+[\w<>.]+\s+on([A-Z]\w*)", code)
+            # only when this file declares the matching name (inherited ones are not seen)
+            if m2 and m2.group(1)[0].lower() + m2.group(1)[1:] in declared:
+                L.add("qs-rules", "property-named-on", path, i, f"on{m2.group(1)} is taken as the change handler")
+            if re.search(r"\bsignal\s+set\s*\(", code) or re.search(r"\bsignal\s+set\s*$", code):
+                L.add("qs-rules", "signal-named-set", path, i, "a signal named set breaks the whole shell")
+            if re.search(r"\bproperty\s+[\w<>.]+\s+left\b", code):
+                L.add("qs-rules", "property-named-left", path, i, "left is FINAL on Item")
+
+
+# ---------- Lua ----------
+
+def luac():
+    for name in ("luac5.5", "luac"):
+        p = shutil.which(name)
+        if p:
+            return p
+    return None
+
+
+def lint_lua(L, files):
+    if not files:
+        return
+    lc = luac()
+    if not lc:
+        L.tool("luac", False, note="lua")
+        return
+    L.tool("luac", True, first_line([lc, "-v"]))
+    L.tool("lua-globals", True, note="GETTABUP/SETTABUP _ENV from luac -l against an allowlist")
+    for path in files:
+        L.linted.add(path)
+        r = run([lc, "-p", "-l", "-l", path], cwd=REPO)
+        if r.returncode:
+            m = re.search(r":(\d+):\s*(.*)", r.stderr)
+            L.add("luac", "syntax", path, m.group(1) if m else 0, m.group(2) if m else r.stderr)
+            continue
+        seen = set()
+        for ln in r.stdout.splitlines():
+            m = re.search(r"\[(\d+)\]\s+(GET|SET)TABUP\s.*;\s*_ENV\s+\"(\w+)\"", ln)
+            if not m:
+                continue
+            line, op, name = int(m.group(1)), m.group(2), m.group(3)
+            if (line, op, name) in seen:
+                continue
+            seen.add((line, op, name))
+            if op == "SET" and name not in LUA_WRITABLE:
+                L.add("lua-globals", "global-write", path, line, f"assigns global '{name}' (missing local?)")
+            elif op == "GET" and name not in LUA_GLOBALS:
+                L.add("lua-globals", "global-read", path, line, f"reads undefined global '{name}' (local defined later?)")
+
+
+# ---------- shell ----------
+
+def is_shell(path):
+    if path.endswith(".sh"):
+        return True
+    try:
+        head = open(os.path.join(REPO, path), "rb").readline().decode(errors="replace")
+    except OSError:
+        return False
+    return bool(re.match(r"#!.*\b(ba)?sh\b", head))
+
+
+def lint_shell(L, files):
+    files = [f for f in files if is_shell(f)]
+    if not files:
+        return
+    sc = shutil.which("shellcheck")
+    if sc:
+        L.tool("shellcheck", True, first_line([sc, "--version"])[:60])
+        r = run([sc, "-f", "json1", "-s", "bash", "-x", "-P", "SCRIPTDIR"] + files, cwd=REPO)
+        for c in json.loads(r.stdout or "{}").get("comments", []):
+            L.add("shellcheck", f"SC{c['code']}", rel(os.path.join(REPO, c["file"])), c["line"],
+                  f"{c['level']}: {c['message']}")
+        L.linted.update(files)
+        return
+    L.tool("shellcheck", False, note="shellcheck; bash -n used instead")
+    L.tool("bash-n", True, first_line(["bash", "--version"]))
+    for path in files:
+        L.linted.add(path)
+        r = run(["bash", "-n", path], cwd=REPO)
+        for m in re.finditer(r"line (\d+): (.*)", r.stderr):
+            if not m.group(2).startswith("`"):  # bash echoes the offending line after the error
+                L.add("bash-n", "syntax", path, m.group(1), m.group(2))
+
+
+# ---------- C/C++ (glass) ----------
+
+def glass_flags():
+    """The Makefile's flags (CXXFLAGS + pkg-config) with third-party headers as -isystem, so only our code warns."""
+    r = run(["pkg-config", "--cflags", "hyprland", "pixman-1", "libdrm"])
+    if r.returncode:
+        return None
+    inc = [("-isystem" + a[2:]) if a.startswith("-I") else a for a in shlex.split(r.stdout)]
+    flags = ["-fPIC", "-g", "-O2", "-std=c++23", '-DOBLIO_GLASS_VERSION="dev"']
+    if "Free Software Foundation" in run(["g++", "--version"]).stdout:
+        flags.append("--no-gnu-unique")
+    return flags + inc
+
+
+def glass_sources():
+    mk = open(os.path.join(REPO, GLASS, "Makefile")).read()
+    m = re.search(r"^SOURCES\s*=\s*(.*)$", mk, re.M)
+    return [os.path.join(GLASS, s) for s in m.group(1).split()] if m else []
+
+
+def helper_db(gen):
+    """The protocol helper (C) needs the header wayland-scanner makes; generated into the build dir."""
+    xml = os.path.join(REPO, GLASS, "protocols/oblio-glass-item-v1.xml")
+    hdr = os.path.join(gen, "oblio-glass-item-v1-server-protocol.h")
+    if not shutil.which("wayland-scanner") or run(["wayland-scanner", "server-header", xml, hdr]).returncode:
+        return None
+    ws = shlex.split(run(["pkg-config", "--cflags", "wayland-server"]).stdout)
+    return ["-fPIC", "-O2", "-std=c11", "-I" + gen, "-I" + os.path.join(REPO, GLASS, "src/item-helper")] + \
+        [("-isystem" + a[2:]) if a.startswith("-I") else a for a in ws]
+
+
+def compile_db(sources, flags, helper):
+    """compile_commands.json for clang-tidy/clazy, from the same flags."""
+    root = os.path.join(REPO, GLASS)
+    flags = [f for f in flags if f != "--no-gnu-unique"]  # GCC only; clang tools reject it
+    db = [{"directory": root, "file": os.path.join(REPO, s),
+           "arguments": ["g++", "-c"] + flags + [os.path.join(REPO, s)]} for s in sources]
+    if helper:
+        h = os.path.join(root, "src/item-helper/helper.c")
+        db.append({"directory": root, "file": h, "arguments": ["gcc", "-c"] + helper + [h]})
+    os.makedirs(os.path.join(BUILD, "glass"), exist_ok=True)
+    with open(os.path.join(BUILD, "glass", "compile_commands.json"), "w") as fh:
+        json.dump(db, fh, indent=1)
+    return db
+
+
+GCC_DIAG = re.compile(r"^(.+?):(\d+):\d+: (warning|error): (.*?)(?: \[(-W[^\]]+)\])?$")
+
+
+def lint_glass(L, files):
+    srcs = [f for f in files if f.startswith(GLASS + "/") and f.endswith((".cpp", ".hpp", ".c", ".h"))]
+    if not srcs:
+        return
+    if not shutil.which("g++") or not shutil.which("pkg-config"):
+        L.tool("g++", False, note="gcc pkgconf")
+        return
+    flags = glass_flags()
+    if flags is None:
+        L.tool("g++", False, note="hyprland headers (pkg-config hyprland) missing")
+        return
+    gen = os.path.join(BUILD, "glass", "gen")
+    os.makedirs(gen, exist_ok=True)
+    helper = helper_db(gen)
+    tus = [s for s in glass_sources() if s in srcs or any(h.endswith(".hpp") for h in srcs)]
+    want_helper = helper and any("item-helper" in s for s in srcs)
+    db = compile_db(glass_sources(), flags, helper)
+    only = set(srcs)
+    L.tool("g++", True, first_line(["g++", "--version"]), note=" ".join(GLASS_WARNINGS) + " -fsyntax-only")
+
+    jobs = [(["g++", "-fsyntax-only"] + flags + GLASS_WARNINGS + [s]) for s in tus]
+    if want_helper:
+        jobs.append(["gcc", "-fsyntax-only"] + helper + GLASS_WARNINGS + [os.path.join(GLASS, "src/item-helper/helper.c")])
+    with cf.ThreadPoolExecutor(os.cpu_count() or 4) as ex:
+        outs = list(ex.map(lambda c: run(c, cwd=REPO).stderr, jobs))
+    seen = set()
+    for out in outs:
+        for ln in out.splitlines():
+            m = GCC_DIAG.match(ln)
+            if not m:
+                continue
+            path = rel(os.path.join(REPO, m.group(1)))
+            key = (path, m.group(2), m.group(4))
+            if path not in only or key in seen:
+                continue
+            seen.add(key)  # a header warns once per TU that includes it
+            L.add("g++", m.group(5) or m.group(3), path, m.group(2), m.group(4))
+    L.linted.update(srcs)
+
+    headers = any(s.endswith((".hpp", ".h")) for s in only)
+    entries = [e for e in db if headers or rel(e["file"]) in only]
+    for name, args, note in (("clang-tidy", ["-quiet", "-checks=-*,bugprone-*,performance-*,clang-analyzer-*,"
+                                             "-bugprone-easily-swappable-parameters",
+                                             "-header-filter=" + re.escape(os.path.join(REPO, GLASS)) + "/.*"], "clang"),
+                             ("clazy-standalone", [], "clazy")):
+        exe = shutil.which(name)
+        if not exe:
+            L.tool(name, False, note=note)
+            continue
+        L.tool(name, True, first_line([exe, "--version"]))
+        dbdir = os.path.join(BUILD, "glass")
+        with cf.ThreadPoolExecutor(os.cpu_count() or 4) as ex:
+            outs = list(ex.map(lambda e: run([exe, "-p", dbdir] + args + [e["file"]], cwd=REPO).stdout, entries))
+        seen = set()
+        for out in outs:
+            for ln in out.splitlines():
+                m = re.match(r"^(.+?):(\d+):\d+: (warning|error): (.*?) \[([^\]]+)\]$", ln)
+                if not m:
+                    continue
+                path = rel(m.group(1))
+                if path in only and (path, m.group(2), m.group(5)) not in seen:
+                    seen.add((path, m.group(2), m.group(5)))
+                    L.add(name, m.group(5), path, m.group(2), m.group(4))
+
+
+# ---------- report ----------
+
+def summarize(L):
+    cats, tools, files = collections.Counter(), collections.Counter(), collections.defaultdict(collections.Counter)
+    for f in L.findings:
+        cats[f["category"]] += 1
+        tools[f["tool"]] += 1
+        files[f["file"]][f["category"]] += 1
+    for name, t in L.tools.items():
+        t["total"] = tools.get(name, 0)
+    return {
+        "tools": L.tools,
+        "categories": dict(sorted(cats.items())),
+        "files": {p: dict(sorted(c.items())) for p, c in sorted(files.items())},
+        "total": len(L.findings),
+    }
+
+
+def write_report(L, s):
+    os.makedirs(BUILD, exist_ok=True)
+    with open(os.path.join(BUILD, "summary.json"), "w") as fh:
+        json.dump(s, fh, indent=1)
+    with open(os.path.join(BUILD, "report.txt"), "w") as fh:
+        for f in sorted(L.findings, key=lambda f: (f["file"], f["line"], f["category"])):
+            fh.write(f"{f['file']}:{f['line']}: [{f['category']}] {f['message']}\n")
+
+
+def show(s, top):
+    print("tools")
+    for name, t in s["tools"].items():
+        state = f"{t['total']:5d}" if t["available"] else "  n/a"
+        extra = t.get("version") or ""
+        if t.get("note"):
+            extra += (" | " if extra else "") + ("missing: " if not t["available"] else "") + t["note"]
+        print(f"  {name:18s}{state}  {extra}")
+    print("categories")
+    for c, n in sorted(s["categories"].items(), key=lambda kv: (-kv[1], kv[0])):
+        print(f"  {n:5d}  {c}")
+    totals = sorted(((sum(c.values()), p) for p, c in s["files"].items()), reverse=True)
+    print(f"files (top {min(top, len(totals))} of {len(totals)} with findings)")
+    for n, p in totals[:top]:
+        print(f"  {n:5d}  {p}")
+    print(f"total {s['total']}")
+    print(f"report  {os.path.join(BUILD, 'report.txt')}\nsummary {os.path.join(BUILD, 'summary.json')}")
+
+
+def check(s, scoped):
+    if not os.path.exists(BASELINE):
+        print(f"no baseline: run {rel(__file__)} --update-baseline")
+        return 2
+    base = json.load(open(BASELINE))
+    gated = {t for t, v in base["tools"].items() if v.get("available")}
+    worse = []
+    if scoped is None:
+        for c, n in s["categories"].items():
+            tool = c.split(":", 1)[0]
+            if tool in gated and n > base["categories"].get(c, 0):
+                worse.append(f"{c}: {base['categories'].get(c, 0)} -> {n}")
+    else:
+        for p in sorted(scoped):
+            now, was = s["files"].get(p, {}), base["files"].get(p, {})
+            for c, n in now.items():
+                if c.split(":", 1)[0] in gated and n > was.get(c, 0):
+                    worse.append(f"{p} {c}: {was.get(c, 0)} -> {n}")
+    gone = sorted(t for t in gated if not s["tools"].get(t, {}).get("available") and scoped is None)
+    if gone:
+        print(f"not checked (tool missing now): {', '.join(gone)}")
+    new = sorted({t for t, v in s["tools"].items() if v["available"]} - gated)
+    if new:
+        print(f"not gated (not in the baseline yet): {', '.join(new)}")
+    if worse:
+        print("WORSE than baseline:")
+        for w in worse:
+            print("  " + w)
+        return 1
+    print("check: no category above baseline")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Lint the Oblio desktop side.")
+    ap.add_argument("--files", nargs="+", metavar="FILE", help="lint only these files")
+    ap.add_argument("--check", action="store_true", help="exit 1 if anything is above baseline.json")
+    ap.add_argument("--update-baseline", action="store_true", help="write baseline.json (full run only)")
+    ap.add_argument("--top", type=int, default=15, help="files to list (default 15)")
+    a = ap.parse_args()
+    if a.files and a.update_baseline:
+        ap.error("--update-baseline needs a full run")
+
+    qml = walk(SHELL, ".qml") + walk(GREETER, ".qml")
+    lua = [f for d in LUA_DIRS for f in walk(d, ".lua")]
+    sh = expand(SCRIPTS)
+    cxx = [f for f in walk(GLASS + "/src", "") if f.endswith((".cpp", ".hpp", ".c", ".h"))]
+    scoped = None
+    if a.files:
+        scoped = set()
+        for f in a.files:
+            p = rel(f if os.path.isabs(f) else os.path.join(os.getcwd(), f))
+            if not os.path.isfile(os.path.join(REPO, p)):
+                ap.error(f"no such file: {f}")
+            scoped.add(p)
+        qml = [p for p in qml if p in scoped]
+        lua = [p for p in scoped if p.endswith(".lua")]
+        sh = [p for p in scoped if is_shell(p)]
+        cxx = [p for p in cxx if p in scoped]
+
+    L = Lint()
+    os.makedirs(BUILD, exist_ok=True)
+    lint_qml(L, qml)
+    lint_qs_rules(L, [p for p in qml if p.startswith(SHELL + "/")])
+    lint_lua(L, lua)
+    lint_shell(L, sh)
+    lint_glass(L, cxx)
+    if scoped is not None:
+        L.findings = [f for f in L.findings if f["file"] in scoped]
+    s = summarize(L)
+    write_report(L, s)
+    show(s, a.top)
+    if a.update_baseline:
+        with open(BASELINE, "w") as fh:
+            json.dump({"tools": {k: {"available": v["available"], "version": v["version"], "total": v["total"]}
+                                 for k, v in s["tools"].items()},
+                       "categories": s["categories"], "files": s["files"], "total": s["total"]}, fh, indent=1)
+            fh.write("\n")
+        print(f"baseline written: {rel(BASELINE)}")
+    if a.check:
+        return check(s, scoped)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

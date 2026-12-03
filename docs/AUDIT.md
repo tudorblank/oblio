@@ -187,7 +187,7 @@ oblio-glass   slimmed to about 3,000-4,000 lines: layers by shape, windows by ta
 
 ### Phase 0: verify and measure (no behaviour changes)
 
-- [ ] **0.1 Verify the unverified.** Nested harness or a scratch copy; nothing on the live session that could cut the
+- [x] **0.1 Verify the unverified.** Results in 0.4. Nested harness or a scratch copy; nothing on the live session that could cut the
   user off. Each result goes into the finding (confirmed / not reproducible) before Phase 1 acts on it.
   - Desktop: `gio info` prints `standard::display-name` raw with a newline name (DT-C1); restart race reachable (DT-C3);
     what Quickshell's Process does to its child on destruction (DT-C6, IO tail note); GLib "changed" rate during a
@@ -210,16 +210,82 @@ oblio-glass   slimmed to about 3,000-4,000 lines: layers by shape, windows by ta
     overdraw after a fade (DK-m16).
   - Glass: post element simplified while pre element drew (GL-C3); Hyprland refuses a mismatched plugin API hash (GL-C4);
     `og.*` errors raise the red banner (GL-M14); GL context current at plugin exit (GL minor).
-- [ ] **0.2 Baseline measurements** (also OBLIO-CORE step 0). A script in `.local-dev/measure/` that records, per
+- [x] **0.2 Baseline measurements** (also OBLIO-CORE step 0). A script in `.local-dev/measure/` that records, per
   scenario: qs and Hyprland CPU, RSS/PSS, fds, threads, child processes started per minute, wakeups, and frame times
   (`QSG_RENDER_TIMING`) where relevant. Scenarios: idle 10 min with the default bar; network popup open; desktop folder
   with 300 files + a download in progress; select-all on the desktop; StyleCard slider drag; Settings open/scroll;
   3 toasts counting down; minimize/restore; 2 and 8 preview tiles; Search typing; N=20 shell reloads; one
-  `hyprctl reload`. Store results in `docs/MEASUREMENTS.md` (public; numbers only).
-- [ ] **0.3 Tooling gate.** qmllint that resolves `qs.*` (a generated import map/qmldir for the shell folders plus a
+  `hyprctl reload`. Store results in `docs/MEASUREMENTS.md` (public; numbers only). Scripts: `.local-dev/measure/`
+  (local) and `.local-dev/phase0-lab/` (nested scenarios). All scenarios measured; headlines in 0.4.
+- [x] **0.3 Tooling gate.** Built as `tools/lint/run` (see tools/lint/README.md); baseline 488 warnings in
+  `tools/lint/baseline.json`; `--check` fails when a category goes up. Original wording: qmllint that resolves `qs.*` (a generated import map/qmldir for the shell folders plus a
   `.qmllint.ini`), shellcheck for setup/scripts/oblio-*, luacheck or `luac -p` for the Lua config (check what is
   installed), compiler warnings for glass. One script `.local-dev/lint.sh` that runs them all and prints a count per
   category; the count only goes down from here. (ST-m13, IO-m23, DK-m20.)
+
+- [x] **0.4 Results of 0.1 and what they change.** Source checked at the pinned versions (Quickshell v0.3.2, Hyprland
+  v0.57.2, Qt 6.12.0); behaviour checked in the nested session. Scripts and evidence: `.local-dev/phase0-lab/`,
+  `.local-dev/phase0-lab.md` (local).
+
+  | Finding | Verdict | What it changes |
+  |---|---|---|
+  | BAR-C3, DK-M1 rich text | **Confirmed.** A window title `<img src=http://...>` made both the bar title and a dock preview tile fetch the URL; titles render bold. Qt's AutoText detects `img` and fetches remote images through Quickshell's network access. | 1B.8 stays first in 1B. |
+  | ST-C3 corrupt settings | **Confirmed.** A parse error fires `loaded` (not `loadFailed`), the adapter keeps defaults, settings.lua is rewritten with defaults at once, the first `set()` overwrites the user's file. | 1B.2: read the file text and parse it ourselves, so a parse error is seen. |
+  | ST-M9, SET-2 lost writes | **Confirmed by source** (not reproduced by script). While a FileView write is in flight, a new adapter write waits for it and then reloads the OLDER bytes into the adapter without `adapterUpdated`; the newer value is reverted in memory and may never be saved. Affects every JsonAdapter property, not only `var`. | Moved up into Phase 1: 1B.2 and 1D.3 stop using JsonAdapter for state that changes; the owner keeps a plain property and writes with `FileView.setText`. |
+  | IO-C3 notification history | **Confirmed.** 20 notifications at once kept 12; bursts 40 ms apart lost up to 3. Two causes: own writes come back as `fileChanged` (confirmed) and the adapter revert above. | 1D.3: plain property + `setText`, no watch, no JsonAdapter. |
+  | ST own-write reloads | **Confirmed.** Every settings save fires `fileChanged`, then `loaded`, which re-runs `writeHypr()` and the full hl.config dispatch. | Fixed by 1B.1 (one binding) + 1B.2 (no reload on own writes). |
+  | IO-M9 timeout unit | **Not a bug.** `expireTimeout` is in ms (Quickshell's doc comment is wrong); a 10 s toast stayed 10 s. | Dropped. |
+  | IO-M10, DK-M17 replaced notification | **Confirmed.** Quickshell updates the object in place and does not re-emit `notification`; toast and history keep the first text and the countdown is not restarted. | 1D.5: follow the tracked object's change signals (summary, body, image, actions, timeout), update the entry and restart the countdown. |
+  | IO-M11 keepOnReload | **Confirmed by source.** `false` expires every tracked notification on reload; `true` re-emits them with `lastGeneration = true`. | 1D.4 must skip `lastGeneration` ones when adding to history (else duplicates). |
+  | DT-C1 crafted names | **Not reproduced.** gio escapes the newline in every field it prints; no fake entry. | 1C.2 kept as a cheap guard (folder check on trash/transfer), no longer critical. |
+  | DT-C3 restart race | **Confirmed.** Turning the desktop off mid-listing brings 1201 icons back; switching folder shows the old folder's icons for about 0.5 s; switching to "no folder" mid-listing leaves the old icons forever. `cd ""` fails in sh, so the home folder is not listed. | 1C.3 as planned. |
+  | DT-C6 processes on reload | **Confirmed, partly.** A destroyed Process SIGKILLs only its direct child; grandchildren (the `cp` under `sh`) are orphaned and finish; queued transfers are dropped silently. On SIGTERM qs runs no destructors and every child survives. | 1C.10 wraps every long or multi-step child with `setpriv --pdeathsig` and no `sh` parent where possible; FileOps (3.1) owns the real fix. |
+  | DT-M1 re-listing | **Confirmed.** A growing file gives about 1.3 `changed` events/s; each costs a full listing (4-5 processes). | 3.1 as planned. |
+  | Clipboard from the desktop layer | Writing works always; **reading only while the layer holds the keyboard.** | FileClipboard (3.1): paste reads only after the desktop has the keys (it does, on right-click and Ctrl+V); keep a wl-paste fallback. |
+  | ST-M12 startup flash | **Not reproduced** (3 restarts, 60 frames). | 2.4 keeps `Settings.loaded` as cheap ordering, no urgency. |
+  | SET-4, SET-5 warnings | **Not reproduced.** | Cheap guards only. |
+  | SET-17 closed Dropdowns | **Confirmed, small:** one delegate per closed Dropdown. | 5.5, low priority. |
+  | HY-C1 swallowed window resize | **Not reproduced** (6 runs, nested survived). `toggle_desktop` does minimize the hidden parent. **New bug:** restoring a floating swallowed parent shows it while its child still runs (a tiled one stays hidden). | 1A.1 kept (the guard is the AGENTS.md rule) and extended: show desktop skips hidden windows, restore never reveals a swallowed parent. |
+  | HY-M9 keys after keyboard focus changes | **Confirmed.** After a desktop click, SUPER+arrow, ALT+Tab, SUPER+2 and a focus dispatch change the active window but typed keys don't reach it. | 1A.8 is now a confirmed bug fix. |
+  | ST-C2 channel after reload | **Confirmed.** Unsaved `keys` lines left the state at seq 92 with the channel at 94; after the reload Lua reused 93-94 and the shell skipped the next minimize's `leave` and `drop`. | 1A.3 as planned. |
+  | ST-M13 menu keys | **A Lua bind can trigger a Quickshell GlobalShortcut** (`hl.dsp.global("quickshell:NAME")`, press and release from a bind). | 2.3: menu keys use GlobalShortcut instead of new channel verbs; no process, no channel change. |
+  | ST-M6 status queries | **Feasible:** Quickshell.Io `Socket` on `Hyprland.requestSocketPath`, one connection per request (about 5 ms). | 2.2: `Hypr.request()` over Socket; also reads dispatch replies, so Lua errors surface. |
+  | ST-M11, BAR-M11 geometry event | **None** in Hyprland 0.57 Lua or its event bus. A plugin can add a Lua event. | Open: keep Space's polling scoped (only while a smart panel is shown) in 5.1, or have oblio-glass emit a narrow geometry event; decide in Phase 4 (GL-M2 deletes today's always-on version either way). |
+  | IO-M2 backlight events | **Confirmed.** Each change gives a kernel `change` uevent and wakes `poll(POLLPRI)` on `actual_brightness`. | 3.4 can be fully event-driven. |
+  | IO-m19 disabled monitor mode | **Not reproduced** on a headless output (keeps 1280x720@60). Real outputs untested. | 2.3 keeps a guard for 0x0. |
+  | DK-m10 toasts follow focus | **Confirmed:** a visible toast moved monitors within 1 s. | 5.3 as planned. |
+  | GL-C4 version check | **Confirmed.** Hyprland only checks the API version string ("0.2"); the commit hash is the plugin's job; symbols are resolved lazily, so a mismatch can crash on first call. | 1F.4 as planned, now critical. |
+  | GL-C3 framebuffer redirect | **Not reachable** through pass simplification (both elements share one box; the later one is dropped first). Remaining risk is an exception between them. | 1F.3 reduced to a cheap restore check; 1F.1 covers the real risk. |
+  | GL-M14 errors and the banner | **No banner** from live calls: errors from a dispatch come back as the reply text; from timers or events a 5 s notification. | 4.5: read replies through `Hypr.request()`. |
+  | DK-M3 preview re-attach loop | **Not reproduced** (nested): each tile re-attaches once, picture about 25 ms later. A slow dGPU first frame can't be made nested. | 5.2 keeps a re-attach backoff, low priority. |
+  | DK-m16 wallpaper double draw | **Confirmed:** after a fade both Images stay at opacity 1 with the same source (2 textures held, 2 nodes drawn). | 5.4 as planned. |
+  | DK-M2 previews off-screen | **Confirmed:** at 8 tiles tile 7 is cut and tile 8 is off-screen. | 5.2 as planned. |
+  | DK-M6 toast countdown | **Confirmed:** 3 toasts take qs from 0 to 14 % and Hyprland from 0 to 7 % (nested), 60 fps for the whole timeout. | 5.3; a candidate to pull into Phase 1 if cheap. |
+  | DK-M15 previews | **Confirmed:** the open card redraws at 60 fps with nothing changing; qs about 15 % at any tile count. | 5.2 as planned. |
+  | DT-M1 at scale | **Confirmed:** a 20 s download on a 300-item Desktop: 26 full re-listings, 172 child processes per minute, qs 5.3 %. | 3.1 as planned. |
+  | SET-16 Settings window | First open +34 MiB, about 22 MiB kept after closing; later opens +12-15 MiB and given back. First open 74 ms. | 5.5 lazy-loading: measure RSS after. |
+  | ST-M9, SET-2 real drag | **Not reproduced** with a 125 Hz pointer drag: shown value = saved value. The source-level race (above) still stands. | No change. |
+  | HY-M5 env.lua | **Confirmed:** the 3 `io.popen` calls block the compositor about 8 ms per config load (80 ms cold). | 2.7 as planned. |
+  | Network polling (IO-M1) | 3 commands per 6 s closed (30/min), 72/min with the popup open; qs 0.1-0.2 %. | 3.2 as planned. |
+
+  Headline numbers (full tables in docs/MEASUREMENTS.md; nested numbers are relative): live idle qs 0.14 % CPU,
+  Hyprland 0.23 %; startup to first frame about 440 ms; select-all on 302 icons 27-31 ms of main-thread work; slider
+  drag about 61 fps with qs at 25 %; Settings scroll 60 fps with qs at 15 %; minimize motion starts after 62-92 ms
+  and is done at about 290 ms; Search typing about 8 % qs.
+
+  New findings from Phase 0:
+  - **Q-1** Quickshell leaks one file descriptor per shell reload (`/run/user/$UID/quickshell/vfs/<id>/tooling.lock`) and about
+    1 MB of RSS. A nested shell with the same shell id shares the host's vfs folder. Upstream bug; note it and test
+    whether a different `ShellId` for test copies avoids the sharing.
+  - **Q-2** Most of qs's memory sits in zram swap (226 MiB swapped against 70 MiB resident at idle): RSS alone is
+    misleading. Measurements report RSS, PSS and swap.
+  - **Q-4** Styles' 40 ms apply timer is restarted by every change: a fast slider drag sends ONE Hyprland dispatch,
+    after the pointer stops (a slow drag sends 15), so window rules don't follow the drag. Same starvation as the
+    old Glass `Timer.restart()` lag. Fix with once-per-frame coalescing (`Qt.callLater`) or a max-wait: 1B.9.
+  - **Q-5** With 302 Desktop items the desktop freezes about 423 ms while it builds the icons after the listing
+    arrives (startup and folder changes). 3.1 + 5.6 (incremental rows, minimal delegates); measure after.
+  - **Q-3** `hyprctl configerrors` is emptied by every Lua dispatch (an eval clears the error list), and the shell
+    dispatches constantly, so an empty result proves nothing. The screenshot is the real check (AGENTS.md updated).
 
 ### Phase 1: safety pass (small, targeted fixes; no restructure)
 
@@ -227,8 +293,8 @@ Six lanes, disjoint files. Phase 1 fixes behaviour only; structure waits for Pha
 
 **1A · Hyprland Lua** (owns `desktop/config/hypr/**` and `services/Windows.qml`)
 - [ ] 1A.1 Guarded geometry: one helper refusing hidden/unmapped windows (leaves the work pending), used by
-  `float_window`, `tile_window` and `restore`; `toggle_desktop` skips hidden windows. Test: swallow-crash harness with a
-  show-desktop variant, old vs fixed. (HY-C1)
+  `float_window`, `tile_window` and `restore`; `toggle_desktop` skips hidden windows; restore never reveals a swallowed (hidden)
+  parent. Test: `.local-dev/swallow-crash/desktop.sh` tiled/floating/floatws, restore/childquits. (HY-C1 + 0.4 new bug)
 - [ ] 1A.2 Remove SUPER+M (D2). (HY-C2)
 - [ ] 1A.3 Channel epoch: each Lua state writes an epoch header (random per state) and every line carries it; seq is
   persisted inside `shell()`; Windows.qml resets `last` when the epoch changes or the file shrinks. Test: open N
@@ -241,7 +307,7 @@ Six lanes, disjoint files. Phase 1 fixes behaviour only; structure waits for Pha
   checked; same in `zoom()`. (HY-M17)
 - [ ] 1A.7 Window rules: anchored class lists for calculators and dialogs. Test: LibreOffice Calc opens tiled.
   (HY-M10)
-- [ ] 1A.8 If 0.1 confirms HY-M9: send `keys` from the `window.active` handler while the desktop holds them; merge
+- [ ] 1A.8 (confirmed in 0.4) Send `keys` from the `window.active` handler while the desktop holds them; merge
   the two `window.active` handlers. (HY-M9)
 - [ ] 1A.9 `desktop_keys` out of the save wrapper. (DT-M22)
 - [ ] 1A.10 D5: a bind that restarts the shell by hand, and an always-available way out of the `oblio-menu` submap
@@ -252,7 +318,8 @@ Six lanes, disjoint files. Phase 1 fixes behaviour only; structure waits for Pha
 - [ ] 1B.1 settings.lua as one binding: the live apply and the file writer read the same text; written when the text
   changes; re-applied on `configreloaded`. Test: Default = glass, `hyprctl reload`, no `blur = true` for shell layers
   in the file, no Hyprland blur under glass. (ST-C1)
-- [ ] 1B.2 Corrupt settings: a file that exists but does not parse is copied to `settings.json.bad-DATE`, the shell runs
+- [ ] 1B.2 Settings store without JsonAdapter (0.4): Settings keeps a plain property, parses the file text itself and
+  writes with `FileView.setText`; no reload on its own writes. Corrupt settings: a file that exists but does not parse is copied to `settings.json.bad-DATE`, the shell runs
   on defaults without writing, the log says so. Pending save flushed in `Component.onDestruction`. Test: corrupt copy
   in the nested harness; change + immediate reload keeps the change. (ST-C3, ST-C4)
 - [ ] 1B.3 apply-theme: `gs_get` cannot abort the script; compare before every `gsettings set`. (ST-M4, part of ST-M3)
@@ -260,15 +327,16 @@ Six lanes, disjoint files. Phase 1 fixes behaviour only; structure waits for Pha
 - [ ] 1B.5 "Desktop has the keys": Windows.qml owns it (sent false on start); Desktop only reports. Coordinate with 1A
   (Windows.qml) and 1C (Desktop.qml). (ST-M14, DT-M6)
 - [ ] 1B.6 TextBox keeps its binding after Esc; Glyph `scale` renamed `inkScale`; PartPage page binding guarded;
-  hidden Swatches don't get "theme" as a colour. (SET-1, SET-3, SET-4, SET-5)
+  hidden Swatches don't get "theme" as a colour (cheap guards; SET-4/5 not reproduced). (SET-1, SET-3, SET-4, SET-5)
 - [ ] 1B.7 Bar widgets are created with `bar`, `entry` and `inScattered` set (`setSource(url, props)` or
   `createObject`), declared `required`. Test: Media with hideIdle + a paused player stays hidden at start. (BAR-C1)
 - [ ] 1B.8 Plain text for every outside string (`textFormat: Text.PlainText`): IconValue, PopupSlider, ListRow,
   PopupHeader, MenuEntry, bar widgets, DockPreviews, DockItem label, NotificationCard summary. Notification body:
   StyledText kept, `<img>` stripped, links limited to http(s)/mailto. Test: the 0.1 title probe makes no connection.
   (BAR-C3, DK-M1, IO-m8)
-- [ ] 1B.9 Style and bar sliders commit on release (preview locally while dragging) so one drag is one save.
-  (ST-M2 short term, SET-2 short term, SET-8 short term)
+- [ ] 1B.9 Style and bar sliders commit on release (preview locally while dragging) so one drag is one save; live
+  Hyprland apply coalesced once per frame instead of a restarted timer. (ST-M2 short term, SET-2 short term, SET-8
+  short term, Q-4)
 - [ ] 1B.10 Dock stays shown while a flight runs, so windows fly into the icon, not off-screen. (DK-m1)
 
 **1C · Desktop icons** (owns `services/Desktop.qml`, `desktop/**`)
@@ -296,9 +364,12 @@ Six lanes, disjoint files. Phase 1 fixes behaviour only; structure waits for Pha
   3.2, first in Phase 3). Note: `hidepid` on `/proc` is not a fix (it breaks logind/polkit setups). (IO-C1 interim)
 - [ ] 1D.2 Notification release: expire entries that are never shown (DND, transient) and dismiss what falls off the
   history cap; `expire()` on timeout, `dismiss()` only on a user close. (IO-C2, IO-M8)
-- [ ] 1D.3 Drop `watchChanges` + `onFileChanged` on the history file (nobody else writes it). (IO-C3)
-- [ ] 1D.4 `keepOnReload: true` and `live` rebuilt from `trackedNotifications` at start. (IO-M11)
-- [ ] 1D.5 Timeout unit and replace behaviour fixed per 0.1 results. (IO-M9, IO-M10, DK-M18)
+- [ ] 1D.3 History without JsonAdapter (0.4): a plain property written with `FileView.setText`, no `watchChanges`.
+  Test: 20 notify-send at once keep 20 entries. (IO-C3)
+- [ ] 1D.4 `keepOnReload: true`; re-emitted ones (`lastGeneration`) are re-tracked and re-linked to their history entry,
+  never added again. (IO-M11)
+- [ ] 1D.5 Replaced notifications: follow the tracked object's change signals, update the entry, restart the
+  countdown. Test: `notify-send -p` then `-r ID`. (IO-M10, DK-M17; IO-M9/DK-M18 not a bug)
 - [ ] 1D.6 Battery alerts: hysteresis (re-arm after 3 % past the threshold or a state change), "already alerted for
   this discharge" kept across reloads, thresholds read on release; duration rounding; FullyCharged per 0.1.
   (IO-M13, IO-m3, IO-m4)
@@ -312,8 +383,8 @@ Six lanes, disjoint files. Phase 1 fixes behaviour only; structure waits for Pha
 **1F · oblio-glass** (owns `desktop/glass/**`, the glass block of setup with 1G)
 - [ ] 1F.1 No exceptions in the render path: shader lookup returns optional, compile failure marks glass off. (GL-C1)
 - [ ] 1F.2 One `fbId()` helper returning optional, used everywhere. (GL-C2)
-- [ ] 1F.3 Composite element never simplified; a safety net restores any outstanding redirect at the end of the
-  frame. (GL-C3)
+- [ ] 1F.3 A cheap check restores any outstanding redirect at the end of the frame (simplification can't split the
+  pair: 0.4). (GL-C3)
 - [ ] 1F.4 Stamp includes hyprland, aquamarine, hyprutils, hyprlang, hyprgraphics, hyprcursor; exact version match
   at load; setup live-loads only when `hyprctl version` equals the installed package. (GL-C4)
 - [ ] 1F.5 Geometry events off (one config line) until Phase 4 deletes the feature. (GL-M2 interim)
@@ -344,13 +415,15 @@ formats before splitting.
     Settings becomes a store only, which removes the 4 cycles. Menus, Displays, Glass, Workspaces, Styles use Hypr.
   - One owner of Hyprland defaults (the modules keep only what Settings doesn't manage); window border colours as
     Theme tokens used by Settings and Genie.
-  - (ST-M1, ST-M10, ST-m1, ST-m5, ST-m8, ST-m14, IO-M6, IO-m18, HY-M18, HY-M19, DK-M13; ST-M6 via a socket request
-    when Quickshell's Socket can do it, else in 3.8)
+  - `Hypr.request(cmd)` over Quickshell.Io Socket on `Hyprland.requestSocketPath` (0.4): status queries without a
+    process, and dispatch replies read so Lua errors surface.
+  - (ST-M1, ST-M10, ST-m1, ST-m5, ST-m8, ST-m14, IO-M6, IO-m18, HY-M18, HY-M19, DK-M13, ST-M6)
 - [ ] **2.3 Channel v1 and Lua-owned deadlines.**
   - Spec in one place (the windows.lua header + Windows.qml header): `oblio1 EPOCH SEQ VERB args`, fixed arity,
     address pattern, unknown verbs logged; rotation writes a new epoch header; the shell reads from an offset.
   - Shell -> Lua: one `oblio.call(1, "verb", ...)` entry with validation, then save.
-  - `menu PART ACTION` verbs replace `qs ipc` per keybind; one IPC surface in Menus (Search's own handler goes).
+  - Menu keys use Quickshell GlobalShortcut triggered by `hl.dsp.global("quickshell:NAME")` binds (0.4) instead of
+    `qs ipc` per keybind; one IPC surface in Menus (Search's own handler goes).
   - Genie: `ready` on the next `frameSwapped`; Lua sends the deadline with `leave`/`arrive`; Genie drops on its own past
     deadline + HOLD.
   - Display try/keep/revert moves into Lua (`oblio.display_try/keep/revert` with a deadline); the shell only shows the
@@ -520,12 +593,12 @@ Lanes: one per area; they touch disjoint folders.
 Every finding and the task that fixes it. "0.1 ->" means: verify first, then the named task.
 
 **ST**: C1 1B.1 · C2 1A.3 · C3 0.1 -> 1B.2 · C4 1B.2 · M1 2.2 · M2 1B.9, 3.5 · M3 1B.3, 3.6 · M4 1B.3 · M5 2.3 ·
-M6 2.2/3.8 · M7 3.7 · M8 2.4 · M9 0.1 -> 2.4 · M10 2.2 · M11 0.1 -> 5.1 · M12 0.1 -> 2.4 · M13 0.1 -> 2.3 · M14 1B.5 ·
+M6 2.2 · M7 3.7 · M8 2.4 · M9 0.1 -> 2.4 · M10 2.2 · M11 0.1 -> 5.1 · M12 0.1 -> 2.4 · M13 0.1 -> 2.3 · M14 1B.5 ·
 m1 2.2 · m2 2.4 · m3 2.6 · m4 1B.4 · m5 2.2 · m6 4.5 · m7 2.6 · m8 2.2 · m9 2.5 · m10 2.3 · m11 2.6 · m12 3.6 ·
 m13 0.3 · m14 2.2
 
 **IO**: C1 1D.1, 3.2 · C2 1D.2, 3.3 · C3 0.1 -> 1D.3, 3.3 · M1 3.2 · M2 0.1 -> 3.4 · M3 3.4 · M4 2.3 · M5 1D.7 ·
-M6 2.2 · M7 3.3 · M8 1D.2 · M9 0.1 -> 1D.5 · M10 0.1 -> 1D.5 · M11 1D.4 · M12 2.6 · M13 1D.6 · M14 3.4 ·
+M6 2.2 · M7 3.3 · M8 1D.2 · M9 not a bug · M10 1D.5 · M11 1D.4 · M12 2.6 · M13 1D.6 · M14 3.4 ·
 M15 2.6, 3.8 · M16 3.2 · M17 2.6, 3.2 · M18 2.6 · M19 2.6 · m1 2.6 · m2 2.6 · m3 1D.6 · m4 0.1 -> 1D.6 · m5 2.9 ·
 m6 5.3 · m7 5.3 · m8 1B.8 · m9 3.2 · m10 3.2 · m11 3.2 · m12 3.4 · m13 3.4 · m14 2.3 · m15 2.3 · m16 3.8 · m17 2.3 ·
 m18 2.2 · m19 0.1 -> 2.3 · m20 2.9 · m21 2.5 · m22 2.9 · m23 0.3
@@ -540,7 +613,7 @@ the rest 5.6
 M6 5.1 · M7 2.5, 5.1 · M8 2.6 · M9 2.6 · M10 5.1 · M11 0.1 -> 5.1 · M12 5.1 · M13 2.6 · minor 5.1
 
 **DK**: M1 0.1 -> 1B.8 · M2 5.2 · M3 0.1 -> 5.2 · M4 2.3 · M5 2.3 · M6 5.3 · M7 5.2 · M8 5.2 · M9 2.6 · M10 2.6 ·
-M11 2.6 · M12 2.6 · M13 2.2 · M14 5.2 · M15 5.2 · M16 5.3 · M17 0.1 -> 5.3 · M18 (= IO-M9) 1D.5 · M19 2.5 · M20 2.5 ·
+M11 2.6 · M12 2.6 · M13 2.2 · M14 5.2 · M15 5.2 · M16 5.3 · M17 0.1 -> 5.3 · M18 (= IO-M9) not a bug · M19 2.5 · M20 2.5 ·
 M21 5.2 · M22 3.7 · m1 1B.10 · m2-m9 5.2 · m10-m13 5.3 · m14-m16 5.4 · m17-m19 5.2 · m20 0.3
 
 **SET**: 1 1B.6 · 2 0.1 -> 1B.9, 2.4 · 3 1B.6 · 4 1B.6 · 5 1B.6 · 6 5.5 · 7 5.5 · 8 1B.9, 3.5 · 9 3.8, 5.5 · 10 5.5 ·
@@ -552,6 +625,9 @@ M9 0.1 -> 1A.8 · M10 1A.7 · M11 1G.1 · M12 2.8 · M13 2.8 · M14 1G.2 · M15 
 M18 2.2 · M19 2.2 · M20 5.7 · M21 0.1 -> 5.7 · M22 2.8 (D4) · minor: windows.lua structure, magic numbers, binds,
 autostart, screenshots, rules 2.7; behaviour edge cases, naming 5.8; setup and oblio-update 2.8; greeter 1E.2, 5.7
 
+**Phase 0 (Q)**: Q-1 upstream report + test-copy ShellId (2.1 notes) · Q-2 measurement method (0.2) · Q-3 AGENTS.md
+(done) · Q-4 1B.9 · Q-5 3.1, 5.6 · HY-C1 follow-up (floating swallowed parent revealed) 1A.1
+
 **GL**: C1 1F.1 · C2 1F.2 · C3 0.1 -> 1F.3 · C4 1F.4 · C5 4.1 · M1 4.1 · M2 1F.5, 4.1 · M3 4.2 · M4 4.2 · M5 4.3 ·
 M6 4.3 · M7 4.3 · M8 4.3 · M9 4.3 · M10 4.4 · M11 4.4 · M12 4.4 · M13 4.4 · M14 0.1 -> 4.5 · M15 4.1 · M16 4.2 ·
 M17 4.2 · M18 4.3 · M19 4.3 · M20 4.3 · M21 4.1 · M22 4.4 · M23 4.4 · M24 4.4 · minor 4.4 (shell side 4.5)
@@ -561,6 +637,8 @@ M17 4.2 · M18 4.3 · M19 4.3 · M20 4.3 · M21 4.1 · M22 4.4 · M23 4.4 · M24
 ## Log
 
 - 2026-12-03: audit done, plan written. Decisions D1-D5 taken (D1: option A).
+- 2026-12-03: Phase 0: 0.1 and 0.3 done (results in 0.4; new Q-1..Q-3), all 0.2 scenarios measured
+  (docs/MEASUREMENTS.md); new Q-4, Q-5. Phase 0 closed.
 
 ---
 

@@ -24,7 +24,9 @@ The laptop runs Oblio and is the test bed. A change is done only when both match
 - a fix made live on the machine (hyprctl, a file in ~/.config) goes into the repo in the same step.
 Say explicitly what was applied where, and what still needs the user (sudo, re-login).
 After every sync: `hyprctl configerrors` AND a screenshot. Hyprland's red error banner stays after the error is
-gone until a successful reload, so configerrors alone can be empty while the user still sees it.
+gone until a successful reload, so configerrors alone can be empty while the user still sees it. Also, every Lua
+`hyprctl dispatch` (an eval) clears the error list and the shell dispatches constantly: an empty configerrors proves
+nothing (Hyprland 0.57 source, docs/AUDIT.md 0.4). The screenshot is the real check.
 
 ## HARD RULE: never cut the user off
 
@@ -487,6 +489,20 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
 - Greetd: after authFailure greetd also emits error ("unable to send message: Connection refused") while tearing
   down; ignore it. launch(cmd, env) quits qs by default. Filter sessions by TryExec (hyprland-uwsm.desktop needs uwsm).
 - JsonAdapter silently skips `property list<string>` (never saved); use `property var` for arrays.
+- Verified 2026-12-03 in Quickshell v0.3.2 source + live (docs/AUDIT.md 0.4):
+  - JsonAdapter on a parse error fires `loaded` (not `loadFailed`) and keeps its defaults/previous values.
+  - A JsonAdapter write while another write is in flight reloads the OLDER bytes into the adapter (no
+    `adapterUpdated`): the newer value is lost. State that changes: a plain property + `FileView.setText`.
+  - FileView's own writes (atomic rename) fire `fileChanged` when watching.
+  - A destroyed Process SIGKILLs only its direct child (grandchildren under `sh` are orphaned); on SIGTERM qs runs
+    no destructors and every child survives.
+  - NotificationServer: `expireTimeout` is ms; a replaced notification (`replaces_id`) is updated IN PLACE with no
+    new `notification` signal; `keepOnReload: true` re-emits tracked ones with `lastGeneration = true`.
+  - Text with AutoText (the default) renders `<img src=http...>` from untrusted strings and fetches it: use PlainText.
+  - Request/reply to Hyprland without a process: Quickshell.Io Socket on `Hyprland.requestSocketPath`, one
+    connection per request; a Lua bind can fire a GlobalShortcut with `hl.dsp.global("quickshell:NAME")`.
+  - Each shell reload leaks one fd (vfs tooling.lock) and about 1 MB; a test copy with the same ShellId shares the vfs dir.
+  - The desktop layer can write the clipboard always but read it only while it holds the keyboard.
 - A PopupWindow with grabFocus closes when another surface appears (e.g. .local-dev/shot.sh), so don't
   screenshot between opening a menu and clicking in it.
 - `qs ipc call` splits arguments on commas: JSON arrays can't be passed as one argument.

@@ -6,10 +6,12 @@
 // on empty space clears the selection, a drag there selects with a band, a right click opens the
 // desktop's menu; files dropped on it come in.
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.services
+import qs.controls
 
 PanelWindow {
     id: win
@@ -19,7 +21,14 @@ PanelWindow {
     exclusiveZone: 0
     WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.namespace: Parts.namespace("desktop")
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    // the keyboard after a click on it, until a window takes focus (windows.lua says so: Hyprland
+    // keeps the keys on a layer that has them, even for a window it focuses); then none for a moment
+    WlrLayershell.keyboardFocus: letGo.running ? WlrKeyboardFocus.None : WlrKeyboardFocus.OnDemand
+    Timer { id: letGo; interval: 100 }
+    Connections {
+        target: Windows
+        function onKeysTaken() { letGo.restart() }
+    }
     color: "transparent"
 
     readonly property string name: screen?.name ?? ""
@@ -31,7 +40,10 @@ PanelWindow {
     onWidthChanged: report()
     onHeightChanged: report()
     onNameChanged: report()
-    Component.onCompleted: report()
+    Component.onCompleted: {
+        report()
+        Desktop.keys(name, false)
+    }
     Component.onDestruction: {
         Desktop.keys(name, false)
         Desktop.removeArea(name)
@@ -46,15 +58,37 @@ PanelWindow {
                             at: { screen: name, x: x - Desktop.cellWidth / 2, y: y - Desktop.iconSize / 2 } })
     }
 
-    // the desktop's keys go here (it has the keyboard after a click on it)
-    function takeKeys() { scope.forceActiveFocus() }
+    // the desktop's keys go here (it has the keyboard after a click on it); a click anywhere on it
+    // ends a rename without renaming (the field keeps its focus inside the desktop otherwise)
+    function takeKeys() {
+        Desktop.renaming = ""
+        scope.forceActiveFocus()
+    }
+    // a point in this window that's past its edge (the bar, the dock, another screen) or over an
+    // app's window: a carry there becomes a real drag
+    function leavesDesktop(x, y) {
+        if (x < 0 || y < 0 || x >= width || y >= height) return true
+        const gx = screen.x + reserved[0] + x, gy = screen.y + reserved[1] + y
+        const ws = Hyprland.monitorFor(screen)?.activeWorkspace
+        for (const t of Hyprland.toplevels.values) {
+            const w = t.lastIpcObject
+            if (t.workspace !== ws || !w?.at || !w?.size || w.hidden) continue
+            if (gx >= w.at[0] && gx < w.at[0] + w.size[0] && gy >= w.at[1] && gy < w.at[1] + w.size[1]) return true
+        }
+        return false
+    }
     function key(e) {
         const ctrl = e.modifiers & Qt.ControlModifier, shift = e.modifiers & Qt.ShiftModifier
         const sel = Desktop.selected
         const step = ({ [Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0], [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1] })[e.key]
         if (step) {
             const p = Desktop.neighbour(step[0], step[1])
-            if (p) Desktop.select(p, shift ? "add" : "only")
+            if (p) Desktop.select(p, shift ? "range" : "only")
+        } else if (e.key === Qt.Key_Menu || (shift && e.key === Qt.Key_F10)) {
+            // the selection's menu at its icon, or the desktop's in the middle
+            const at = Desktop.placed[Desktop.cursor]
+            if (sel.length && at && at.screen === name) menuAt(at.x + Desktop.cellWidth / 2, at.y + Desktop.iconSize / 2, sel)
+            else menuAt(width / 2, height / 2, [])
         } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) Desktop.open(sel)
         else if (e.key === Qt.Key_F2 && sel.length === 1) Desktop.renaming = sel[0]
         else if (e.key === Qt.Key_Delete && shift) { if (sel.length) Desktop.asked("erase", sel) }
@@ -64,6 +98,7 @@ PanelWindow {
         else if (ctrl && e.key === Qt.Key_X) Desktop.copy(sel, true)
         else if (ctrl && e.key === Qt.Key_V) Desktop.paste(null)
         else if (e.key === Qt.Key_Escape) Desktop.clearSelection()
+        else if (!ctrl && !(e.modifiers & Qt.AltModifier) && e.text.length === 1 && e.text > " ") Desktop.typeAhead(e.text)
         else return
         e.accepted = true
     }
@@ -97,38 +132,86 @@ PanelWindow {
             }
             onPositionChanged: m => {
                 if (!(m.buttons & Qt.LeftButton)) return
+                if (!banding) {
+                    fade.stop()
+                    band.opacity = 1
+                }
                 banding = true
+                band.area = Qt.rect(Math.min(from.x, m.x), Math.min(from.y, m.y), Math.abs(m.x - from.x), Math.abs(m.y - from.y))
                 Desktop.selectArea(win.name, band.area, base)
             }
-            onReleased: banding = false
+            onReleased: endBand()
+            onCanceled: endBand()
+            function endBand() {
+                if (banding) fade.start()
+                banding = false
+            }
         }
+        // the band: the accent only, whatever the style's material. Let go, it fades where it was
         Rectangle {
             id: band
-            visible: space.banding
-            readonly property rect area: Qt.rect(Math.min(space.from.x, space.mouseX), Math.min(space.from.y, space.mouseY),
-                                                 Math.abs(space.mouseX - space.from.x), Math.abs(space.mouseY - space.from.y))
+            property rect area
+            visible: opacity > 0
+            opacity: 0
+            Anim { id: fade; target: band; property: "opacity"; to: 0 }
             x: area.x
             y: area.y
             width: area.width
             height: area.height
-            radius: 4
+            radius: Theme.inner(Theme.radius)
             color: Theme.tint(Theme.accent, 0.15)
             border.width: 1
             border.color: Theme.tint(Theme.accent, 0.6)
         }
 
         DropArea {
+            id: dropArea
             anchors.fill: parent
             keys: ["text/uri-list", Desktop.dragKey]
+            // in a grid: where the held icon would land
+            property var landing: null
+            onPositionChanged: d => landing = Desktop.own(d) ? Desktop.landing(win.name, d.x, d.y) : null
+            onExited: landing = null
             onDropped: d => {
+                landing = null
                 Desktop.dropped(win.name, d.x, d.y, d)
                 d.accept(d.proposedAction)
+            }
+        }
+        Rectangle {
+            readonly property var cellAt: dropArea.landing ?? (Desktop.carry?.screen === win.name ? Desktop.carryLanding : null)
+            visible: cellAt !== null
+            x: cellAt?.x ?? 0
+            y: cellAt?.y ?? 0
+            width: Desktop.cellWidth
+            height: Desktop.cellHeight
+            radius: Theme.inner(Desktop.spacing)
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.tint(Theme.onWallpaper, 0.5)
+        }
+
+        // every name on this screen, white under one soft shadow: one effect for the screen, not
+        // one per name (300 of those cost ~16 ms a frame). Below the icons, so a selected name's
+        // card and a tooltip stay on top
+        Item {
+            id: namesLayer
+            anchors.fill: parent
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: Theme.wallpaperShadow
+                shadowOpacity: 1
+                blurMax: 4
+                shadowBlur: 0.7
+                shadowVerticalOffset: 1
+                shadowHorizontalOffset: 0
             }
         }
 
         Repeater {
             model: ScriptModel { values: Desktop.onScreen[win.name] ?? [] }
-            DesktopIcon { window: win }
+            DesktopIcon { window: win; names: namesLayer }
         }
     }
 }

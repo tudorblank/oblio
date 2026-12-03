@@ -97,12 +97,12 @@ What it provides:
 | | Packages |
 |---|---|
 | Compositor | `hyprland` with Oblio's config (Lua modules in `~/.config/hypr/modules/`) |
-| Shell | `quickshell` running Oblio's bar, dock, settings panel and notifications |
+| Shell | `quickshell` running Oblio's bar, dock, desktop icons, settings panel, search and notifications |
 | Login screen | `greetd` with Oblio's greeter (your lock screen wallpaper and accent, session picker, remembers your choice) |
 | Apps | `alacritty` (terminal), `nautilus` (files: extracts and compresses by itself, with `ffmpegthumbnailer` for video thumbnails and `gvfs` for trash, phones and network shares), `zen-browser-bin` (browser); finding and opening apps is the shell's own Search |
 | Desktop plumbing | `hyprpolkitagent` (password prompts), `xdg-desktop-portal-hyprland` (screen sharing), `xdg-desktop-portal-gtk` (file pickers), `xdg-utils` (opening links and files), `fuse2` (AppImages), `qt6-wayland`, `qt6-imageformats` (WebP wallpapers), `xorg-xhost` |
 | Tools | `grim` `slurp` `wl-clipboard` (screenshots), `hyprpicker` (color picker), `brightnessctl` `playerctl` (brightness and media keys), `ffmpeg` (H.264 video in the browser) |
-| Look | `adw-gtk-theme` (GTK apps), `oblio-gtk-module` (see below), WhiteSur icons (downloaded, see below), `papirus-icon-theme` (fallback icons), `capitaine-cursors`, `ttf-jetbrains-mono`, `inter-font`, `ttf-dejavu`, `ttf-nerd-fonts-symbols`, `breeze-icons` (login screen) |
+| Look | `adw-gtk-theme` (GTK apps), WhiteSur icons (downloaded, see below), `papirus-icon-theme` (fallback icons), `capitaine-cursors`, `ttf-jetbrains-mono`, `inter-font`, `ttf-dejavu`, `noto-fonts-emoji` and `noto-fonts-cjk` (emoji, Chinese, Japanese, Korean), `ttf-nerd-fonts-symbols`, `breeze-icons` (login screen) |
 
 On another Arch-based system, the same desktop installs with:
 
@@ -170,6 +170,18 @@ stops while the pointer is on them, then fold away; critical ones stay. The bell
 restarts, until you remove them, and can show how many are unread (an option of the widget); opening
 it marks them read. Notices that are only meant for the moment (the floating mode's, say) stay out
 of it. Do Not Disturb (in the bell's list, or a middle click on it) keeps the cards away.
+
+Desktop icons: the files in your Desktop folder sit on the wallpaper, under the windows (on by
+default; Settings > Desktop turns them off and sets their size, names and placement). Put them
+anywhere or snap them to a grid, or keep them arranged by name, kind, date or size. Double-click
+opens; click, Ctrl/Shift-click, a dragged band, the arrow keys (Shift for a range) or typing a name's
+first letters select; F2 renames, Delete trashes (Shift+Delete deletes for good, after asking), Ctrl+C,
+X and V copy, cut and paste with Files. Dragging moves them (onto a folder: into it; Ctrl copies), and
+they drag in and out of Files and other apps. A right click (or the Menu key) opens their menu, or the
+desktop's: new folder, paste, arrange, terminal here, wallpaper. Launchers (.desktop files) run once
+you allow them.
+
+Every window that opens or comes back from the dock gets the focus and the keyboard.
 
 While a shell menu is open (settings, a bar or dock popover), keybinds don't reach the windows and a
 click outside only closes the menu. SUPER+Q, SUPER+I or Esc close it.
@@ -269,7 +281,7 @@ Where each part comes from:
 | | From | Updated by |
 |---|---|---|
 | Arch and CachyOS packages | their repositories | `pacman -Syu` |
-| Oblio's packages: `oblio-keyring`, `oblio-hooks`, `oblio-settings` (base), `oblio-gtk-module` (desktop) | `[oblio]`, Oblio's own pacman repository: built from `base/packages/` and `desktop/packages/`, signed, published as this repository's `repo` release | `pacman -Syu` |
+| Oblio's packages: `oblio-keyring`, `oblio-hooks`, `oblio-settings` | `[oblio]`, Oblio's own pacman repository: built from `base/packages/`, signed, published as this repository's `repo` release | `pacman -Syu` |
 | The desktop's files: Hyprland's config, the shell, the theme, the login screen, the terminal's config, fonts and icons | this git repository (`desktop/`), copied by `desktop/setup` | `oblio-update`, which compares the commit you have with GitHub's and runs `setup` again |
 
 The desktop's files aren't packages on purpose: most live in your home folder, belong to your user,

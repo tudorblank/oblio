@@ -61,9 +61,10 @@ Scope {
     }
 
     // along the edge: side panels fit between the top and bottom ones
-    readonly property real startInset: vertical ? Space.occupied(screen.name, "top") : 0
-    readonly property real endInset: vertical ? Space.occupied(screen.name, "bottom") : 0
-    readonly property real available: (vertical ? screen.height : screen.width) - startInset - endInset
+    // (screen is null for a moment while a monitor goes away)
+    readonly property real startInset: vertical && screen ? Space.occupied(screen.name, "top") : 0
+    readonly property real endInset: vertical && screen ? Space.occupied(screen.name, "bottom") : 0
+    readonly property real available: (vertical ? screen?.height ?? 0 : screen?.width ?? 0) - startInset - endInset
     // fit: just what it holds; fixed: a share of the room between that and the whole edge (0% fits
     // what it holds, 100% spans the edge), so what it holds always fits
     readonly property real fitLength: contentLength + 2 * padding

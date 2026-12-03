@@ -10,6 +10,7 @@
 //   go ADDR MS                 fly the picture (into the dock, or out of it into the window's
 //                              place) in MS; report done
 //   drop ADDR                  the picture goes
+//   keys                       a window takes focus: the desktop lets go of the keyboard
 // Calls and reports go straight to Hyprland's socket. Reports carry the flight's way (out | in),
 // so one about a dropped flight can't finish the next. Rects are in layout coordinates.
 pragma Singleton
@@ -28,6 +29,7 @@ Singleton {
     signal arriving(string address, rect to)
     signal going(string address, int duration)
     signal dropped(string address)
+    signal keysTaken()
 
     // a toplevel's address as windows.lua takes it
     function address(t) { return t.address.startsWith("0x") ? t.address : "0x" + t.address }
@@ -42,8 +44,16 @@ Singleton {
     function restore(t) { call("restore", `"${address(t)}"`) }
     function close(toplevels) { call("close", list(toplevels)) }
     // whether the desktop (desktop/DesktopWindow.qml) has the keyboard: a click on the active window
-    // then gives it back
-    function desktopKeys(on) { call("desktop_keys", on) }
+    // then gives it back. Said again after a reload (windows.lua starts over)
+    property bool desktopHasKeys: false
+    function desktopKeys(on) {
+        desktopHasKeys = on
+        call("desktop_keys", on)
+    }
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) { if (event.name === "configreloaded") root.call("desktop_keys", root.desktopHasKeys) }
+    }
 
     function ready(address, way) { call("ready", `"${address}", "${way}"`) }
     function done(address, way) { call("done", `"${address}", "${way}"`) }
@@ -66,6 +76,7 @@ Singleton {
             else if (f[1] === "arrive") arriving(f[2], Qt.rect(n(3), n(4), n(5), n(6)))
             else if (f[1] === "go") going(f[2], n(3))
             else if (f[1] === "drop") dropped(f[2])
+            else if (f[1] === "keys") keysTaken()
         }
     }
 

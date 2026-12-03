@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The desktop's right-click menus and questions, opened by services/Desktop.qml. For files: open,
 // open with, rename, copy, cut, trash, show in Files, a launcher's trust. For the desktop: new
-// folder, paste, arrange by, keep arranged, terminal, wallpaper, settings. Questions: running a
-// launcher that isn't trusted, deleting for good.
+// folder, paste, arrange by, keep arranged, terminal, wallpaper, settings. Menus open with their
+// corner at the pointer. Questions: running a launcher that isn't trusted, deleting for good,
+// opening many files at once.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -38,7 +39,7 @@ Scope {
                     apps.running = true
                 }
             } else Desktop.checkPaste()
-            menu.open(root.screen(where.screen), Qt.rect(where.x, where.y, 0, 0), "top")
+            menu.open(root.screen(where.screen), Qt.rect(where.x, where.y, 0, 0), "pointer")
         }
         function onAsked(what, paths) {
             prompt.what = what
@@ -143,12 +144,10 @@ Scope {
                 onActivated: if (Desktop.canPaste) Desktop.paste(root.at)
             }
             Divider { visible: !root.forFiles }
-            SectionLabel {
+            Entry {
                 visible: !root.forFiles
-                leftPadding: 12
-                topPadding: 4
-                bottomPadding: 4
-                text: "ARRANGE BY"
+                heading: true
+                text: "Arrange by"
             }
             Repeater {
                 model: root.forFiles ? [] : [{ key: "name", label: "Name" }, { key: "kind", label: "Kind" },
@@ -210,6 +209,7 @@ Scope {
                 wrapMode: Text.WordWrap
                 text: prompt.what === "erase"
                       ? (prompt.files.length === 1 ? `Delete “${prompt.name}” for good?` : `Delete ${prompt.files.length} items for good?`)
+                      : prompt.what === "open" ? `Open ${prompt.files.length} items?`
                       : `Run “${prompt.name}”?`
                 color: Theme.text
                 font.family: Theme.fontUi
@@ -220,6 +220,7 @@ Scope {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 text: prompt.what === "erase" ? `${prompt.files.length === 1 ? "It" : "They"} won't go to the Trash, and this can't be undone.`
+                    : prompt.what === "open" ? "Each one opens in its app, so this may open many windows."
                     : "This launcher isn't marked as trusted. Only run it if you know where it came from."
                 color: Theme.subtext
                 font.family: Theme.fontUi
@@ -235,10 +236,11 @@ Scope {
                 }
                 Button {
                     primary: true
-                    text: prompt.what === "erase" ? "Delete" : "Trust and Run"
+                    text: ({ erase: "Delete", open: "Open All" })[prompt.what] ?? "Trust and Run"
                     onClicked: {
                         prompt.close()
                         if (prompt.what === "erase") Desktop.erase(prompt.files)
+                        else if (prompt.what === "open") Desktop.open(prompt.files, true)
                         else {
                             Desktop.trust(prompt.files[0], true)
                             Desktop.launch(prompt.files[0])

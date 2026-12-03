@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // New notifications as cards in the corner of the focused screen, on the bar's side (top or
 // bottom). Each one counts down its time (Notifications.timeout) on a line along its bottom, paused
-// while the pointer is on it, then folds away; critical ones stay until closed.
+// while the pointer is on it, then folds away; critical ones stay until closed. The window keeps
+// one size (the screen's side) and takes the pointer only on the cards: a layer resized every
+// frame of a fold is what made closing a card jerky.
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
@@ -15,17 +17,20 @@ PanelWindow {
     readonly property bool bottom: Settings.opts.barEnabled && Settings.opts.barEdge === "bottom"
     screen: Quickshell.screens.find(s => Hyprland.focusedMonitor && s.name === Hyprland.focusedMonitor.name) ?? Quickshell.screens[0]
     visible: Notifications.toasts.length > 0
-    anchors { top: !bottom; bottom: bottom; right: true }
+    anchors { top: true; bottom: true; right: true }
     margins { top: 8; bottom: 8; right: 8 }
+    exclusionMode: ExclusionMode.Normal
+    exclusiveZone: 0
     implicitWidth: 372
-    implicitHeight: Math.max(1, list.implicitHeight)
     color: "transparent"
+    mask: Region { item: list }
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "oblio-notifications"
 
     Column {
         id: list
         width: parent.width
+        y: win.bottom ? win.height - height : 0
         spacing: 8
 
         Repeater {

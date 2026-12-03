@@ -2,16 +2,32 @@
 
 ## Next: the desktop
 
-- [ ] Desktop icons, a part of the shell: the Desktop folder over the wallpaper, on by default (off in
+- [x] Desktop icons, a part of the shell: the Desktop folder over the wallpaper, on by default (off in
       Settings); free placement (freeform or snapped to a grid) and Arrange by; double-click opens;
       select, rename, trash, copy/paste and drag with Files and other apps; right-click menus
-- [ ] Desktop icons, next: look and polish (labels readable on any wallpaper, selection, animations,
-      empty states, light and dark)
+- [x] Desktop icons, look and polish: readable names on any wallpaper, accent selection and band
+      (the band fades out), growing rename field, fades, live moves, keyboard extras
+- [x] Every window that opens or is restored gets focus and the keyboard (the desktop let go of it)
+- [ ] Desktop icons, to decide: Ctrl+Z undo (Files has its own), double-click on empty space; one
+      place for "the file manager" and "the terminal" (the desktop and binds.lua both name them)
+- [ ] Apps asking for attention (a link opening in a running browser): raise them
+      (misc.focus_on_activate)? Off for now
+- [ ] Glass: compare thin bars with KWin's Better Blur on the same wallpaper spot; bend only at the
+      rim if it still looks busier
 - [ ] Desktop icons, untested: dragging files out of an X11 app (Xwayland, e.g. `GDK_BACKEND=x11
       nautilus`) onto the desktop; Zen running under X11; real multi-monitor (tested only with
       virtual screens); a real hand's drags (tested with a virtual pointer)
 - [ ] Desktop icons: progress for big copies and moves (files just appear when done)
-- [ ] Bar/dock: a screen that goes away logs a TypeError in EdgePanel.qml (screen is null while
+- [ ] oblio-core (next): measure first (desktop icons on/off: frame times, CPU), then a C++ QML
+      module (built by setup, like the glass plugin) for the shell's services that do I/O (desktop
+      files first, then network, notification history): native GIO and D-Bus instead of helper
+      processes, off the main thread, models for QML
+- [ ] Desktop icons, Windows/KDE-style grid: check that Settings > Desktop > Placement "Grid" (already
+      there: icons snap to cells, glide into the cell nearest the drop) matches the classic desktop;
+      refine what's missing
+- [x] Fonts for every language: emoji and Chinese/Japanese/Korean (noto-fonts-emoji, noto-fonts-cjk in
+      desktop/setup)
+- [x] Bar/dock: a screen that goes away logged a TypeError in EdgePanel.qml (screen is null while
       it's torn down)
 - [ ] Desktop icons: special icons (Home, Trash, mounted drives, maybe Settings)
 - [x] Search (SUPER+R): Oblio's own app search in the shell, replacing rofi

@@ -74,6 +74,10 @@ Singleton {
     readonly property color subtext: dark ? "#9b9ba5" : "#6a6a74"
     readonly property color danger: dark ? "#ff8a8d" : "#d23a40"
     readonly property color scrim: dark ? "#4d000000" : "#33000000"
+    // text drawn straight on the wallpaper (the desktop's icon names): light in both modes, over a
+    // soft dark shadow, like macOS
+    readonly property color onWallpaper: "#ffffff"
+    readonly property color wallpaperShadow: "#000000"
 
     // the font chosen in Settings, or Inter when it isn't installed
     readonly property var families: Qt.fontFamilies()

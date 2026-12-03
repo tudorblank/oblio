@@ -13,7 +13,8 @@ Scope {
     property real cardWidth: 280
     property real padding: 8
     // what it opens from, in the screen's coordinates, and the screen edge that thing sits on:
-    // the card opens away from it
+    // the card opens away from it. "pointer": a context menu, its top left corner at the target's
+    // (flipped to stay on screen)
     property rect target: Qt.rect(0, 0, 0, 0)
     property string edge: "top"
     property var owner: null          // whoever opened it (the bar marks that widget as open)
@@ -44,12 +45,21 @@ Scope {
             readonly property real cy: pop.target.y + pop.target.height / 2
             width: pop.cardWidth
             height: inner.childrenRect.height + 2 * pop.padding
+            readonly property bool atPointer: pop.edge === "pointer"
             x: {
+                if (atPointer) {
+                    const room = overlay.window.width - gap
+                    return Math.max(gap, pop.target.x + width <= room ? pop.target.x : pop.target.x - width)
+                }
                 const want = pop.edge === "left" ? pop.target.x + pop.target.width + gap
                     : pop.edge === "right" ? pop.target.x - width - gap : cx - width / 2
                 return Math.max(gap, Math.min(want, overlay.window.width - width - gap))
             }
             y: {
+                if (atPointer) {
+                    const room = overlay.window.height - gap
+                    return Math.max(gap, pop.target.y + height <= room ? pop.target.y : pop.target.y - height)
+                }
                 const want = pop.edge === "top" ? pop.target.y + pop.target.height + gap
                     : pop.edge === "bottom" ? pop.target.y - height - gap : cy - height / 2
                 return Math.max(gap, Math.min(want, overlay.window.height - height - gap))
@@ -61,7 +71,7 @@ Scope {
             transform: Translate {
                 readonly property real d: pop.shown ? 0 : 6
                 x: pop.edge === "left" ? -d : pop.edge === "right" ? d : 0
-                y: pop.edge === "top" ? -d : pop.edge === "bottom" ? d : 0
+                y: pop.edge === "top" || pop.edge === "pointer" ? -d : pop.edge === "bottom" ? d : 0
                 Behavior on x { NumberAnimation { duration: Theme.ms(160); easing.type: Easing.OutCubic } }
                 Behavior on y { NumberAnimation { duration: Theme.ms(160); easing.type: Easing.OutCubic } }
             }

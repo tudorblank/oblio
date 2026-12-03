@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A menu row: optional icon, text. `inset` is how far the menu's edge is, for the corners.
+// A menu row: optional icon, text. `inset` is how far the menu's edge is, for the corners. A
+// heading is a small caption over the rows after it, lined up with their text, not clickable.
 import QtQuick
 import qs.services
 
@@ -12,13 +13,14 @@ Rectangle {
     property bool dim: false
     // keeps the icon's room when there's none, so rows line up in a menu where only some have one
     property bool iconColumn: false
+    property bool heading: false
     property real inset: 8
     signal clicked()
 
     width: parent ? parent.width : 0
-    height: 36
+    height: heading ? 26 : 36
     radius: Theme.inner(inset)
-    color: area.containsMouse ? (danger ? Theme.tint(Theme.danger, 0.14) : Theme.hover) : "transparent"
+    color: area.containsMouse && !heading ? (danger ? Theme.tint(Theme.danger, 0.14) : Theme.hover) : "transparent"
 
     Text {
         id: glyph
@@ -39,16 +41,19 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: 12
         anchors.verticalCenter: parent.verticalCenter
-        text: e.text
+        text: e.heading ? e.text.toUpperCase() : e.text
         elide: Text.ElideRight
-        color: e.danger ? Theme.danger : Theme.text
+        color: e.danger ? Theme.danger : e.heading ? Theme.subtext : Theme.text
         opacity: e.dim ? 0.55 : 1
         font.family: Theme.fontUi
-        font.pixelSize: Theme.textBody
+        font.pixelSize: e.heading ? Theme.textCaption : Theme.textBody
+        font.weight: e.heading ? Font.DemiBold : Font.Normal
+        font.letterSpacing: e.heading ? 0.5 : 0
     }
     MouseArea {
         id: area
         anchors.fill: parent
+        enabled: !e.heading
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: e.clicked()

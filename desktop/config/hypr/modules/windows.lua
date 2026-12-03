@@ -58,6 +58,20 @@ local function save()
     if f then f:write("return ", dump(s)); f:close() end
 end
 
+-- messages to the shell are lines appended to a file it watches: a write, not a process to start
+-- (qs ipc took ~50 ms a message, and nothing may move while one is on its way). Each line has a
+-- number, so the shell takes every message once; the file starts over once it gets long.
+local CHANNEL = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/oblio-fx"
+do local f = io.open(CHANNEL, "a"); if f then f:close() end end
+local function shell(...)
+    s.seq = (s.seq or 0) + 1
+    local f = io.open(CHANNEL, "a")
+    if f and f:seek("end") > 32768 then f:close(); f = io.open(CHANNEL, "w") end
+    if not f then return end
+    f:write(s.seq, " ", table.concat({ ... }, " "), "\n")
+    f:close()
+end
+
 local function sel(address) return "address:" .. address end
 local function win(address) return hl.get_window(sel(address)) end
 
@@ -74,8 +88,12 @@ local function quietly(fn)
     hl.config({ cursor = { no_warps = before } })
 end
 
+-- every window that gets focus gets the keys too: Hyprland leaves them on a layer that has them
+-- (the desktop after a click on it, even once the window is active), so the shell lets go of them.
+-- Always: the shell's word on whether it has them is lost on a reload
 local function focus_quietly(address)
     quietly(function() hl.dispatch(hl.dsp.focus({ window = sel(address) })) end)
+    shell("keys")
 end
 
 local function forget(address)
@@ -115,19 +133,6 @@ local function conceal(address, on)
     hl.timer(function() if win(address) then tag(address, "-oblio-still") end end, { timeout = ms(HOLD), type = "oneshot" })
 end
 
--- messages to the shell are lines appended to a file it watches: a write, not a process to start
--- (qs ipc took ~50 ms a message, and nothing may move while one is on its way). Each line has a
--- number, so the shell takes every message once; the file starts over once it gets long.
-local CHANNEL = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/oblio-fx"
-do local f = io.open(CHANNEL, "a"); if f then f:close() end end
-local function shell(...)
-    s.seq = (s.seq or 0) + 1
-    local f = io.open(CHANNEL, "a")
-    if f and f:seek("end") > 32768 then f:close(); f = io.open(CHANNEL, "w") end
-    if not f then return end
-    f:write(s.seq, " ", table.concat({ ... }, " "), "\n")
-    f:close()
-end
 
 local finish
 
@@ -427,9 +432,10 @@ end
 
 -- floating mode places windows like a normal desktop: where the window was the last time this
 -- workspace floated, or else a comfortable size, centered, each new one a step down and right of
--- the last (cascade)
+-- the last (cascade). Hidden windows (a terminal swallowed by what it started) are left alone:
+-- resizing a window that isn't in the layout aborts Hyprland; it gets the mode when it comes back
 local function float_window(w)
-    if not w or w.floating then return end
+    if not w or w.floating or w.hidden or not w.mapped then return end
     local m = w.monitor
     local step = w.workspace and (floating_count(w.workspace, w.address) % 6) * 32 or 0
     hl.dispatch(hl.dsp.window.float({ action = "enable", window = sel(w.address) }))
@@ -455,7 +461,7 @@ local function float_window(w)
 end
 
 local function tile_window(w)
-    if not w or not s.floated[w.address] then return end
+    if not w or not s.floated[w.address] or w.hidden or not w.mapped then return end
     s.floated[w.address] = nil
     if w.floating then
         -- its floating place, for the next time this workspace floats
@@ -465,13 +471,25 @@ local function tile_window(w)
     end
 end
 
+-- a window takes its workspace's mode (floating or tiled); a hidden one waits for its next focus
+local pending = {}
+local function follow_mode(address)
+    local x = win(address)
+    pending[address] = nil
+    if not x or not x.workspace or x.workspace.special then return end
+    if x.hidden then pending[address] = true; return end
+    if s.floating[x.workspace.id] then float_window(x) else tile_window(x) end
+    save()
+end
+
 function oblio.toggle_mode()
     local ws = hl.get_active_workspace()
     if not ws or ws.special then return end
     local floating = not s.floating[ws.id]
     s.floating[ws.id] = floating or nil
     for _, w in ipairs(hl.get_workspace_windows(ws.id)) do
-        if floating then float_window(w) else tile_window(w) end
+        if w.hidden then pending[w.address] = true
+        elseif floating then float_window(w) else tile_window(w) end
     end
     if floating then notify("Floating windows", "Workspace " .. ws.id .. ": windows move freely, like on a desktop", "window-duplicate")
     else notify("Tiled windows", "Workspace " .. ws.id .. ": windows share the screen side by side", "view-grid") end
@@ -479,6 +497,16 @@ end
 
 hl.on("window.open", function(w)
     if w and w.workspace and s.floating[w.workspace.id] then float_window(w); save() end
+    -- a new window gets focus and the keys (the desktop may hold them), once Hyprland has placed it
+    if w then
+        local address = w.address
+        hl.timer(function()
+            local n = win(address)
+            -- not the X11 helper windows windowrules.lua keeps unfocused (no title, floating)
+            if n and n.mapped and not n.hidden and n.workspace and n.workspace.visible and not s.fx[address]
+                and not (n.xwayland and n.title == "" and n.floating) then focus_quietly(address) end
+        end, { timeout = 1, type = "oneshot" })
+    end
 end)
 
 -- moving a window into or out of a floating workspace follows that workspace's mode
@@ -489,8 +517,16 @@ hl.on("window.move_to_workspace", function(w, ws)
         local tags = type(w.tags) == "table" and table.concat(w.tags, " ") or tostring(w.tags or "")
         if tags:find("oblio-hidden", 1, true) then conceal(w.address, false) end
     end
-    if s.floating[ws.id] then float_window(w) else tile_window(w) end
-    save()
+    -- once the move is over: this fires while Hyprland is still placing the window (a swallowed
+    -- terminal coming back), and resizing it then aborts Hyprland
+    local address = w.address
+    hl.timer(function() follow_mode(address) end, { timeout = 1, type = "oneshot" })
+end)
+
+-- a window that's hidden (a terminal swallowed by what it started, moved along with it) gets its
+-- workspace's mode once it shows and takes focus again
+hl.on("window.active", function(w)
+    if w and pending[w.address] then follow_mode(w.address) end
 end)
 
 -- The desktop (the shell's desktop icons, a layer under the windows) takes the keyboard when it's

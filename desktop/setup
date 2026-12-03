@@ -61,6 +61,8 @@ packages=(
     xorg-xhost                   # lets admin apps (GParted, ...) open windows
     capitaine-cursors            # mouse cursor
     ttf-dejavu                   # a font, the base system has none
+    noto-fonts-emoji             # emoji in every app (file names, chats, the web)
+    noto-fonts-cjk               # Chinese, Japanese and Korean text
     inter-font                   # the login screen's font, and the fallback UI font
     ttf-nerd-fonts-symbols       # icons in the shell
     gcc make pkgconf             # build Oblio's glass (a Hyprland plugin) for this Hyprland

@@ -10,12 +10,13 @@
 // pixels from the top left of the screen's free area. Placement "free" keeps any spot, "grid" snaps
 // to cells; a new file takes the first free cell, top to bottom, then the next column. "Keep
 // arranged by" sorts them into the cells instead, as files come and go. A file whose screen isn't
-// there shows on the first screen until it's back.
+// there shows on the focused screen until it's back.
 pragma Singleton
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -23,10 +24,16 @@ Singleton {
     readonly property string home: Quickshell.env("HOME")
     // a Desktop folder that is home itself means there is none
     property string folder: ""
-    onFolderChanged: {
+    readonly property bool enabled: option("enabled")
+    onFolderChanged: restart()
+    onEnabledChanged: restart()
+    // the folder is watched only while there are icons to show
+    function restart() {
         monitor.running = false
+        parentMonitor.running = false
         info = ({})
-        if (folder) watch()
+        listed = false
+        if (folder && enabled) watch()
     }
 
     function option(key) { return Parts.option("desktop", key) }
@@ -43,9 +50,10 @@ Singleton {
         id: metrics
         font.family: Theme.fontUi
         font.pixelSize: Theme.textLabel
+        font.weight: Font.Medium
     }
 
-    // by path: name, uri, isDir, hidden, exec (can be run), size, modified (seconds), icons (theme
+    // by path: name, display (the name as shown), uri, isDir, hidden, exec (can be run), size, modified (seconds), icons (theme
     // names, most specific first), type (content type), thumb (a valid thumbnail file)
     property var info: ({})
     // the paths shown, folders first, then by name
@@ -92,7 +100,11 @@ Singleton {
         areas = a
         relayout()
     }
-    readonly property string primary: Quickshell.screens[0]?.name ?? ""
+    // where new files and icons whose screen is gone go: the focused screen (else the first)
+    readonly property string primary: {
+        const f = Hyprland.focusedMonitor?.name ?? ""
+        return areas[f] ? f : Quickshell.screens[0]?.name ?? ""
+    }
 
     // the grid: cells top to bottom, then the next column, with spacing around them
     readonly property int pitchX: cellWidth + spacing
@@ -125,34 +137,66 @@ Singleton {
             free(screen, c, r) { return !taken[screen]?.has(c + "," + r) },
         }
     }
-    // the first free cell: on the first screen, then the others; when all are taken, the last one
-    function firstFree(taken) {
-        const screens = [primary].concat(Object.keys(areas).filter(s => s !== primary))
+    // the first free cell: on one screen (the main one unless told), then the others; when all
+    // are taken, that screen's last cell
+    function firstFree(taken, first) {
+        const s0 = first ?? primary
+        const screens = [s0].concat(Object.keys(areas).filter(s => s !== s0))
         for (const s of screens)
             for (let c = 0; c < columns(s); c++)
                 for (let r = 0; r < rows(s); r++)
                     if (taken.free(s, c, r)) return { screen: s, x: cellX(c), y: cellY(r) }
-        return { screen: primary, x: cellX(columns(primary) - 1), y: cellY(rows(primary) - 1) }
+        return { screen: s0, x: cellX(columns(s0) - 1), y: cellY(rows(s0) - 1) }
     }
-    // the free cell nearest a spot on a screen
-    function nearestFree(taken, screen, x, y) {
+    // the free cell nearest a spot on a screen; toward ({ x, y }, a move's direction): of cells about
+    // as near, the ones that way win (icons that find room go on with the move, not back)
+    function nearestFree(taken, screen, x, y, toward) {
         let best = null, d = Infinity
+        const len = toward ? Math.hypot(toward.x, toward.y) : 0
         for (let c = 0; c < columns(screen); c++)
             for (let r = 0; r < rows(screen); r++) {
-                const e = (cellX(c) - x) ** 2 + (cellY(r) - y) ** 2
+                const bias = len ? ((cellX(c) - x) * toward.x + (cellY(r) - y) * toward.y) / len * pitchX / 2 : 0
+                const e = (cellX(c) - x) ** 2 + (cellY(r) - y) ** 2 - bias
                 if (e < d && taken.free(screen, c, r)) { d = e; best = { screen, x: cellX(c), y: cellY(r) } }
             }
         return best ?? firstFree(taken)
     }
 
     // where every shown icon is: by path { screen, x, y, away (its own screen isn't there) };
-    // paths by screen, for each screen's window
+    // paths by screen, for each screen's window (leaving ones too, while they fade)
     property var placed: ({})
     property var onScreen: ({})
+    // icons whose screen is gone: the screen each borrows a cell on, by file name, kept until
+    // it's back (so they don't follow the focus around)
+    property var borrowed: ({})
+    // icons that come and go fade, except at the start and when renamed (quiet: path -> until)
+    property bool started: false
+    property var leaving: ({})
+    property var quiet: ({})
+    function isQuiet(path) { return (quiet[path] ?? 0) > Date.now() }
+    Timer {
+        id: leave
+        interval: Theme.ms(300)
+        onTriggered: {
+            root.leaving = ({})
+            root.relayout()
+        }
+    }
+    // a screen whose window never reports (a mirrored output?) doesn't keep icons off the others
+    property bool waited: false
+    Timer {
+        running: root.loaded && !root.waited
+        interval: 1000
+        onTriggered: {
+            root.waited = true
+            root.relayout()
+        }
+    }
     function relayout() { Qt.callLater(layout) }
     function layout() {
-        // every screen's window has reported its area, and the saved spots are read
-        if (!loaded || !areas[primary] || Quickshell.screens.some(s => !areas[s.name])) return
+        // every screen's window has reported its area (or a second has passed), and the saved
+        // spots are read
+        if (!loaded || !areas[primary] || (!waited && Quickshell.screens.some(s => !areas[s.name]))) return
         const pos = JSON.parse(JSON.stringify(positions))
         const placed = {}, taken = occupancy()
         let changed = false
@@ -177,31 +221,44 @@ Singleton {
             }
             // new files take the spot kept for them (dropped, pasted, renamed) or the first free cell;
             // one saved on a screen that's gone only borrows it
+            const borrows = {}
             for (const p of later) {
                 const n = info[p].name, away = Object.keys(pos).some(s => pos[s][n])
                 const e = expected[n] && areas[expected[n].screen] ? expected[n] : null
-                const at = e ? { screen: e.screen, x: fit(e.screen, e.x, e.y)[0], y: fit(e.screen, e.x, e.y)[1] } : firstFree(taken)
+                if (away) borrows[n] = areas[borrowed[n]] ? borrowed[n] : primary
+                const at = e ? { screen: e.screen, x: fit(e.screen, e.x, e.y)[0], y: fit(e.screen, e.x, e.y)[1] }
+                             : firstFree(taken, away ? borrows[n] : primary)
                 put(p, at, away)
                 if (!away) {
                     spot(pos, n, at)
                     changed = true
                 }
             }
+            if (JSON.stringify(borrows) !== JSON.stringify(borrowed)) borrowed = borrows
         }
         // spots of files that are gone (hidden ones keep theirs, and ones about to appear)
         const names = new Set(Object.values(info).map(f => f.name))
         const now = Date.now(), kept = {}
         for (const n in expected) if (expected[n].until > now && !names.has(n)) kept[n] = expected[n]
         if (Object.keys(kept).length !== Object.keys(expected).length) expected = kept
-        if (Object.keys(info).length) for (const s in pos) for (const n in pos[s]) if (!names.has(n) && !kept[n]) {
+        if (listed) for (const s in pos) for (const n in pos[s]) if (!names.has(n) && !kept[n]) {
             delete pos[s][n]
             changed = true
         }
         const on = {}
-        for (const p of paths) on[placed[p].screen] = (on[placed[p].screen] ?? []).concat([p])
+        for (const p in leaving) if (!info[p]) placed[p] = leaving[p].at
+        for (const p of paths.concat(Object.keys(leaving).filter(p => !info[p])))
+            on[placed[p].screen] = (on[placed[p].screen] ?? []).concat([p])
         root.placed = placed
         root.onScreen = on
+        // a renamed file's icon is made now (quietly): its name needn't stay quiet any longer
+        if (Object.keys(quiet).some(p => info[p])) {
+            const q = {}
+            for (const p in quiet) if (!info[p]) q[p] = quiet[p]
+            quiet = q
+        }
         if (changed) save(pos)
+        if (!started) Qt.callLater(() => root.started = true)
     }
 
     // a file's one saved spot: { screen, x, y }
@@ -242,7 +299,7 @@ Singleton {
         for (const p of paths) if (selection[p]) sel[p] = true
         if (Object.keys(sel).length !== Object.keys(selection).length) selection = sel
         const kept = {}
-        for (const p in launchers) if (info[p]) kept[p] = launchers[p]
+        for (const p in launchers) if (info[p] || leaving[p]) kept[p] = launchers[p]
         if (Object.keys(kept).length !== Object.keys(launchers).length) launchers = kept
         const fresh = folder + "/" + renameNext
         if (renameNext && info[fresh]) {
@@ -270,9 +327,11 @@ Singleton {
         return out
     }
 
-    // the selected paths (path -> true); the anchor is where a Shift range starts and arrows move from
+    // the selected paths (path -> true); the anchor is where a Shift range starts, the cursor where
+    // the arrows move from (the last one picked)
     property var selection: ({})
     property string anchor: ""
+    property string cursor: ""
     readonly property var selected: paths.filter(p => selection[p])
     // reading order: screen by screen, down each column, then the next
     function order() {
@@ -291,6 +350,7 @@ Singleton {
         } else sel[path] = true
         selection = sel
         if (how !== "range" || !placed[anchor]) anchor = path
+        cursor = path
     }
     function selectAll() {
         const sel = {}
@@ -308,14 +368,20 @@ Singleton {
         }
         selection = sel
     }
-    // the nearest icon from the anchor in a direction (arrow keys), on its screen
+    // the nearest icon from the cursor in a direction (arrow keys), on to the next screen that way
+    // when there's none further on this one (screens compared where they sit in the layout)
     function neighbour(dx, dy) {
-        const a = placed[anchor]
-        if (!a) return order()[0] ?? ""
-        let best = anchor, d = Infinity
+        const from = placed[cursor] ? cursor : anchor
+        const spot = p => {
+            const s = Quickshell.screens.find(s => s.name === placed[p].screen)
+            return { x: (s?.x ?? 0) + placed[p].x, y: (s?.y ?? 0) + placed[p].y }
+        }
+        if (!placed[from]) return order()[0] ?? ""
+        const a = spot(from)
+        let best = from, d = Infinity
         for (const p of paths) {
-            const b = placed[p]
-            if (!b || p === anchor || b.screen !== a.screen) continue
+            if (!placed[p] || p === from) continue
+            const b = spot(p)
             const along = (b.x - a.x) * dx + (b.y - a.y) * dy
             const across = Math.abs((b.x - a.x) * dy) + Math.abs((b.y - a.y) * dx)
             if (along > 0 && along + 2 * across < d) {
@@ -325,17 +391,33 @@ Singleton {
         }
         return best
     }
+    // typing a name's first letters picks it, like Files; a pause starts over
+    property string typed: ""
+    Timer {
+        id: typing
+        interval: 1000
+        onTriggered: root.typed = ""
+    }
+    function typeAhead(text) {
+        typed += text.toLowerCase()
+        typing.restart()
+        const p = order().find(p => label(p).toLowerCase().startsWith(typed))
+        if (p) select(p, "only")
+    }
 
-    // which screens' desktops have the keyboard: windows.lua hears when any does
+    // which screens' desktops have the keyboard: windows.lua hears when any does, and once at the
+    // start (a shell that restarted while the desktop had the keys leaves it thinking so)
     property var keyed: ({})
     property bool hasKeys: false
+    property bool told: false
     function keys(screen, on) {
         const k = Object.assign({}, keyed)
         if (on) k[screen] = true
         else delete k[screen]
         keyed = k
         const any = Object.keys(k).length > 0
-        if (any !== hasKeys) {
+        if (any !== hasKeys || !told) {
+            told = true
             hasKeys = any
             Windows.desktopKeys(any)
         }
@@ -349,9 +431,15 @@ Singleton {
     function tell(title, body) {
         Quickshell.execDetached(["notify-send", "-e", "-a", "Desktop", "-i", "dialog-warning", title, body])
     }
+    // runs a file action; when it fails, says so (title: what couldn't be done)
+    function act(title, cmd) {
+        Quickshell.execDetached(["sh", "-c", '"$@" >/dev/null 2>&1 || notify-send -e -a Desktop -i dialog-warning "$0" "It may be in use, or you can\'t change it there"', title].concat(cmd))
+    }
 
     // folders open in Files, launchers run (an untrusted one asks first), files open in their app
-    function open(list) {
+    // more than ten at once asks first (sure: asked already)
+    function open(list, sure) {
+        if (!sure && list.length > 10) return asked("open", list)
         for (const p of list) {
             const f = info[p]
             if (!f) continue
@@ -363,7 +451,7 @@ Singleton {
     }
     function launch(path) { Quickshell.execDetached(["gio", "launch", path]) }
     // a launcher may run once it's executable, as in Files
-    function trust(path, on) { Quickshell.execDetached(["chmod", on ? "+x" : "-x", "--", path]) }
+    function trust(path, on) { act(`Couldn't change “${label(path)}”`, ["chmod", on ? "+x" : "-x", "--", path]) }
     // with an app, by its desktop entry id (from gio mime)
     function openWith(list, app) {
         Quickshell.execDetached(["sh", "-c", 'app=$1; shift; IFS=:; for d in "${XDG_DATA_HOME:-$HOME/.local/share}" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do [ -f "$d/applications/$app" ] && exec gio launch "$d/applications/$app" "$@"; done', "sh", app].concat(list))
@@ -375,11 +463,11 @@ Singleton {
     }
     function terminalHere() { Quickshell.execDetached(["alacritty", "--working-directory", folder]) }
 
-    function trash(list) { if (list.length) Quickshell.execDetached(["gio", "trash", "--"].concat(list)) }
+    function trash(list) { if (list.length) act("Couldn't move to the Trash", ["gio", "trash", "--"].concat(list)) }
     // for good (after asking), and only what's in the Desktop folder
     function erase(list) {
         const l = list.filter(p => p.startsWith(folder + "/"))
-        if (l.length) Quickshell.execDetached(["rm", "-rf", "--"].concat(l))
+        if (l.length) act("Couldn't delete everything", ["rm", "-rf", "--"].concat(l))
     }
 
     // a name no file on the desktop has: "name (2).ext", like Files
@@ -397,20 +485,27 @@ Singleton {
     function rename(path, name) {
         renaming = ""
         const f = info[path]
-        name = String(name).trim()
+        name = String(name).replace(/[\r\n]+/g, " ").trim()
+        // a launcher keeps its file and gets a new name inside (the one it shows)
+        if (f && name && isLauncher(path) && launchers[path]) {
+            if (name !== launchers[path].name) setName(path, launchers[path].nameKey, name)
+            return
+        }
         if (!f || !name || name === f.name) return
         if (name.includes("/") || name === "." || name === "..") return tell(`Can't rename “${f.name}”`, "A name can't have / in it")
         if (names().has(name)) return tell(`Can't rename “${f.name}”`, `There's already a “${name}” on the desktop`)
         if (placed[path]) expect(name, placed[path])
+        const until = Date.now() + 10000
+        quiet = Object.assign({}, quiet, { [path]: until, [folder + "/" + name]: until })
         selection = { [folder + "/" + name]: true }
         anchor = folder + "/" + name
-        Quickshell.execDetached(["gio", "rename", "--", path, name])
+        act(`Couldn't rename “${f.name}”`, ["gio", "rename", "--", path, name])
     }
     function newFolder(at) {
         const name = freeName("New Folder", true, names())
         if (at) expect(name, at)
         renameNext = name
-        Quickshell.execDetached(["mkdir", "--", folder + "/" + name])
+        act("Couldn't make a folder", ["mkdir", "--", folder + "/" + name])
     }
 
     // copies or moves files into a folder (to; "" for the desktop) under free names; on the desktop
@@ -512,22 +607,102 @@ done`, "sh"].concat(root.jobs[0])
     function dropped(screen, x, y, drop) {
         if (own(drop)) return moveIcons(screen, x - dragging.dx, y - dragging.dy)
         transfer(dropPaths(drop), "", drop.proposedAction !== Qt.MoveAction,
-                 { screen, x: x - cellWidth / 2, y: y - iconSize / 2 })
+                 { screen, x: Math.round(x - cellWidth / 2), y: Math.round(y - iconSize / 2) })
+    }
+    // the cell the held icon of our drag would land on in a grid (drawn while dragging), or null
+    function landing(screen, x, y) {
+        if (!dragging || placement !== "grid" || keepArranged !== "none" || !areas[screen]) return null
+        const taken = occupancy()
+        for (const p of paths) if (placed[p] && !dragging.paths.includes(p)) taken.mark(placed[p].screen, placed[p].x, placed[p].y)
+        return nearestFree(taken, screen, x - dragging.dx, y - dragging.dy)
     }
     // a drop on a folder's icon: into that folder
     function droppedOn(target, drop) {
         if (own(drop)) transfer(dragging.paths.filter(p => p !== target), target, dragging.copy)
         else transfer(dropPaths(drop), target, drop.proposedAction !== Qt.MoveAction)
     }
-    // the dragged icons to a new place: the held one's cell at x, y, the rest as they were around it
-    function moveIcons(screen, x, y) {
-        const held = placed[dragging.held]
-        if (!held) return
-        const moving = dragging.paths.filter(p => placed[p])
-        place(order().filter(p => moving.includes(p)), (p, taken) => {
-            const nx = x + placed[p].x - held.x, ny = y + placed[p].y - held.y
-            return placement === "grid" ? nearestFree(taken, screen, nx, ny) : { screen, x: nx, y: ny }
-        }, paths.filter(p => !moving.includes(p)))
+    // the dragged icons (a drop from our own Wayland drag: another screen) to x, y on a screen
+    function moveIcons(screen, x, y) { land(dragging.paths, dragging.held, screen, x, y) }
+    // icons moved together: the held one's cell goes to x, y (in a grid, the free cell nearest it);
+    // the others keep their places around it, but one that would land on an icon that stays (or
+    // one already landed) takes the nearest free room instead; kept arranged, nothing moves
+    function land(paths, held, screen, x, y) {
+        const h = placed[held]
+        if (!h || keepArranged !== "none" || !areas[screen]) return
+        const moving = paths.filter(p => placed[p])
+        const order = [held].concat(root.order().filter(p => p !== held && moving.includes(p)))
+        const stays = root.paths.filter(p => !moving.includes(p) && placed[p] && placed[p].screen === screen)
+        const landed = stays.map(p => placed[p])
+        const crowded = (nx, ny) => landed.some(o => Math.abs(o.x - nx) < cellWidth / 2 && Math.abs(o.y - ny) < cellHeight / 2)
+        place(order, (p, taken) => {
+            const nx = Math.round(x + placed[p].x - h.x), ny = Math.round(y + placed[p].y - h.y)
+            const at = placement === "grid" || (p !== held && crowded(nx, ny)) ? nearestFree(taken, screen, nx, ny, { x: x - h.x, y: y - h.y })
+                     : { screen, x: nx, y: ny }
+            landed.push(at)
+            return at
+        }, stays)
+    }
+
+    // a move that follows the pointer: the carried icons are only drawn moved (carryX, carryY, the
+    // GPU's work) and the files stay put until it ends. Ended on a folder: into it (Ctrl at the
+    // start: copied); on a launcher: opened with it; elsewhere: landed (see land). landedInto tells
+    // the icons whether they went into something (they fade where they were let go)
+    property var carryPaths: ({})
+    property real carryX: 0
+    property real carryY: 0
+    property string carryOver: ""
+    // in a grid: the cell the held icon would land on (drawn while carrying)
+    property var carryLanding: null
+    property var carry: null
+    property bool landedInto: false
+    function carryStart(screen, paths, held, copy) {
+        carry = { paths, held, screen, copy }
+        const c = {}
+        for (const p of paths) c[p] = true
+        carryPaths = c
+    }
+    function carryMove(dx, dy, over) {
+        carryX = dx
+        carryY = dy
+        // a folder takes them; a trusted launcher whose app takes files opens them
+        const launches = over && isLauncher(over) && info[over]?.exec && launchers[over]?.takesFiles
+        carryOver = over && info[over] && (info[over].isDir || launches) && !carryPaths[over] ? over : ""
+        const h = placed[carry.held]
+        if (placement !== "grid" || keepArranged !== "none" || carryOver || !h) return carryLanding = null
+        const taken = occupancy()
+        for (const p of paths) if (placed[p] && !carryPaths[p]) taken.mark(placed[p].screen, placed[p].x, placed[p].y)
+        carryLanding = nearestFree(taken, carry.screen, h.x + dx, h.y + dy)
+    }
+    // let go where it's been carried to
+    function carryEnd() {
+        const c = carry, over = carryOver, dx = carryX, dy = carryY, h = c ? placed[c.held] : null
+        landedInto = over !== "" && info[over].isDir
+        carryStop()
+        if (!c) return
+        if (over && info[over].isDir) transfer(c.paths, over, c.copy)
+        else if (over) Quickshell.execDetached(["gio", "launch", over].concat(c.paths))
+        else if (h) land(c.paths, c.held, c.screen, Math.round(h.x + dx), Math.round(h.y + dy))
+    }
+    // handed over to a real drag (it left the desktop): they go back where they were
+    function carryCancel() {
+        landedInto = false
+        carryStop()
+    }
+    function carryStop() {
+        carry = null
+        carryOver = ""
+        carryLanding = null
+        carryPaths = ({})
+        carryX = 0
+        carryY = 0
+    }
+    // the icon whose cell holds a point on a screen ("" for none)
+    function iconAt(screen, x, y) {
+        for (const p of onScreen[screen] ?? []) {
+            const a = placed[p]
+            if (a && x >= a.x && x < a.x + cellWidth && y >= a.y && y < a.y + cellHeight) return p
+        }
+        return ""
     }
     readonly property string placement: option("placement")
     readonly property string keepArranged: option("arrange")
@@ -577,50 +752,79 @@ done`, "sh"].concat(root.jobs[0])
     property var made: ({})
 
     // what to draw for a file: its picture ("" for none), else its icon
+    // (with its modification time: a file changed under the same name shows its new picture)
     function picture(path) {
-        const i = info[path]
-        if (i?.thumb) return Wallpaper.url(i.thumb)
-        if (Wallpaper.isImage(path)) return Wallpaper.url(path)
+        const i = info[path], v = "?v=" + (i?.modified ?? 0)
+        if (i?.thumb) return Wallpaper.url(i.thumb) + v
+        if (Wallpaper.isImage(path)) return Wallpaper.url(path) + v
         return made[path] ? Wallpaper.url(made[path]) : ""
     }
     function icon(path) {
-        const i = info[path]
+        const i = info[path] ?? leaving[path]?.info
         return Apps.themed(i?.icons, i?.isDir ? "folder" : "text-x-generic")
     }
     function isLauncher(path) { return path.endsWith(".desktop") }
     // launchers' own names and icons (by path; their icons read them), and what to call any file
     property var launchers: ({})
     function setLauncher(path, entry) { launchers = Object.assign({}, launchers, { [path]: entry }) }
-    function label(path) { return launchers[path]?.name || info[path]?.name || "" }
-    // a launcher's [Desktop Entry] name and icon
+    function label(path) { return launchers[path]?.name || (info[path] ?? leaving[path]?.info)?.display || "" }
+    // the languages launchers are read in, most specific first ("ro_RO.UTF-8": ro_RO, ro)
+    readonly property var languages: {
+        const l = (Quickshell.env("LC_ALL") || Quickshell.env("LC_MESSAGES") || Quickshell.env("LANG") || "").split(/[.@]/)[0]
+        return l && l !== "C" && l !== "POSIX" ? [l, l.split("_")[0]] : []
+    }
+    // a launcher's [Desktop Entry] name (in the user's language when it has one), the key it came
+    // from, its icon, and whether its command takes files (%f %F %u %U: without one GLib adds them
+    // anyway and most apps refuse them)
     function launcher(text) {
-        let group = "", name = "", icon = ""
+        let group = "", icon = "", exec = ""
+        const names = {}
         for (const line of String(text).split("\n")) {
-            const l = line.trim()
+            const l = line.trim(), m = l.match(/^Name(\[([^\]]+)\])?=(.*)$/)
             if (l.startsWith("[")) group = l
-            else if (group === "[Desktop Entry]" && l.startsWith("Name=") && !name) name = l.slice(5)
-            else if (group === "[Desktop Entry]" && l.startsWith("Icon=") && !icon) icon = l.slice(5)
+            else if (group !== "[Desktop Entry]") continue
+            else if (m && names[m[2] ?? ""] === undefined) names[m[2] ?? ""] = m[3]
+            else if (l.startsWith("Icon=") && !icon) icon = l.slice(5)
+            else if (l.startsWith("Exec=") && !exec) exec = l.slice(5)
         }
-        return { name, icon }
+        const lang = languages.find(k => names[k] !== undefined)
+        return { name: names[lang ?? ""] ?? "", nameKey: lang ? `Name[${lang}]` : "Name", icon, takesFiles: /%[fFuU]/.test(exec) }
+    }
+    // a launcher's name, written in place (its file keeps its name, mode and owner)
+    function setName(path, key, name) {
+        act(`Couldn't rename “${label(path)}”`, ["sh", "-c", `t=$(mktemp) && K="$2" V="$3" awk '/^\\[/ { g = $0 == "[Desktop Entry]" } g && !done && index($0, ENVIRON["K"] "=") == 1 { print ENVIRON["K"] "=" ENVIRON["V"]; done = 1; next } { print }' "$1" > "$t" && cat "$t" > "$1"; s=$?; rm -f "$t"; exit $s`, "sh", path, key, name])
     }
 
-    // any change in the folder: read it again, once things settle. It ends with the shell (the
-    // shell leaves it running otherwise)
+    // any change in the folder: read it again, once things settle. Its parent too: a watch on a
+    // folder that doesn't exist yet, or was deleted and made again, never reports anything, so the
+    // folder showing up there starts a new one. Both end with the shell (it leaves them running
+    // otherwise)
     function watch() {
         monitor.command = ["setpriv", "--pdeathsig", "TERM", "--", "gio", "monitor", "-d", folder]
         monitor.running = true
+        parentMonitor.command = ["setpriv", "--pdeathsig", "TERM", "--", "gio", "monitor", "-d", folder.slice(0, folder.lastIndexOf("/")) || "/"]
+        parentMonitor.running = true
     }
     Process {
         id: monitor
         stdout: SplitParser { onRead: look.restart() }
         onStarted: look.restart()
-        // the folder went away or came back: watch again a moment later
-        onExited: if (root.folder) rewatch.restart()
+    }
+    Process {
+        id: parentMonitor
+        stdout: SplitParser {
+            onRead: line => {
+                if (line.includes(" " + root.folder + ": ") || line.endsWith(" " + root.folder)) rewatch.restart()
+            }
+        }
     }
     Timer {
         id: rewatch
-        interval: 2000
-        onTriggered: if (root.folder) root.watch()
+        interval: 200
+        onTriggered: {
+            monitor.running = false
+            Qt.callLater(() => { if (root.folder && root.enabled) monitor.running = true })
+        }
     }
     Timer {
         id: look
@@ -637,17 +841,24 @@ done`, "sh"].concat(root.jobs[0])
             again = false
             running = true
         }
-        command: ["sh", "-c", 'cd "$1" || exit; exec gio info -a "$2" -- * .[!.]* ..?* 2>/dev/null', "sh", root.folder,
-                  "standard::name,standard::is-hidden,standard::size,access::can-execute,standard::icon,standard::content-type,time::modified,thumbnail::path,thumbnail::is-valid"]
+        // "#listed" first: the folder was there (an empty one too), so spots of gone files can go
+        command: ["sh", "-c", 'cd "$1" || exit 3; echo "#listed"; gio info -a "$2" -- * .[!.]* ..?* 2>/dev/null; exit 0', "sh", root.folder,
+                  "standard::display-name,standard::is-hidden,standard::size,access::can-execute,standard::icon,standard::content-type,time::modified,thumbnail::path,thumbnail::is-valid"]
         stdout: StdioCollector {
             onStreamFinished: {
+                // a file's path and name come from its URI: gio prints names with \x escapes and puts
+                // a ↵ for a newline in its "local path"
                 const found = {}
-                let uri = "", cur = null
+                let cur = null
                 for (const line of text.split("\n")) {
-                    if (line.startsWith("uri: ")) uri = line.slice(5)
-                    else if (line.startsWith("local path: ")) found[line.slice(12)] = cur = { uri, name: "", hidden: false, exec: false, size: 0, modified: 0, icons: [], type: "", thumb: "" }
+                    if (line.startsWith("uri: ")) {
+                        let path = ""
+                        try { path = decodeURIComponent(line.slice(5).replace(/^file:\/\//, "")) } catch (e) { cur = null; continue }
+                        const name = path.slice(path.lastIndexOf("/") + 1)
+                        found[path] = cur = { uri: line.slice(5), name, display: name, hidden: false, exec: false, size: 0, modified: 0, icons: [], type: "", thumb: "" }
+                    }
                     else if (!cur) continue
-                    else if (line.startsWith("  standard::name: ")) cur.name = line.slice(18)
+                    else if (line.startsWith("  standard::display-name: ")) cur.display = line.slice(26)
                     else if (line === "  standard::is-hidden: TRUE") cur.hidden = true
                     else if (line === "  access::can-execute: TRUE") cur.exec = true
                     else if (line.startsWith("  standard::icon: ")) cur.icons = line.slice(18).split(", ")
@@ -664,6 +875,23 @@ done`, "sh"].concat(root.jobs[0])
                     delete f.thumbPath
                     delete f.valid
                 }
+                // what went fades where it was (a rename doesn't)
+                const went = Object.keys(root.info).filter(p => !found[p])
+                const gone = went.filter(p => root.placed[p] && !root.isQuiet(p))
+                // a renamed file's old name has left: no longer quiet
+                if (went.some(p => root.quiet[p] !== undefined)) {
+                    const q = Object.assign({}, root.quiet)
+                    for (const p of went) delete q[p]
+                    root.quiet = q
+                }
+                if (gone.length && root.started) {
+                    const l = Object.assign({}, root.leaving)
+                    // (with what it showed: its file, thumbnail and launcher are gone by now)
+                    for (const p of gone) l[p] = { info: root.info[p], at: root.placed[p], picture: root.picture(p) }
+                    root.leaving = l
+                    leave.restart()
+                }
+                root.listed = text.startsWith("#listed")
                 root.info = found
                 root.makeThumbnails()
             }
@@ -715,7 +943,15 @@ for f in "$dir"/*.png; do case " $keep " in *" \${f##*/} "*) ;; *) rm -f "$f" ;;
         }
     }
 
+    // the folder, again whenever the user's folders change
+    property bool listed: false
+    FileView {
+        path: (Quickshell.env("XDG_CONFIG_HOME") || root.home + "/.config") + "/user-dirs.dirs"
+        watchChanges: true
+        onFileChanged: desktopDir.running = true
+    }
     Process {
+        id: desktopDir
         running: true
         command: ["xdg-user-dir", "DESKTOP"]
         stdout: StdioCollector {

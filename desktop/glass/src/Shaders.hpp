@@ -567,8 +567,14 @@ void main() {
     // along its sides, radially only at its round ends), as far as the bezel reaches, and never more
     // than half its short side inward (nor past the sampled margin outward)
     float shortHalf = 0.5 * min(glassBoxSizePx.x, glassBoxSizePx.y);
+    // how roomy the shape is for its rim: 1 from four rims across on. A smaller one (a selection
+    // band, a thin bar) bends less, and its bend follows a fully rounded outline: the diagonals
+    // from its corners would crease otherwise (an X across a small box). Larger shapes: unchanged
+    float rimPx = shapeBezelPx > 0.0 ? shapeBezelPx : bezelWidthPx;
+    float roomy = smoothstep(0.0, 1.0, shortHalf / (2.0 * rimPx));
+    float rounded = smoothstep(0.0, 1.0, shortHalf / (3.5 * rimPx));
     float refractionPx = min(refractionStrength * bezelWidthPx,
-                             refractionMode > 0.5 ? 60.0 * monitorScale : shortHalf) * strength;
+                             refractionMode > 0.5 ? 60.0 * monitorScale : shortHalf) * strength * mix(0.2, 1.0, roomy);
     // the refraction's own field: its own corner radius when set; its normal from corners 1.5x
     // rounder, so the bend turns smoothly around them
     vec4  refrRadii = refractionCornerRadius >= 0.0 ? vec4(min(refractionCornerRadius, shortHalf)) : radii;
@@ -577,7 +583,7 @@ void main() {
 #ifndef OBLIO_GLASS_FEATURE_CONTOUR
     if (refractionCornerRadius >= 0.0)
         refrSdf = getRoundedBoxSDF(refrLocal, glassBoxSizePx, refrRadii);
-    vec4 softRadii = min(refrRadii * 1.5, vec4(shortHalf));
+    vec4 softRadii = min(mix(vec4(shortHalf), refrRadii * 1.5, rounded), vec4(shortHalf));
     vec2 refrGrad  = vec2(getRoundedBoxSDF(refrLocal + vec2(1.0, 0.0), glassBoxSizePx, softRadii) - getRoundedBoxSDF(refrLocal - vec2(1.0, 0.0), glassBoxSizePx, softRadii),
                           getRoundedBoxSDF(refrLocal + vec2(0.0, 1.0), glassBoxSizePx, softRadii) - getRoundedBoxSDF(refrLocal - vec2(0.0, 1.0), glassBoxSizePx, softRadii));
     vec2 refrOutward = length(refrGrad) > 1e-4 ? normalize(refrGrad) : vec2(0.0);

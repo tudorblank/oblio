@@ -299,7 +299,8 @@ oblio-update (oblio-settings)  adds [oblio] to old pacman.confs, pacman -Syu, th
                            oblio-desktop --update SHA installs an exact commit. Tested: signed repo via fakeroot pacman
                            with a gpg-made keyring (pacman-key needs real root), tamper rejected, dry run with stub sudo.
 docs/                      the working notes, public (history kept): AGENTS.md (this), TODO.md (current plan),
-                           GLASS.md, DESKTOP.md, OBLIO-CORE.md. README.md stays at the root
+                           GLASS.md, DESKTOP.md, OBLIO-CORE.md, PRACTICES-C.md (the engineering standard), AUDIT.md
+                           (desktop audit + the phased restructure plan: tick tasks there). README.md stays at the root
 desktop/glass/             oblio-glass Hyprland plugin (fork of hyprglass, BSD-3); see docs/GLASS.md 11c/11d. Lua og =
                            hl.plugin.oblio_glass: og.shapes(ns, {{x,y,w,h,radius,strength|full}}, style, monitor?) live,
                            og.style(name, preset) live (+ bumps scene generation so cached blur resamples), og.config.
@@ -686,6 +687,7 @@ Deep review done 2026-11-25 (shared controls, one source of truth, bug fixes). D
 Changing a file in base/packages/*: run `updpkgsums` in that package (CI fails on stale sha256sums otherwise).
 Audit: .local-dev/audit.sh (after a nosudo setup run) compares machine and repo; run it during maintenance.
 GTK rule (user agreed): CSS first (apply-theme still appends oblio-shell/theme/<gtk version>/*.css if that folder exists).
-Next: oblio-core (docs/OBLIO-CORE.md: measure first). Then docs/TODO.md (idle/lock (use Wallpaper.lock + the
+Next: the restructure in docs/AUDIT.md, phase by phase (Phase 0 first: verify + measure); oblio-core is its Phase 3
+(docs/OBLIO-CORE.md: measure first). Then docs/TODO.md (idle/lock (use Wallpaper.lock + the
 greeter's look), OSD, glass vs KWin on thin bars, reference shot .local-dev/kwin-bbdx-reference.png);
 rebuild the ISO (keyring, [oblio]).

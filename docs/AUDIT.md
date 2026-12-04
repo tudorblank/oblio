@@ -444,7 +444,7 @@ formats before splitting.
     Done per folder, one lane per folder, lint count from 0.3 must drop.
   - Avatar/Swatches take their data as properties; keep-alive `var`s in shell.qml replaced by an explicit start order.
   - (SET-18, SET-19, SET-20, SET-21, ST-m9, DK-M19, DK-M20, BAR-M7 typing part, DT-M9, IO-m21)
-- [ ] **2.6 Shared helpers and domain services.**
+- [x] **2.6 Shared helpers and domain services.**
   - Helpers: `Paths` (QtCore StandardPaths; toUrl/fromUrl/pretty; isImage by type), `Draft`, `Picker`,
     `Notifications.post()` (Battery, Desktop errors; windows.lua keeps notify-send), one demand pattern
     `hold(who)/release(who)`, `Format` (durations, ago with date), `ConfirmAction`, capped list view.
@@ -462,6 +462,11 @@ formats before splitting.
   - Exit status checked and errors exposed where processes remain (User face copy); log categories per service.
   - (IO-M12, IO-M15, IO-M17, IO-M18, IO-M19, IO-m1, IO-m2, ST-m3, ST-m7, ST-m11, DT-M13, DT-M18, BAR-M2, BAR-M8,
     BAR-M9, BAR-M13, DK-M9, DK-M10, DK-M11, DK-M12, SET-13, SET-14, SET-24, SET-26)
+- [ ] **2.6b Hand-offs left from 2.6** (they touch files 2C didn't own): `Windows.toplevel(address)`, `Windows.appId(t)`
+  (move DockApps.idOf there), `Windows.active` (WindowTitle, DockItem); Dock.iconRect and Genie use them; Genie and
+  Styles' `app:CLASS` match through `Apps.key(Windows.appId(t))`; Displays uses `Draft`; Session.exitHyprland through
+  Hypr; spacing / popup-row / popup-width Theme tokens; one configured terminal and file manager as settings data shared
+  with binds.lua (DT-M13); replace the remaining plain Text with Label in 2.5.
 - [ ] **2.7 Hyprland config split.** `lib/channel.lua`, `lib/state.lua`, `windows/{fx,mode,focus,api}.lua`, contract
   rules next to fx; env.lua with no `io.popen` (sysfs and cpuinfo reads), machine facts shared with the greeter;
   binds as one table of `{keys, action, desc}` with no duplicates; `shq()` for every value in `exec_cmd`;
@@ -478,7 +483,7 @@ formats before splitting.
     keyring before extracting; JSON read with a real parser instead of sed.
   - (HY-M12, HY-M13, HY-M22, HY minor: setup glass live-load, pkill/exec wait, `-Syu` under a session,
     oblio-update parsing)
-- [ ] **2.9 Service API cleanup** (with 2.6): enums instead of strings (Battery state, Network status/security),
+- [x] **2.9 Service API cleanup** (with 2.6): enums instead of strings (Battery state, Network status/security),
   wording in views, magic numbers named or commented with their measurement, `Apps` dependency statement kept but
   commented for qmllint. (IO-m5, IO-m20, IO-m22, BAR-M3 part)
 
@@ -3953,3 +3958,6 @@ desktop/glass/
   synced: configerrors empty, options unchanged, second setup run a no-op. Open: ST-m5 glass-shapes half (no og "clear
   all"); before the shell first writes settings.lua (fresh install) Hyprland runs its built-in defaults (setup could
   write a first one); `--update` limited to the 5 newest signed versions; no freshness check on latest.asc.
+- 2026-12-04: 2.6 and 2.9 done (Paths, Format, Demand, Draft, Picker, ConfirmAction, Notifications.post/setDnd, Audio,
+  Media, Session, Bt, DockApps, Apps.launch/key, Battery/Network enums, new controls), merged and synced (configerrors
+  empty, log clean, screenshot fine). Lint baseline lowered to 361 qmllint (from 472). Hand-offs in 2.6b.

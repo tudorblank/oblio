@@ -1,12 +1,7 @@
 -- Environment variables: https://wiki.hypr.land/configuring/core/environment-variables/
 -- Also works out what kind of machine this is, for the other modules.
 
-oblio = oblio or {}
-
--- Oblio's shell (bar, dock, settings, notifications), copied here by desktop/setup; oblio.qs is
--- the one command that starts it (autostart, desktop/setup)
-oblio.shell = (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/oblio-shell"
-oblio.qs = "qs -p '" .. oblio.shell .. "'"
+require("lib.oblio")
 
 local function output(cmd)
     local p = io.popen(cmd)

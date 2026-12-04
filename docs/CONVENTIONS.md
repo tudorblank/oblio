@@ -92,12 +92,15 @@ platform    Hyprland, files, D-Bus, processes
 ## 5. Hyprland
 
 - **Lua is built in one place.** `services/Hypr.qml` encodes values (`Hypr.lua(value)`: strings with
-  escapes, numbers, booleans, tables) and dispatches (`Hypr.dispatch(code)`, `Hypr.call(fn, args...)`).
-  `Hypr.request(cmd)` asks Hyprland's socket and returns the reply (status queries without a process;
-  dispatch replies carry Lua errors).
+  Lua escapes, numbers, booleans, lists and maps as tables) and dispatches them: `Hypr.run(code)`,
+  `Hypr.call(fn, [args])`, `Hypr.dsp(name, arg)`, and `Hypr.checked(what, code)` when the reply
+  matters (a Lua error comes back as `Hypr.failed`). `Hypr.request(cmd, reply)` asks Hyprland's socket
+  (`"j/monitors all"`) without a process. Hyprland's events are parsed once there too
+  (`Hypr.configReloaded`, `Hypr.monitorsChanged`). Nothing else calls `Hyprland.dispatch`.
 - **Settings for Hyprland are data.** `services/HyprConfig.qml` composes one table (settings, styles,
-  monitors), writes it to `~/.config/hypr/settings.lua` as `return { ... }` only when it changed,
-  applies it live and re-applies after `configreloaded`. Lua applies it with `oblio.apply_settings`,
+  monitors), writes it to `~/.config/hypr/settings.lua` as `return { version = 1, ... }` only when it
+  changed, applies it live and re-applies after `configreloaded`. A new Hyprland option Settings manages
+  is a field in that data, never a Lua string. Lua applies it with `oblio.apply_settings`,
   `oblio.apply_styles`, `oblio.apply_monitors` (modules/apply.lua), loading the file with an empty
   environment so it can't run code. A broken file is reported and skipped; the defaults stay.
 - **One owner per Hyprland option.** If Settings manages an option, the modules don't set it; the

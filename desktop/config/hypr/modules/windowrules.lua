@@ -34,13 +34,15 @@ hl.window_rule({
 })
 
 -- dialogs and small tools float
+local calculators = "^(org\\.gnome\\.Calculator|gnome-calculator|qalculate-gtk|io\\.github\\.Qalculate\\.qalculate-qt|qalculate-qt|org\\.kde\\.kcalc|kcalc|galculator|org\\.speedcrunch\\.SpeedCrunch|SpeedCrunch)$"
 local floating = {
     { title = "^(Open|Open File|Open Folder|Save As|Choose Files|Authentication Required|File Upload|Confirm to replace files|File Operation Progress)$" },
     { initial_title = "^(Open File)$" },
     { class = "^([Xx]dg-desktop-portal-gtk|hyprland-share-picker)$" },
-    { class = "^(.*dialog.*)$" },
+    { modal = true },
+    { class = "^(kdialog|org\\.kde\\.kdialog|zenity|org\\.gnome\\.Zenity|yad)$" },
     { class = "^(org\\.pulseaudio\\.pavucontrol|blueman-manager|nwg-look)$" },
-    { class = "^(.*[Cc]alc.*)$" },
+    { class = calculators },
 }
 for _, m in ipairs(floating) do hl.window_rule({ match = m, float = true }) end
 
@@ -53,7 +55,7 @@ hl.window_rule({
 })
 
 -- size and place a few apps
-hl.window_rule({ match = { class = "^(.*[Cc]alc.*)$" }, size = { "max(monitor_w, monitor_h)*0.17", "min(monitor_w, monitor_h)*0.43" } })
+hl.window_rule({ match = { class = calculators }, size = { "max(monitor_w, monitor_h)*0.17", "min(monitor_w, monitor_h)*0.43" } })
 hl.window_rule({ match = { class = "^(.*satty.*)$", title = "^(Satty)$" }, float = true, min_size = { "max(monitor_w, monitor_h)*0.35", "min(monitor_w, monitor_h)*0.35" } })
 hl.window_rule({ match = { class = "^(.*\\.exe)$", float = true }, center = true, fullscreen_state = 0 }) -- Windows programs (Wine)
 

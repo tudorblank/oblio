@@ -5,12 +5,29 @@ local mod = oblio.vm and "ALT" or "SUPER"
 
 local terminal = "alacritty"
 local files    = "nautilus --new-window"
-local browser  = "zen-browser"
+local browser  = 'gtk-launch "$(xdg-settings get default-web-browser)"' -- the default browser
 local search   = oblio.qs .. " ipc call search toggle"
 local settings = oblio.qs .. " ipc call settings toggle"
 
 local function key(k, action, opts) hl.bind(mod .. " + " .. k, action, opts) end
 local function run(cmd) return hl.dsp.exec_cmd(cmd) end
+local function shq(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
+
+-- restarts the shell by hand (a crashed or stuck one): stops only this config's qs, waits for it,
+-- starts it again; also leaves the menu submap a gone shell can't close
+local function restart_shell()
+    hl.dispatch(hl.dsp.submap("reset"))
+    hl.exec_cmd("for p in $(pgrep -x qs); do [ \"$(tr '\\0' ' ' < /proc/$p/cmdline)\" = \"qs -p \"" .. shq(oblio.shell)
+        .. "\" \" ] && kill $p && { timeout 2 tail --pid=$p -f /dev/null || kill -9 $p; }; done; exec " .. oblio.qs)
+end
+
+-- the shell is running when one of its layers is (the wallpaper, bar, dock: oblio-*)
+local function shell_running()
+    for _, l in ipairs(hl.get_layers()) do
+        if type(l.namespace) == "string" and l.namespace:find("^oblio%-") then return true end
+    end
+    return false
+end
 
 -- apps
 key("Return", run(terminal))
@@ -86,6 +103,7 @@ key("code:82", function() zoom(-0.3) end, { repeating = true }) -- keypad -
 -- tools
 hl.bind("CONTROL + SHIFT + Escape", run(terminal .. " -e btop")) -- task manager
 key("SHIFT + I", run("hyprpicker -a -n"))                        -- color picker, copies the color
+key("SHIFT + R", restart_shell, { submap_universal = true })      -- restart the shell
 
 -- screenshots: saved to ~/Pictures/Screenshots and copied
 local shot = 'd="$HOME/Pictures/Screenshots"; mkdir -p "$d"; f="$d/$(date +%Y-%m-%d_%H-%M-%S).png"; '
@@ -110,7 +128,7 @@ hl.bind("XF86AudioPrev",  run("playerctl previous"),   { locked = true, submap_u
 
 -- while a shell menu (settings, search, a popup) is open, this submap is on: no keybind reaches
 -- the windows; SUPER+Q, SUPER+I and SUPER+R close them (and leave the submap even if the shell
--- doesn't answer)
+-- doesn't answer). Escape stays the menu's own key; with the shell gone it leaves the submap too
 hl.define_submap("oblio-menu", function()
     local function close()
         hl.dispatch(hl.dsp.submap("reset"))
@@ -119,4 +137,7 @@ hl.define_submap("oblio-menu", function()
     key("Q", close)
     key("I", close)
     key("R", close)
+    hl.bind("Escape", function()
+        if not shell_running() then hl.dispatch(hl.dsp.submap("reset")) end
+    end, { non_consuming = true })
 end)

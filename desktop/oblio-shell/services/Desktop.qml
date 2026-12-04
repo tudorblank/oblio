@@ -559,8 +559,8 @@ Singleton {
 
     // copies or moves files into a folder (to; "" for the desktop) under free names; on the desktop
     // they land on spots from at ({ screen, x, y }) on. Moving a file that's already there only
-    // moves its icon
-    function transfer(list, to, copy, at) {
+    // moves its icon. done: called once every file got there
+    function transfer(list, to, copy, at, done) {
         const dest = to || folder, taken = names(), spots = at ? spotsNear(at, list.length) : []
         const args = [], stay = []
         list.forEach((src, i) => {
@@ -580,30 +580,39 @@ Singleton {
         if (stay.length) place(stay.map(s => s.path), p => stay.find(s => s.path === p).at,
                                paths.filter(p => !stay.some(s => s.path === p)))
         if (args.length) {
-            jobs = jobs.concat([[copy ? "copy" : "move"].concat(args)])
+            jobs = jobs.concat([{ args: [copy ? "copy" : "move"].concat(args), done }])
             if (!mover.running) mover.next()
-        }
+        } else if (done) done()
     }
     property var jobs: []
     Process {
         id: mover
-        // each SRC DIR NAME: NAME (or the source's) made free in DIR the way Files does; prints what failed
+        // each SRC DIR NAME: NAME (or the source's) made free in DIR the way Files does; prints what
+        // failed (and then exits 1)
+        property var job: null
         function next() {
             if (!root.jobs.length) return
-            command = ["sh", "-c", `op=$1; shift
+            job = root.jobs[0]
+            command = ["sh", "-c", `op=$1 f=0; shift
 while [ $# -ge 3 ]; do
     src=$1 dir=$2 name=\${3:-\${1##*/}}; shift 3
     base=$name ext=
     [ -d "$src" ] || case $name in ?*.*) base=\${name%.*}; ext=.\${name##*.} ;; esac
     t=$dir/$name i=2
     while [ -e "$t" ] || [ -L "$t" ]; do t="$dir/$base ($i)$ext"; i=$((i+1)); done
-    if [ "$op" = copy ]; then cp -a -- "$src" "$t"; else mv -- "$src" "$t"; fi 2>/dev/null || echo "\${src##*/}"
-done`, "sh"].concat(root.jobs[0])
+    if [ "$op" = copy ]; then cp -a -- "$src" "$t"; else mv -- "$src" "$t"; fi 2>/dev/null || { echo "\${src##*/}"; f=1; }
+done
+exit $f`, "sh"].concat(job.args)
             root.jobs = root.jobs.slice(1)
             running = true
         }
         stdout: SplitParser { onRead: name => root.tell(`Couldn't copy or move “${name}”`, "It may be in use, or you can't write there") }
-        onExited: next()
+        onExited: code => {
+            const done = job?.done
+            job = null
+            if (done && code === 0) done()
+            next()
+        }
     }
 
     // the clipboard, the way Files uses it: "copy" or "cut", then the files' URIs
@@ -614,6 +623,7 @@ done`, "sh"].concat(root.jobs[0])
     }
     // files from the clipboard onto the desktop (at: where, else the first free cells); cut ones move
     function paste(at) {
+        if (clip.running) return
         clip.at = at ?? null
         clip.generation = generation
         clip.running = true
@@ -628,10 +638,10 @@ done`, "sh"].concat(root.jobs[0])
                 if (clip.generation !== root.generation) return
                 const lines = text.split(/\r?\n/).filter(l => l)
                 const op = lines.shift()
-                const list = lines.filter(l => l.startsWith("file://")).map(l => decodeURIComponent(l.slice(7)))
+                const list = lines.map(root.pathOf).filter(p => p)
                 if (!list.length) return
-                root.transfer(list, "", op !== "cut", clip.at)
-                if (op === "cut") Quickshell.execDetached(["wl-copy", "--clear"])
+                // cut ones leave the clipboard once they've moved
+                root.transfer(list, "", op !== "cut", clip.at, op === "cut" ? () => Quickshell.execDetached(["wl-copy", "--clear"]) : null)
             }
         }
     }
@@ -655,7 +665,7 @@ done`, "sh"].concat(root.jobs[0])
     readonly property string dragKey: "application/x-oblio-desktop"
     property var dragging: null
     function dropPaths(drop) {
-        return drop.urls.map(u => String(u)).filter(u => u.startsWith("file://")).map(u => decodeURIComponent(u.slice(7)))
+        return drop.urls.map(pathOf).filter(p => p)
     }
     function own(drop) { return dragging !== null && drop.formats.includes(dragKey) }
     // a drop on the desktop at x, y on a screen: our icons move there; files come in, copied (Shift

@@ -17,9 +17,12 @@ Singleton {
     property var pending: null
     readonly property int confirmSeconds: 15
 
-    // the Display page: which monitor it shows, and choices made there but not applied yet
+    // the Display page: which monitor it shows (by key: a hotplug reorders the list), and choices made
+    // there but not applied yet, which belong to that monitor only
     property int selected: 0
-    readonly property var current: monitors[Math.min(selected, monitors.length - 1)] ?? null
+    property string selectedKey: ""
+    readonly property var current: monitors.find(m => key(m) === selectedKey) ?? monitors[0] ?? null
+    readonly property string currentKey: current ? key(current) : ""
     readonly property var base: current ? config(current) : null
     property var draft: ({})
     readonly property var edited: base ? Object.assign({}, base, draft) : null
@@ -27,7 +30,22 @@ Singleton {
 
     function edit(changes) { draft = Object.assign({}, draft, changes) }
     function discard() { draft = ({}) }
-    onSelectedChanged: discard()
+    onSelectedChanged: if (monitors[selected]) selectedKey = key(monitors[selected])
+    onCurrentKeyChanged: {
+        discard()
+        Qt.callLater(adopt)
+    }
+    // a fallback monitor (the selected one went) becomes the selected one; later, not inside current's own update
+    function adopt() {
+        selectedKey = currentKey
+        follow()
+    }
+    onMonitorsChanged: follow()
+    // the page's index follows the selected monitor's place in the list
+    function follow() {
+        const i = monitors.findIndex(m => key(m) === selectedKey)
+        if (i >= 0) selected = i
+    }
     onPendingChanged: if (!pending) discard()
 
     function refresh() { refreshTimer.restart() }

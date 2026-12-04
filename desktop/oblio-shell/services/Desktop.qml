@@ -848,9 +848,10 @@ done`, "sh"].concat(root.jobs[0])
         const lang = languages.find(k => names[k] !== undefined)
         return { name: names[lang ?? ""] ?? "", nameKey: lang ? `Name[${lang}]` : "Name", icon, takesFiles: /%[fFuU]/.test(exec) }
     }
-    // a launcher's name, written in place (its file keeps its name, mode and owner)
+    // a launcher's name, written to a file beside it that then replaces it (its file keeps its name
+    // and mode; never half written)
     function setName(path, key, name) {
-        act(`Couldn't rename “${label(path)}”`, ["sh", "-c", `t=$(mktemp) && K="$2" V="$3" awk '/^\\[/ { g = $0 == "[Desktop Entry]" } g && !done && index($0, ENVIRON["K"] "=") == 1 { print ENVIRON["K"] "=" ENVIRON["V"]; done = 1; next } { print }' "$1" > "$t" && cat "$t" > "$1"; s=$?; rm -f "$t"; exit $s`, "sh", path, key, name])
+        act(`Couldn't rename “${label(path)}”`, ["sh", "-c", `t=$(mktemp -p "\${1%/*}" .oblio-XXXXXX) || exit 1; K="$2" V="$3" awk '/^\\[/ { g = $0 == "[Desktop Entry]" } g && !done && index($0, ENVIRON["K"] "=") == 1 { print ENVIRON["K"] "=" ENVIRON["V"]; done = 1; next } { print }' "$1" > "$t" && chmod --reference="$1" -- "$t" && mv -f -- "$t" "$1"; s=$?; rm -f -- "$t"; exit $s`, "sh", path, key, name])
     }
 
     // any change in the folder: read it again, once things settle. Its parent too: a watch on a

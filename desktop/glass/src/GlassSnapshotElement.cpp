@@ -12,15 +12,6 @@
 // About 10 s at 60 Hz of this monitor's own frames without a request.
 static constexpr uint64_t IDLE_FRAMES = 600;
 
-// The blit needs raw GL framebuffer ids. A framebuffer that is not GL-backed
-// skips the snapshot rather than being dereferenced through a failed cast.
-static std::optional<GLuint> glFramebufferId(const SP<Render::IFramebuffer>& framebuffer) {
-    auto* glFramebuffer = dynamic_cast<Render::GL::CGLFramebuffer*>(framebuffer.get());
-    if (!glFramebuffer)
-        return std::nullopt;
-    return glFramebuffer->getFBID();
-}
-
 static bool matchesFrame(const SP<Render::IFramebuffer>& snapshot, const SP<Render::IFramebuffer>& frame) {
     return snapshot && frame && snapshot->m_size == frame->m_size && snapshot->m_drmFormat == frame->m_drmFormat;
 }
@@ -138,8 +129,8 @@ void CGlassSnapshotElement::drawGlass(Render::CRenderContext& ctx) {
     if (!matchesFrame(snapshot.framebuffer, source))
         return;
 
-    const auto sourceId   = glFramebufferId(source);
-    const auto snapshotId = glFramebufferId(snapshot.framebuffer);
+    const auto sourceId   = GlassRenderer::fbId(source);
+    const auto snapshotId = GlassRenderer::fbId(snapshot.framebuffer);
     if (!sourceId || !snapshotId)
         return;
 

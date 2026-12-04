@@ -8,6 +8,8 @@
 #include <GLES3/gl32.h>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
+#include <hyprland/src/render/gl/GLFramebuffer.hpp>
+#include <optional>
 #include <hyprutils/math/Box.hpp>
 #include <hyprutils/math/Region.hpp>
 #include <hyprutils/math/Vector2D.hpp>
@@ -15,6 +17,14 @@
 // Shared GL rendering pipeline used by both window decorations and layer surfaces.
 // Callers own their sample framebuffers; these functions operate on passed-in state.
 namespace GlassRenderer {
+
+// Raw GL id of a framebuffer; empty for one that is not GL-backed: the caller skips its draw.
+[[nodiscard]] inline std::optional<GLuint> fbId(const SP<Render::IFramebuffer>& framebuffer) {
+    auto* glFramebuffer = dynamic_cast<Render::GL::CGLFramebuffer*>(framebuffer.get());
+    if (!glFramebuffer)
+        return std::nullopt;
+    return glFramebuffer->getFBID();
+}
 
 inline constexpr int SAMPLE_PADDING_PX = 120;
 

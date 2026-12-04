@@ -45,6 +45,7 @@ Singleton {
         made = ({})
         making = ({})
         listed = false
+        usePositions()
         if (folder && enabled) watch()
     }
 
@@ -299,7 +300,7 @@ Singleton {
             taken.mark(at.screen, at.x, at.y)
             spot(pos, info[p].name, at)
         }
-        save(pos)
+        save(pos, true)
         relayout()
     }
     // every icon kept where it is now (not the ones only borrowing a screen); snapped: each on the
@@ -775,20 +776,47 @@ done`, "sh"].concat(root.jobs[0])
     onPitchYChanged: Qt.callLater(resized)
     function resized() { placement === "grid" && keepArranged === "none" ? keepPlaces(true) : relayout() }
 
-    // the saved spots, by screen name, then file name: [x, y]. Kept as plain JSON: a JsonAdapter
-    // property holding this map ignored a second change made right after the first
+    // the shown folder's saved spots, by screen name, then file name: [x, y]; every folder's are kept
+    // (by its path). Kept as plain JSON: a JsonAdapter property holding this map ignored a second
+    // change made right after the first
     property var positions: ({})
+    property var folders: ({})
+    // spots saved before they were kept per folder: they become the first folder's
+    property var unfiled: null
     property bool loaded: false
-    function save(pos) {
+    // a desktop.json that can't be read is copied to desktop.json.bak and not written over until the
+    // user places something (byUser)
+    property bool held: false
+    function usePositions() {
+        if (unfiled && folder && !folders[folder]) {
+            folders = Object.assign({}, folders, { [folder]: unfiled })
+            unfiled = null
+        }
+        positions = folders[folder] ?? {}
+    }
+    function save(pos, byUser) {
         positions = pos
-        store.setText(JSON.stringify({ positions: pos }, null, 2))
+        if (!folder) return
+        folders = Object.assign({}, folders, { [folder]: pos })
+        if (held && !byUser) return
+        held = false
+        store.setText(JSON.stringify({ folders }, null, 2))
     }
     FileView {
         id: store
         path: Quickshell.statePath("desktop.json")
         onLoaded: {
-            try { root.positions = JSON.parse(text()).positions ?? {} } catch (e) {}
+            try {
+                const j = JSON.parse(text())
+                root.folders = j.folders ?? {}
+                root.unfiled = j.positions ?? null
+            } catch (e) {
+                root.held = true
+                console.warn(`Desktop: ${path} can't be read (${e}); kept as ${path}.bak, icons keep their spots only once one is moved`)
+                Quickshell.execDetached(["cp", "-f", "--", path, path + ".bak"])
+            }
             root.loaded = true
+            root.usePositions()
             root.relayout()
         }
         onLoadFailed: {

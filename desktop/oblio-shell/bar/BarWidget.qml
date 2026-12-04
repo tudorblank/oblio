@@ -11,8 +11,8 @@ import qs.services
 Item {
     id: w
 
-    property var bar: null              // the Bar it sits on
-    property var entry: null            // its settings: { uid, type, ...options }
+    required property var bar           // the Bar it sits on
+    required property var entry         // its settings: { uid, type, ...options }
     property real length: 0             // along the bar
     property bool island: true          // its own island when the bar is scattered
     property bool interactive: true     // hover highlight and clicks (scrolling works either way)

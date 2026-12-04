@@ -3,7 +3,6 @@
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.services
@@ -43,7 +42,9 @@ Scope {
         target: Menus
         function onRequested(part, action, arg) {
             if (part !== "settings") return
+            // (the settings IPC, services/Settings.qml, sends these too)
             if (action === "toggle") root.shown ? root.close() : root.open()
+            else if (action === "close") root.close()
             else root.openPage(arg)
         }
     }
@@ -130,17 +131,6 @@ Scope {
                 font.features: { "tnum": 1 }
             }
         }
-    }
-
-    IpcHandler {
-        target: "settings"
-        function toggle(): void { if (root.shown) root.shown = false; else root.open() }
-        function open(): void { root.open() }
-        // qs -p ~/.config/oblio-shell ipc call settings page Bar
-        function page(title: string): void { root.openPage(title) }
-        function close(): void { root.shown = false }
-        // qs -p ~/.config/oblio-shell ipc call settings set gapsOut 10   (value is JSON: 10, true, '"#5b9cf5"')
-        function set(key: string, value: string): void { Settings.set(key, JSON.parse(value)) }
     }
 
     Overlay {

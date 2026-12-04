@@ -82,8 +82,8 @@ Singleton {
     }
 
     function request(command: string, reply): void { send(command, false, reply) }
-    // short: the reply comes in one piece ("ok" or an error), so the socket closes after it
-    // (otherwise it waits for Hyprland to close it, which Quickshell logs as a socket error)
+    // short: the reply comes in one piece ("ok" or an error). The socket closes once the reply is
+    // whole (short, or JSON that parses); otherwise Hyprland closes it, which Quickshell logs as an error
     function send(command: string, short: bool, reply): void {
         const path = Hyprland.requestSocketPath
         if (!path) {
@@ -106,7 +106,7 @@ Singleton {
                 onRead: data => {
                     socket.text += data
                     // not inside the socket's own read: closing it there frees it under Quickshell
-                    if (socket.short) Qt.callLater(socket.close)
+                    if (socket.whole()) Qt.callLater(socket.close)
                 }
             }
             onConnectionStateChanged: {
@@ -118,6 +118,12 @@ Singleton {
             onError: finish()
             Component.onCompleted: connected = true
             function close(): void { connected = false }
+            // the whole reply is in: a short one always, JSON once it parses
+            function whole(): bool {
+                if (short) return true
+                if (!command.startsWith("j/")) return false
+                try { JSON.parse(text); return true } catch (e) { return false }
+            }
             function finish(): void {
                 if (over) return
                 over = true

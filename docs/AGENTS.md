@@ -98,7 +98,15 @@ desktop/config/fastfetch/  config.jsonc + oblio.txt: the ball, 43x20, FINAL vers
 tools/build-packages, tools/oblio-vm (run/install/reset; run uses virgl 3D + grab-on-hover)
 iso/build-iso              overlay on archiso releng (iso/airootfs, iso/packages.x86_64), needs sudo + archiso; the
                            ISO's /usr/share/oblio mirrors the repo (base/, tools/installer/, repo/)
-desktop/setup              installs the desktop on any Arch-based system; desktop/config/X -> ~/.config/X,
+desktop/setup              (since 2026-12-04: step_* functions, build_component NAME SRC PKGS DEST = mktemp build +
+                           mv --exchange, stamp = sources + pacman -Q of ABI packages; no-op runs do no sudo/reload/
+                           restart; dropped unedited files removed via the manifest; keeps the desktop source in
+                           ~/.local/share/oblio-desktop/src; `setup --rebuild` = builds only, run by oblio-desktop
+                           --rebuild after every oblio-update pacman run. oblio-desktop installs only SIGNED releases:
+                           CI .github/workflows/desktop.yml publishes oblio-desktop-SHA.tar.gz + .sig + latest.asc to
+                           release "desktop" (newest 5), verified with gpgv against the oblio-keyring key;
+                           OBLIO_SOURCE = a release-like folder URL, OBLIO_KEYRING overrides the key)
+                           installs the desktop on any Arch-based system; desktop/config/X -> ~/.config/X,
                            desktop/oblio-shell -> ~/.config/oblio-shell (copies only, no --link; identical files
                            skipped, others replaced via rename; a hypr file is kept as .bak.DATE only if the user
                            edited it since the last install: checksums in ~/.local/state/oblio-desktop/installed.sha256;
@@ -106,7 +114,13 @@ desktop/setup              installs the desktop on any Arch-based system; deskto
                            restarts the portal if it lacks
                            Settings, records the desktop version, restarts the shell LAST. The theme itself is
                            applied by the shell (SystemTheme/apply-theme), not by setup.
-desktop/config/hypr/       hyprland.lua requires modules/*.lua (env monitors input layout decorations animations misc
+desktop/config/hypr/       (since 2026-12-04: lib/oblio.lua first = paths, oblio.shq, constants; modules/apply.lua
+                           applies settings.lua, which is DATA `return { version = 1, settings, monitors, styles }`
+                           loaded with an empty env (old code format still runs once); the modules keep only what
+                           Settings doesn't manage; shell side: services/Hypr.qml = the only Lua encoder/dispatcher +
+                           Hypr.request over the socket, services/HyprConfig.qml writes/applies settings.lua,
+                           Settings.qml is a store only; rules in docs/CONVENTIONS.md)
+                           hyprland.lua requires modules/*.lua (env monitors input layout decorations animations misc
                            windowrules windows binds autostart), then dofile()s settings.lua (panel output, not in repo).
                            Machine bits are detected at runtime in env.lua (oblio.vm, oblio.nvidia) and input.lua
                            (kb_layout from vconsole). windows.lua = minimize/show desktop/tiling<->floating (global `oblio`).
@@ -509,6 +523,11 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
 - Greetd: after authFailure greetd also emits error ("unable to send message: Connection refused") while tearing
   down; ignore it. launch(cmd, env) quits qs by default. Filter sessions by TryExec (hyprland-uwsm.desktop needs uwsm).
 - JsonAdapter silently skips `property list<string>` (never saved); use `property var` for arrays.
+- A Quickshell Socket closed inside its own read handler crashes qs: defer the close (Qt.callLater).
+- FileView `reload()` without a watch keeps its last written text, and `setText` of the same text writes nothing:
+  set `path` again to re-read.
+- Hyprland's socket path is limited to ~107 chars: a nested XDG_RUNTIME_DIR must be short (/tmp/o2A).
+  Hyprland takes plain Lua integers for float options.
 - Verified 2026-12-03 in Quickshell v0.3.2 source + live (docs/AUDIT.md 0.4):
   - JsonAdapter on a parse error fires `loaded` (not `loadFailed`) and keeps its defaults/previous values.
   - A JsonAdapter write while another write is in flight reloads the OLDER bytes into the adapter (no

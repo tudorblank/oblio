@@ -400,13 +400,13 @@ Lanes: **2A** Hyprland side (2.2 Lua half, 2.3 Lua half, 2.7, 2.8), **2B** shell
 half, 2.4, 2.6), **2C** views sweep (2.5), **2D** docs (2.1). 2.1 goes first; 2.2-2.4 agree on the channel and data
 formats before splitting.
 
-- [ ] **2.1 docs/CONVENTIONS.md**: the rules every change follows, merged from the area reviews' section 5: file
+- [x] **2.1 docs/CONVENTIONS.md**: the rules every change follows, merged from the area reviews' section 5: file
   header contract; Bound/required/typed; no system I/O in views; Theme tokens only; plain text for outside strings;
   lazy popups; one service per external system with typed calls, enums and an error signal; polling only while shown
   through one demand mechanism; processes as argument lists with exit status checked; reload test. Checklists: add a bar
   widget, an edge panel, a settings page, an I/O service, a desktop feature, a Hyprland module, a keybind, a window
   rule, a setup step.
-- [ ] **2.2 Hypr adapter, data not code.**
+- [x] **2.2 Hypr adapter, data not code.**
   - Lua: `lib/oblio.lua` (paths once, `shq()`, constants: `special:minimized`, tags, channel), `apply.lua` with
     `oblio.apply_settings(t)`, `apply_styles(t)`, `apply_monitors(t)`; settings.lua becomes `return { ... }`, loaded
     with `loadfile(..., "t", {})`, errors reported.
@@ -468,7 +468,7 @@ formats before splitting.
   `hl.dsp.exit()` directly; autostart with an explicit variable list; XDG Pictures for screenshots; magic numbers named.
   (HY-M5, HY-M7, HY minor: windows.lua structure, magic numbers, binds duplicates, autostart, screenshots,
   persistent_size owner, 3-finger close)
-- [ ] **2.8 setup and updates.**
+- [x] **2.8 setup and updates.**
   - `build_component NAME SRC STAMP_PKGS DEST`: build in mktemp, install with `mv --exchange`; glass and (later) core.
   - Idempotent: `cmp -s` before every sudo; restart qs only when shell files or fonts changed; atomic manifest and
     version files; files dropped from the repo and unedited are removed (config and greeter).
@@ -3947,3 +3947,9 @@ desktop/glass/
   the epoch channel. Greeter needs the user's sudo install. Notes for later phases: 1F.1 contains render errors with
   try/catch (Phase 4 replaces it); setup still restarts the shell every run, the manifest isn't atomic, stale greeter
   files aren't removed (2.8); Quickshell logs a command that fails to start, passphrase included (3.2).
+- 2026-12-04: Phase 2 tasks 2.1 (docs/CONVENTIONS.md), 2.2 (settings.lua is data, `return { version = 1, ... }`, applied
+  by lib/apply.lua; Hypr.qml the one Lua encoder + socket requests; HyprConfig owns settings.lua; Settings is a store)
+  and 2.8 (setup in steps, build_component, idempotent, kept source + --rebuild, signed desktop releases) done and
+  synced: configerrors empty, options unchanged, second setup run a no-op. Open: ST-m5 glass-shapes half (no og "clear
+  all"); before the shell first writes settings.lua (fresh install) Hyprland runs its built-in defaults (setup could
+  write a first one); `--update` limited to the 5 newest signed versions; no freshness check on latest.asc.

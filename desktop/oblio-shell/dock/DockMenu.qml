@@ -67,12 +67,12 @@ Popover {
         Entry {
             visible: menu.entry !== null
             text: "New window"
-            onActivated: menu.entry.execute()
+            onActivated: Apps.launch(menu.entry)
         }
 
         Entry {
             text: menu.app && menu.app.pinned ? "Unpin from dock" : "Pin to dock"
-            onActivated: menu.dock.togglePin(menu.app)
+            onActivated: DockApps.togglePin(menu.app.id)
         }
 
         Entry {

@@ -201,7 +201,7 @@ Singleton {
     }
     // with its widgets; the bar keeps at least one
     function removeIsland(uid) {
-        if (islands.length > 1) change(l => l.splice(l.findIndex(i => i.uid === uid), 1))
+        if (islands.length > 1 && island(uid)) change(l => l.splice(l.findIndex(i => i.uid === uid), 1))
     }
     // to before the island now at index (the number of islands: the end)
     function placeIsland(uid, index) {

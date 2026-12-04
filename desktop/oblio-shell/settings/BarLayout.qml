@@ -193,7 +193,10 @@ Item {
                                 size: 28
                                 icon: Icons.trash
                                 enabled: BarWidgets.islandUids.length > 1
-                                onClicked: BarWidgets.removeIsland(laneRow.modelData)
+                                onClicked: {
+                                    if (BarWidgets.uids(laneRow.modelData).includes(ed.selected)) ed.selected = ""
+                                    BarWidgets.removeIsland(laneRow.modelData)
+                                }
                             }
                         }
                     }

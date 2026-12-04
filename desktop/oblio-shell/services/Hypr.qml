@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Hypr: the only place the shell writes Lua for Hyprland or talks to its sockets.
+//   lua(v) / luaPretty(v)  a value as a Lua literal: strings with Lua escapes, finite numbers,
+//                          booleans, lists and maps as tables, null as nil
+//   run(code)              dispatches a function body; call(fn, args) runs fn(args...); dsp(name, arg)
+//                          dispatches hl.dsp.name(arg). Fire and forget (Quickshell logs a failed reply)
+//   checked(what, code)    run(), with the reply read: a Lua error is logged and sent as failed()
+//   request(cmd, reply)    one request on Hyprland's socket, like hyprctl ("j/monitors all"); reply(text)
+//                          gets the answer, "" when there is none
+// configReloaded / monitorsChanged: Hyprland's events, parsed once here for every service.
+// A reload drops requests in flight (their sockets go with the old shell).
+pragma Singleton
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Hyprland
+
+Singleton {
+    id: root
+
+    signal failed(string what, string reply)
+    signal configReloaded()
+    signal monitorsChanged()
+
+    // a request with no answer by then is given up
+    readonly property int requestTimeout: 3000
+
+    readonly property var keywords: ["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "global",
+        "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"]
+
+    function luaString(s: string): string {
+        const named = { "\\": "\\\\", "\"": "\\\"", "\n": "\\n", "\r": "\\r", "\t": "\\t" }
+        // decimal escapes take up to three digits: always three, so a digit after one stays a digit
+        return "\"" + s.replace(/[\\"\x00-\x1f\x7f]/g, c => named[c] ?? "\\" + String(c.charCodeAt(0)).padStart(3, "0")) + "\""
+    }
+    function key(k: string): string {
+        return /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !keywords.includes(k) ? k : "[" + luaString(k) + "]"
+    }
+    function isList(v): bool {
+        return Array.isArray(v) || (typeof v === "object" && typeof v.length === "number")
+    }
+    // indent: null = one line; a string = one entry per line under it, for tables holding tables
+    function encode(v, indent): string {
+        if (v === null || v === undefined) return "nil"
+        if (typeof v === "boolean") return v ? "true" : "false"
+        if (typeof v === "number") {
+            if (isFinite(v)) return String(v)
+            console.warn("Hypr: not a number for Lua:", v)
+            return "nil"
+        }
+        if (typeof v === "string") return luaString(v)
+        if (typeof v !== "object") return "nil"
+        const list = isList(v)
+        const items = list ? Array.from(v) : Object.keys(v).filter(k => v[k] !== undefined && typeof v[k] !== "function")
+        if (!items.length) return "{}"
+        const nested = indent !== null && items.some(x => { const y = list ? x : v[x]; return y !== null && typeof y === "object" })
+        const inner = nested ? indent + "    " : null
+        const parts = items.map(x => list ? encode(x, inner) : key(x) + " = " + encode(v[x], inner))
+        return nested ? "{\n" + parts.map(p => inner + p + ",\n").join("") + indent + "}" : "{ " + parts.join(", ") + " }"
+    }
+    function lua(v): string { return encode(v, null) }
+    function luaPretty(v): string { return encode(v, "") }
+
+    function expr(fn: string, args: list<var>): string { return fn + "(" + Array.from(args).map(a => lua(a)).join(", ") + ")" }
+    function run(code: string): void { Hyprland.dispatch("function() " + code + " end") }
+    function call(fn: string, args: list<var>): void { run(expr(fn, args)) }
+    function dsp(name: string, arg): void { Hyprland.dispatch("hl.dsp." + name + "(" + lua(arg) + ")") }
+    function checked(what: string, code: string): void {
+        request("dispatch function() " + code + " end", reply => {
+            if (reply.trim() === "ok") return
+            console.warn("Hypr:", what, "failed:", reply.trim() || "no reply")
+            root.failed(what, reply.trim())
+        })
+    }
+
+    function request(command: string, reply): void {
+        const path = Hyprland.requestSocketPath
+        if (!path) {
+            reply("")
+            return
+        }
+        const s = requestSocket.createObject(root, { path: path, command: command, done: reply })
+        if (s) s.connected = true
+        else reply("")
+    }
+    Component {
+        id: requestSocket
+        Socket {
+            id: socket
+            required property string command
+            required property var done
+            property string text: ""
+            property bool over: false
+            parser: SplitParser {
+                splitMarker: ""
+                onRead: data => socket.text += data
+            }
+            onConnectionStateChanged: {
+                if (connected) {
+                    write(command)
+                    flush()
+                } else finish()
+            }
+            onError: finish()
+            function finish(): void {
+                if (over) return
+                over = true
+                done(text)
+                destroy()
+            }
+            property Timer timeout: Timer {
+                running: true
+                interval: root.requestTimeout
+                onTriggered: socket.finish()
+            }
+        }
+    }
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event): void {
+            if (event.name === "configreloaded") root.configReloaded()
+            else if (event.name === "monitoradded" || event.name === "monitorremoved"
+                     || event.name === "monitoraddedv2" || event.name === "monitorremovedv2") root.monitorsChanged()
+        }
+    }
+}

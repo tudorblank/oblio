@@ -505,18 +505,18 @@ Scope {
             // display choices not applied yet (the page may be scrolled away from them), and after a
             // change: keep it, or it goes back by itself
             Banner {
-                visible: Displays.dirty && Displays.pending === null && root.current.id === "display"
+                visible: Displays.dirty && !Displays.confirming && root.current.id === "display"
                 text: "Display changes not applied yet"
                 Button { text: "Cancel"; onClicked: Displays.discard() }
                 Button { text: "Apply"; primary: true; onClicked: Displays.apply(Displays.current, Displays.edited) }
             }
             Banner {
-                visible: Displays.pending !== null
+                visible: Displays.confirming
                 text: "Keep these display settings?"
-                note: Displays.pending ? `Going back in ${Displays.pending.left} s` : ""
+                note: Displays.confirming ? `Going back in ${Math.max(0, Displays.secondsLeft)} s` : ""
                 accent: true
                 Button { text: "Go back"; onClicked: Displays.revert() }
-                Button { text: "Keep"; primary: true; onClicked: Displays.keep() }
+                Button { text: "Keep"; primary: true; enabled: Displays.secondsLeft > 0; onClicked: Displays.keep() }
             }
             Banner {
                 visible: Wallpaper.dirty && root.current.id === "wallpaper"

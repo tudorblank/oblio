@@ -48,7 +48,7 @@ Scope {
     }
 
     // the apps registered for a kind of file (gio mime lists them indented). One question at a time:
-    // a newer one waits for it, and an answer for another kind than the one wanted is dropped
+    // a newer one waits for it, and an answer (it starts with its kind) for another kind is dropped
     Process {
         id: apps
         property var list: []
@@ -61,13 +61,13 @@ Scope {
         }
         function start() {
             asked = wanted
-            command = ["gio", "mime", wanted]
+            command = ["sh", "-c", 'echo "$1"; exec gio mime "$1"', "sh", wanted]
             running = true
         }
         onExited: if (wanted && asked !== wanted) start()
         stdout: StdioCollector {
             onStreamFinished: {
-                if (apps.asked !== apps.wanted) return
+                if (text.slice(0, text.indexOf("\n")) !== apps.wanted) return
                 const ids = [...new Set(text.split("\n").filter(l => l.startsWith("\t")).map(l => l.trim()))]
                 apps.list = ids.map(id => ({ id, name: Apps.entry(id.replace(/\.desktop$/, ""))?.name ?? id })).slice(0, 4)
             }

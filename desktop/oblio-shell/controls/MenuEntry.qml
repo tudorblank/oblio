@@ -15,12 +15,12 @@ Rectangle {
     // keeps the icon's room when there's none, so rows line up in a menu where only some have one
     property bool iconColumn: false
     property bool heading: false
-    property real inset: 8
+    property real inset: Theme.popupInset
     property Popover popover: null
     signal clicked()
 
     width: parent ? parent.width : 0
-    height: heading ? 26 : 36
+    height: heading ? Theme.popupHeadingHeight : Theme.popupRowHeight
     radius: Theme.inner(inset)
     color: area.containsMouse && !heading ? (danger ? Theme.tint(Theme.danger, 0.14) : Theme.hover) : "transparent"
 
@@ -28,7 +28,7 @@ Rectangle {
         id: glyph
         visible: e.icon !== "" || e.iconColumn
         anchors.left: parent.left
-        anchors.leftMargin: 12
+        anchors.leftMargin: Theme.popupRowInset
         anchors.verticalCenter: parent.verticalCenter
         width: 18
         horizontalAlignment: Text.AlignHCenter
@@ -39,9 +39,9 @@ Rectangle {
     }
     Text {
         anchors.left: glyph.visible ? glyph.right : parent.left
-        anchors.leftMargin: 12
+        anchors.leftMargin: Theme.popupRowInset
         anchors.right: parent.right
-        anchors.rightMargin: 12
+        anchors.rightMargin: Theme.popupRowInset
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         text: e.heading ? e.text.toUpperCase() : e.text

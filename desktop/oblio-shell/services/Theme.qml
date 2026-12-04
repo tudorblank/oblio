@@ -53,6 +53,25 @@ Singleton {
     // the settings' cards of rows (SettingGroup)
     readonly property int groupRadius: 14
 
+    // spacing: steps of 4 px for new layouts; the named ones are the settings' own
+    function space(n: real): real { return n * 4 }
+    readonly property int pagePadding: 28       // a settings page from the panel's edges
+    readonly property int groupSpacing: 22      // between the groups of a page
+    readonly property int rowInset: 16          // a row's content from its card's edges
+    readonly property int rowPadding: 13        // above and below a row's content
+
+    // popup and menu rows: their heights, the room of their icon/text from the row's edge, and a
+    // row's room from the card's edge; popup cards by width
+    readonly property int popupRowHeight: 36
+    readonly property int popupHeadingHeight: 26
+    readonly property int popupItemHeight: 32   // a dropdown's choices
+    readonly property int listRowHeight: 40     // rows with a subtitle or a control (ListRow)
+    readonly property int popupRowInset: 12
+    readonly property int popupInset: 8
+    readonly property int popupWidthS: 240
+    readonly property int popupWidthM: 320
+    readonly property int popupWidthL: 380
+
     // corners of the shell's cards (settings, popovers, notifications, search); something
     // inside a card, padding away from its edge, follows the same curve with inner(padding)
     readonly property int radius: 22

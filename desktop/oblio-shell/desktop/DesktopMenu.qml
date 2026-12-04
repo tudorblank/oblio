@@ -76,7 +76,7 @@ Scope {
 
     Popover {
         id: menu
-        cardWidth: 240
+        cardWidth: Theme.popupWidthS
         padding: 6
 
         // a menu row that closes the menu first

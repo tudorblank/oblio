@@ -12,16 +12,16 @@ Item {
     default property alias control: slot.data
 
     width: parent ? parent.width : 0
-    implicitHeight: Math.max(texts.implicitHeight, slot.height) + 26
+    implicitHeight: Math.max(texts.implicitHeight, slot.height) + 2 * Theme.rowPadding
 
-    Divider { visible: row.Positioner.index > 0; inset: 16; space: 1 }
+    Divider { visible: row.Positioner.index > 0; inset: Theme.rowInset; space: 1 }
 
     Column {
         id: texts
         anchors.left: parent.left
         anchors.right: slot.left
-        anchors.leftMargin: 16
-        anchors.rightMargin: 20
+        anchors.leftMargin: Theme.rowInset
+        anchors.rightMargin: Theme.space(5)
         anchors.verticalCenter: parent.verticalCenter
         spacing: 3
 
@@ -48,7 +48,7 @@ Item {
     Item {
         id: slot
         anchors.right: parent.right
-        anchors.rightMargin: 16
+        anchors.rightMargin: Theme.rowInset
         anchors.verticalCenter: parent.verticalCenter
         width: childrenRect.width
         height: childrenRect.height

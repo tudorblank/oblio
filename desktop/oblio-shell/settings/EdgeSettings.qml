@@ -13,7 +13,7 @@ Column {
     required property string prefix
     readonly property var cfg: Settings.edge(prefix)
 
-    spacing: 22
+    spacing: Theme.groupSpacing
 
     SettingGroup {
         title: "PLACE"

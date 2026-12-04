@@ -85,7 +85,7 @@ Item {
             required property var modelData
             readonly property bool selected: modelData.value === dd.value
             width: ListView.view.width
-            height: 32
+            height: Theme.popupItemHeight
             radius: Math.min(height / 2, Theme.inner(popup.padding))
             color: optionArea.containsMouse ? Theme.hover : "transparent"
 

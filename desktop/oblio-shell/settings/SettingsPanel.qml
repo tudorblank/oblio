@@ -375,7 +375,7 @@ Scope {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 28
+                    anchors.margins: Theme.pagePadding
                     anchors.topMargin: 24
                     spacing: 4
 
@@ -422,13 +422,13 @@ Scope {
                     anchors.bottom: parent.bottom
                     anchors.topMargin: 20
                     clip: true
-                    contentHeight: loader.height + 28
+                    contentHeight: loader.height + Theme.pagePadding
                     boundsBehavior: Flickable.StopAtBounds
 
                     Loader {
                         id: loader
-                        x: 28
-                        width: parent.width - 56
+                        x: Theme.pagePadding
+                        width: parent.width - 2 * Theme.pagePadding
                         sourceComponent: root.current.schema ? schemaPage : root.current.part ? partPage : root.components[root.current.page]
                     }
                 }

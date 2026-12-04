@@ -11,7 +11,7 @@ import qs.settings
 
 Column {
     id: page
-    spacing: 22
+    spacing: Theme.groupSpacing
 
     readonly property var edited: Wallpaper.edited
     readonly property string dragKey: "oblio/wallpaper"

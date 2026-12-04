@@ -14,18 +14,18 @@ Rectangle {
     property color subtitleColor: Theme.subtext
     property bool active: false
     property bool clickable: true
-    property real inset: 8
+    property real inset: Theme.popupInset
     default property alias trailing: slot.data
     signal clicked()
 
     width: parent ? parent.width : 0
-    height: 40
+    height: Theme.listRowHeight
     radius: Theme.inner(inset)
     color: active ? Theme.tint(Theme.accent, 0.12) : area.containsMouse && clickable ? Theme.hover : "transparent"
 
     Item {
         id: lead
-        x: 12
+        x: Theme.popupRowInset
         anchors.verticalCenter: parent.verticalCenter
         width: 18
         height: 18
@@ -46,7 +46,7 @@ Rectangle {
     }
     Column {
         anchors.left: lead.right
-        anchors.leftMargin: 12
+        anchors.leftMargin: Theme.space(3)
         anchors.right: slot.left
         anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter

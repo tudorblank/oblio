@@ -11,7 +11,7 @@ Column {
     default property alias rows: list.data
 
     width: parent ? parent.width : 0
-    spacing: 8
+    spacing: Theme.space(2)
 
     SectionLabel { text: group.title }
 

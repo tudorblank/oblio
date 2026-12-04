@@ -11,7 +11,7 @@ import qs.settings
 
 Column {
     id: page
-    spacing: 22
+    spacing: Theme.groupSpacing
 
     // a small picture of a window in that mode, with the current accent
     component ModeTile: PreviewTile {

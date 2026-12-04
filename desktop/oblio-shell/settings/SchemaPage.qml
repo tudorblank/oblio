@@ -3,13 +3,14 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.services
 
 Column {
     id: page
 
     required property var groups
 
-    spacing: 22
+    spacing: Theme.groupSpacing
 
     Repeater {
         model: page.groups

@@ -44,7 +44,7 @@ Scope {
             id: card
             part: "menus"
             anchors.centerIn: parent
-            width: 320
+            width: Theme.popupWidthM
             height: content.implicitHeight + 2 * 20
             opacity: cp.shown ? 1 : 0
             scale: cp.shown ? 1 : 0.96

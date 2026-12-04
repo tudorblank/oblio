@@ -6,7 +6,7 @@ import qs.services
 import qs.settings
 
 Column {
-    spacing: 22
+    spacing: Theme.groupSpacing
 
     SettingGroup {
         title: "BAR"

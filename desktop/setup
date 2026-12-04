@@ -17,6 +17,8 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/oblio-desktop"
 stamp="$(date +%Y%m%d-%H%M%S)"
 red=$'\e[1;31m' bold=$'\e[1m' off=$'\e[0m'
 
@@ -89,7 +91,7 @@ fi
 
 # checksums of the config files setup installed last time, to tell your edits from
 # Oblio's own older versions
-manifest="${XDG_STATE_HOME:-$HOME/.local/state}/oblio-desktop/installed.sha256"
+manifest="$state/installed.sha256"
 declare -A installed=()
 if [[ -f $manifest ]]; then
     while read -r sum path; do installed[$path]=$sum; done < "$manifest"
@@ -119,31 +121,51 @@ place() {
     fi
 }
 
-# glass: oblio-glass (desktop/glass), a Hyprland plugin, built here because a plugin must match the
-# installed Hyprland and its libraries exactly; rebuilt when its source or any of them changes, kept
-# in ~/.local/share/oblio-glass. Hyprland loads it when it starts (modules/glass.lua); a failed build
-# leaves glass styles drawing as blur
-glass="${XDG_DATA_HOME:-$HOME/.local/share}/oblio-glass"
-glass_new=0
-glass_stamp="$( (cd "$here/glass" && find src protocols Makefile -type f ! -name '*.o' ! -name '*.so' \
-    ! -name '*-protocol.[ch]' | LC_ALL=C sort | xargs sha256sum
-    pacman -Q hyprland aquamarine hyprutils hyprlang hyprgraphics hyprcursor 2>&1
-    sha256sum /usr/include/hyprland/src/version.h 2>&1 || true) | sha256sum | cut -d' ' -f1)"
-if [[ $(cat "$glass/stamp" 2>/dev/null) != "$glass_stamp" ]]; then
-    msg "Building Oblio's glass for Hyprland $(pacman -Q hyprland | cut -d' ' -f2)"
-    build="$(mktemp -d)"
-    cp -r "$here/glass/." "$build/"
-    if make -C "$build" clean >/dev/null 2>&1; nice -n 10 make -C "$build" -j2 > "$build/build.log" 2>&1; then
-        mkdir -p "$glass"
-        install -m755 "$build/oblio-glass.so" "$glass/.oblio-glass.so.new"
-        mv -f "$glass/.oblio-glass.so.new" "$glass/oblio-glass.so"
-        echo "$glass_stamp" > "$glass/stamp"
-        rm -rf "$build"
-        glass_new=1
-    else
-        printf 'Oblio'"'"'s glass did not build (log: %s): glass styles draw as blur\n' "$build/build.log" >&2
+# build_component NAME SRC PKGS DEST: builds SRC (make) for this system, again only when its sources
+# or what it links against changed since the last build: PKGS are package names (pacman -Q) or files
+# (starting with /, e.g. a header). The .so files it makes and a stamp go into DEST in one rename, so a
+# failed build leaves the previous one working. Marks built[NAME]; returns 1 when the build failed
+# (log: $state/build-NAME.log)
+declare -A built=()
+build_component() {
+    local name=$1 src=$2 pkgs=$3 dest=$4 sum tmp stage p
+    sum="$( (cd "$src" && find . -type f ! -name '*.o' ! -name '*.so' ! -name '*-protocol.[ch]' \
+                ! -path '*/build/*' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+            for p in $pkgs; do
+                if [[ $p == /* ]]; then sha256sum "$p" 2>&1; else pacman -Q "$p" 2>&1; fi
+            done) | sha256sum | cut -d' ' -f1)"
+    [[ $(cat "$dest/stamp" 2>/dev/null) == "$sum" ]] && return 0
+    msg "Building Oblio's $name"
+    mkdir -p "$state" "${dest%/*}"
+    tmp="$(mktemp -d)"
+    cp -r "$src/." "$tmp/"
+    make -C "$tmp" clean >/dev/null 2>&1 || true
+    if ! nice -n 10 make -C "$tmp" -j2 > "$state/build-$name.log" 2>&1 || ! compgen -G "$tmp/*.so" >/dev/null; then
+        rm -rf "$tmp"
+        return 1
     fi
-fi
+    rm -rf "${dest%/*}/.${dest##*/}".??????
+    stage="$(mktemp -d "${dest%/*}/.${dest##*/}.XXXXXX")"
+    chmod 755 "$stage"
+    install -m755 "$tmp"/*.so "$stage/"
+    echo "$sum" > "$stage/stamp"
+    rm -rf "$tmp"
+    if [[ -d $dest ]]; then
+        mv --exchange -T "$stage" "$dest" || return 1
+    else
+        mv -T "$stage" "$dest" || return 1
+    fi
+    rm -rf "$stage"
+    built[$name]=1
+}
+
+# glass: oblio-glass (desktop/glass), a Hyprland plugin, built here because a plugin must match the
+# installed Hyprland and its libraries exactly. Hyprland loads it when it starts (modules/glass.lua);
+# without it glass styles draw as blur
+glass="$data/oblio-glass"
+build_component glass "$here/glass" \
+    "hyprland aquamarine hyprutils hyprlang hyprgraphics hyprcursor /usr/include/hyprland/src/version.h" "$glass" \
+    || printf 'Oblio'"'"'s glass did not build (log: %s): glass styles draw as blur\n' "$state/build-glass.log" >&2
 
 msg "Copying Oblio's desktop files into $cfg"
 # the shell goes as a whole folder, so files removed from it don't linger (it's Oblio's
@@ -195,7 +217,7 @@ if ((live)); then
     # a new glass goes live (the old one out, this one in) only in the Hyprland it was built for;
     # one updated since login keeps the old glass until the next login
     swap=0
-    if ((glass_new)); then
+    if [[ -n ${built[glass]:-} ]]; then
         built="$(hl_built)" running="$(hl_running)"
         if [[ $running == "$built" ]]; then
             swap=1
@@ -233,7 +255,7 @@ fetch() {
 }
 
 sf_commit=8bfea09aa6f1139479f80358b2e1e5c6dc991a58
-fonts="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/SF Pro"
+fonts="$data/fonts/SF Pro"
 declare -A sf_sums=(
     [SF-Pro.ttf]=216c8f70fc35fb8161d03a7f8ddf5fff5760e1879688d70eb20ed9779b8ffee2
     [SF-Pro-Italic.ttf]=9eb0a0761f0f7df966159e091e7b7b905c422ca4b521e330280dc7c4c70f0567
@@ -253,7 +275,7 @@ fc-cache -f "$fonts" >/dev/null 2>&1 || true
 # through hard links. Without it the desktop uses Papirus.
 ws_commit=73d8040da51a9ed74e47c7366e7e9ff437601a5c
 ws_sum=96661649071d8a9664b40d42abea75286175234473106156e9a4b25f54e6cb0c
-icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons"
+icons="$data/icons"
 if [[ $(cat "$icons/WhiteSur/.oblio-version" 2>/dev/null) != "$ws_commit" ]]; then
     # built next to its final place: moving it there is a rename that keeps the hard links
     mkdir -p "$icons"
@@ -364,7 +386,6 @@ if [[ -z $version ]] && git -C "$here" rev-parse HEAD >/dev/null 2>&1; then
     version="$(git -C "$here" rev-parse HEAD)"
     [[ -z $(git -C "$here" status --porcelain -- . 2>/dev/null) ]] || version+="-modified"
 fi
-state="${XDG_STATE_HOME:-$HOME/.local/state}/oblio-desktop"
 mkdir -p "$state"
 echo "${version:-unknown}" > "$state/version"
 

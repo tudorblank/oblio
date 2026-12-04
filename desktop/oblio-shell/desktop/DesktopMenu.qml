@@ -190,13 +190,13 @@ Scope {
                 visible: !root.forFiles
                 icon: Icons.wallpaper
                 text: "Change Wallpaper…"
-                onClicked: Menus.openSettings("Wallpaper")
+                onClicked: Menus.openSettings("wallpaper")
             }
             Entry {
                 visible: !root.forFiles
                 icon: Icons.settings
                 text: "Desktop Settings…"
-                onClicked: Menus.openSettings("Desktop")
+                onClicked: Menus.openSettings("desktop")
             }
         }
     }

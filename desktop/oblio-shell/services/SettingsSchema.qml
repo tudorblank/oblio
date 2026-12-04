@@ -118,8 +118,8 @@ Singleton {
           choices: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }] },
         { key: "accent", label: "Accent", about: "Window borders, selections, Oblio's controls, and apps that follow it",
           kind: "color", default: "#e6c784" },
-        { key: "fontUi", label: "Interface", about: "Menus, labels and windows", kind: "list", open: true, default: "SF Pro", choices: [] },
-        { key: "fontMono", label: "Monospace", about: "The terminal and code", kind: "list", open: true, default: "JetBrains Mono", choices: [] },
+        { key: "fontUi", label: "Interface", about: "Menus, labels and windows", kind: "list", open: true, default: "SF Pro", choices: [], width: 250 },
+        { key: "fontMono", label: "Monospace", about: "The terminal and code", kind: "list", open: true, default: "JetBrains Mono", choices: [], width: 250 },
         // points, for apps; the shell scales its own text
         { key: "fontSize", label: "Text size", about: "For apps and the terminal", kind: "number", default: 11, from: 8, to: 16, unit: " pt" },
         // windows, workspaces and the shell (Theme.ms); speed in % of their own pace (200 = twice as fast)

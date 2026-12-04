@@ -17,24 +17,20 @@ Scope {
     // a page opens at its top
     onPageChanged: flick.contentY = 0
 
-    readonly property var pages: [
-        { title: "Display", icon: Icons.display, subtitle: "Resolution, refresh rate, scale and arrangement", content: displayPage },
-        { title: "Bar", icon: Icons.bar, subtitle: "Its widgets, where it sits and its shape", content: barPage },
-        { title: "Dock", icon: Icons.dock, subtitle: "Where it sits, its shape and its icons", content: dockPage },
-        { title: "Windows", icon: Icons.windows, subtitle: "Tiling, gaps, borders and focus", content: windowsPage },
-        { title: "Appearance", icon: Icons.appearance, subtitle: "Light or dark, accent color, styles, fonts and animations", content: lookPage },
-        { title: "Wallpaper", icon: Icons.wallpaper, subtitle: "Pictures for the desktop and the lock screen", content: wallpaperPage },
-        { title: "Input", icon: Icons.input, subtitle: "Mouse, touchpad and keyboard", content: inputPage },
-        { title: "Battery", icon: Icons.battery[8], subtitle: "Its state and the low and charged alerts", content: batteryPage },
-    ].concat(Parts.list.filter(p => p.options).map(p => ({ title: p.name, icon: p.icon, subtitle: p.subtitle ?? "", content: partPage, part: p.id })))
+    // the pages (services/SettingsPages.qml); a hand-made one by its page name
+    readonly property var pages: SettingsPages.list
+    readonly property var current: pages[page] ?? pages[0]
+    readonly property var components: ({ display: displayPage, bar: barPage, dock: dockPage, appearance: lookPage,
+                                         wallpaper: wallpaperPage, battery: batteryPage })
 
     function open() {
         Displays.refresh()
         overlay.open()
     }
     function close() { shown = false }
-    function openPage(title) {
-        const i = pages.findIndex(p => p.title.toLowerCase() === title.toLowerCase())
+    // a page by its id ("bar"; a title from older callers works too), or where it was
+    function openPage(id: string): void {
+        const i = SettingsPages.find(id)
         if (i >= 0) page = i
         open()
     }
@@ -49,11 +45,13 @@ Scope {
         }
     }
 
-    // closing the panel doesn't keep a display change nobody confirmed
+    // closing the panel doesn't keep a change nobody confirmed (a display change goes back)
     onShownChanged: if (!shown) {
-        Displays.revert()
-        Displays.discard()
-        Wallpaper.discard()
+        for (const p of pages) {
+            if (!p.draft) continue
+            if (p.draft.revert) p.draft.revert()
+            p.draft.discard()
+        }
     }
 
     // edges and corners resize: hx/hy say which side moves (-1 left/top, 1 right/bottom)
@@ -383,7 +381,7 @@ Scope {
 
                     Text {
                         font.family: Theme.fontUi
-                        text: root.pages[root.page].title
+                        text: root.current.title
                         color: Theme.text
                         font.pixelSize: Theme.textHeading
                         font.weight: Font.DemiBold
@@ -391,7 +389,7 @@ Scope {
 
                     Text {
                         font.family: Theme.fontUi
-                        text: root.pages[root.page].subtitle
+                        text: root.current.subtitle
                         color: Theme.subtext
                         font.pixelSize: Theme.textBody
                     }
@@ -431,7 +429,7 @@ Scope {
                         id: loader
                         x: 28
                         width: parent.width - 56
-                        sourceComponent: root.pages[root.page].content
+                        sourceComponent: root.current.schema ? schemaPage : root.current.part ? partPage : root.components[root.current.page]
                     }
                 }
 
@@ -507,7 +505,7 @@ Scope {
             // display choices not applied yet (the page may be scrolled away from them), and after a
             // change: keep it, or it goes back by itself
             Banner {
-                visible: Displays.dirty && Displays.pending === null && root.pages[root.page].content === displayPage
+                visible: Displays.dirty && Displays.pending === null && root.current.id === "display"
                 text: "Display changes not applied yet"
                 Button { text: "Cancel"; onClicked: Displays.discard() }
                 Button { text: "Apply"; primary: true; onClicked: Displays.apply(Displays.current, Displays.edited) }
@@ -521,7 +519,7 @@ Scope {
                 Button { text: "Keep"; primary: true; onClicked: Displays.keep() }
             }
             Banner {
-                visible: Wallpaper.dirty && root.pages[root.page].content === wallpaperPage
+                visible: Wallpaper.dirty && root.current.id === "wallpaper"
                 text: "Apply the wallpaper changes?"
                 accent: true
                 Button { text: "Cancel"; onClicked: Wallpaper.discard() }
@@ -536,14 +534,14 @@ Scope {
 
     Component { id: dockPage; DockPage {} }
 
-    Component { id: windowsPage; WindowsPage {} }
 
     Component { id: lookPage; AppearancePage {} }
 
-    Component { id: inputPage; InputPage {} }
     Component { id: batteryPage; BatteryPage {} }
 
     Component { id: wallpaperPage; WallpaperPage {} }
     // a part's page, built from its options (services/Parts.qml)
-    Component { id: partPage; PartPage { part: root.pages[root.page]?.part ?? "" } }
+    Component { id: partPage; PartPage { part: root.current.part ?? "" } }
+    // a page of Settings keys (settings/SchemaPage.qml)
+    Component { id: schemaPage; SchemaPage { groups: root.current.schema } }
 }

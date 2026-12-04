@@ -129,88 +129,24 @@ Column {
 
     SettingGroup {
         title: "FONTS"
-
-        SettingRow {
-            title: "Interface"
-            description: Settings.opts.fontUi === Theme.fontUi ? "Menus, labels and windows" : Settings.opts.fontUi + " isn't installed, using " + Theme.fontUi
-            Dropdown {
-                options: page.uiFonts
-                value: Theme.fontUi
-                onPicked: v => Settings.set("fontUi", v)
-            }
-        }
-        SettingRow {
-            title: "Monospace"
-            description: "The terminal and code"
-            Dropdown {
-                options: page.monoFonts
-                value: Theme.fontMono
-                onPicked: v => Settings.set("fontMono", v)
-            }
-        }
-        SettingRow {
-            title: "Text size"
-            description: "For apps and the terminal"
-            ValueSlider {
-                from: 8; to: 16; unit: " pt"
-                value: Settings.opts.fontSize
-                onMoved: (v, done) => Settings.set("fontSize", v, !done)
-            }
+        OptionList {
+            keys: ["fontUi", "fontMono", "fontSize"]
+            // what's shown is the font in use (the chosen one may not be installed)
+            overrides: ({
+                fontUi: { shown: Theme.fontUi, choices: page.uiFonts,
+                          about: Settings.opts.fontUi === Theme.fontUi ? "Menus, labels and windows" : Settings.opts.fontUi + " isn't installed, using " + Theme.fontUi },
+                fontMono: { shown: Theme.fontMono, choices: page.monoFonts },
+            })
         }
     }
 
     SettingGroup {
         title: "WINDOW SHADOW"
-
-        SettingRow {
-            title: "Opacity"
-            description: Settings.opts.shadowOpacity > 0 ? "How dark the shadow under windows is" : "No shadow"
-            ValueSlider {
-                from: 0; to: 100; unit: "%"
-                value: Settings.opts.shadowOpacity
-                onMoved: (v, done) => Settings.set("shadowOpacity", Math.round(v), !done)
-            }
-        }
-        SettingRow {
-            title: "Size"
-            description: "How far it reaches around the window"
-            ValueSlider {
-                from: 1; to: 60; unit: " px"
-                value: Settings.opts.shadowSize
-                onMoved: (v, done) => Settings.set("shadowSize", Math.round(v), !done)
-            }
-        }
-        SettingRow {
-            title: "Spread"
-            description: "Soft fades out gently, hard keeps a firm edge"
-            Segmented {
-                options: [{ value: 1, label: "Soft" }, { value: 2, label: "Medium" }, { value: 3, label: "Firm" }, { value: 4, label: "Hard" }]
-                value: Settings.opts.shadowSpread
-                onPicked: v => Settings.set("shadowSpread", v)
-            }
-        }
+        OptionList { keys: ["shadowOpacity", "shadowSize", "shadowSpread"] }
     }
 
     SettingGroup {
         title: "ANIMATIONS"
-
-        SettingRow {
-            title: "Animations"
-            description: "Windows, workspaces and the shell"
-            Toggle {
-                checked: Settings.opts.animations
-                onToggled: v => Settings.set("animations", v)
-            }
-        }
-        SettingRow {
-            title: "Speed"
-            description: Settings.opts.animationSpeed === 100 ? "Oblio's own pace" : Settings.opts.animationSpeed > 100 ? "Faster than Oblio's own pace" : "Slower than Oblio's own pace"
-            ValueSlider {
-                enabled: Settings.opts.animations
-                from: 50; to: 200; step: 10; unit: "%"
-                value: Settings.opts.animationSpeed
-                onMoved: (v, done) => Settings.set("animationSpeed", Math.round(v), !done)
-            }
-        }
+        OptionList { keys: ["animations", "animationSpeed"] }
     }
 }

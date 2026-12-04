@@ -69,7 +69,7 @@ EdgePanel {
             MenuEntry {
                 icon: Icons.bar
                 text: "Bar settings"
-                onClicked: { root.closePopup(); Menus.openSettings("Bar") }
+                onClicked: { root.closePopup(); Menus.openSettings("bar") }
             }
         }
     }

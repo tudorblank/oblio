@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A Settings page made only of Settings' keys (services/SettingsPages.qml: schema, groups of keys).
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+Column {
+    id: page
+
+    required property var groups
+
+    spacing: 22
+
+    Repeater {
+        model: page.groups
+        SettingGroup {
+            id: group
+            required property var modelData
+            title: group.modelData.title
+            OptionList { keys: group.modelData.keys }
+        }
+    }
+}

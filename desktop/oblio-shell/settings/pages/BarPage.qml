@@ -3,7 +3,6 @@
 // Its look is a style (Appearance).
 import QtQuick
 import qs.services
-import qs.controls
 import qs.settings
 
 Column {
@@ -11,15 +10,7 @@ Column {
 
     SettingGroup {
         title: "BAR"
-
-        SettingRow {
-            title: "Show the bar"
-            description: "A bar along an edge of every screen"
-            Toggle {
-                checked: Settings.opts.barEnabled
-                onToggled: v => Settings.set("barEnabled", v)
-            }
-        }
+        OptionList { keys: ["barEnabled"] }
     }
 
     BarLayout {
@@ -31,11 +22,5 @@ Column {
         visible: Settings.opts.barEnabled
         width: parent.width
         prefix: "bar"
-        noun: "bar"
-        edges: [{ value: "top", label: "Top" }, { value: "bottom", label: "Bottom" }, { value: "left", label: "Left" }, { value: "right", label: "Right" }]
-        takenEdge: Settings.opts.dockEdge
-        sizeFrom: 24
-        sizeTo: 56
-        islands: true
     }
 }

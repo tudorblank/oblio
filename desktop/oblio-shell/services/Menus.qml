@@ -7,7 +7,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -26,7 +25,7 @@ Singleton {
     // opens Settings (SUPER+I), on a page by its title ("Bar") or where it was
     function openSettings(page) { request("settings", "open", page) }
 
-    function submap(name) { Hyprland.dispatch(`hl.dsp.submap("${name}")`) }
+    function submap(name: string): void { Hypr.dsp("submap", name) }
     onAnyChanged: submap(any ? "oblio-menu" : "reset")
     // a shell that restarted with a menu open
     Component.onCompleted: submap("reset")

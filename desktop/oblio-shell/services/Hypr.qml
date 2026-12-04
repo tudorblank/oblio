@@ -63,9 +63,9 @@ Singleton {
     function lua(v): string { return encode(v, null) }
     function luaPretty(v): string { return encode(v, "") }
 
-    function expr(fn: string, args: list<var>): string { return fn + "(" + Array.from(args).map(a => lua(a)).join(", ") + ")" }
+    function expr(fn: string, args: var): string { return fn + "(" + Array.from(args).map(a => lua(a)).join(", ") + ")" }
     function run(code: string): void { Hyprland.dispatch("function() " + code + " end") }
-    function call(fn: string, args: list<var>): void { run(expr(fn, args)) }
+    function call(fn: string, args: var): void { run(expr(fn, args)) }
     function dsp(name: string, arg): void { Hyprland.dispatch("hl.dsp." + name + "(" + lua(arg) + ")") }
     function checked(what: string, code: string): void {
         request("dispatch function() " + code + " end", reply => {

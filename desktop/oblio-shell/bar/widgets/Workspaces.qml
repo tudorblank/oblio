@@ -19,7 +19,7 @@ BarWidget {
         const ws = used.find(x => x.id === id)
         return ws ? ws.toplevels.values.length : 0
     }
-    function go(target) { Hyprland.dispatch(`hl.dsp.focus({ workspace = ${typeof target === "number" ? target : `"${target}"`} })`) }
+    function go(target) { Hypr.dsp("focus", { workspace: target }) }
 
     interactive: false
     onScrolled: s => go(s > 0 ? "m-1" : "m+1")

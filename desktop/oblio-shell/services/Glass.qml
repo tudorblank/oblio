@@ -8,35 +8,33 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Hyprland
 
 Singleton {
     id: root
 
     property bool available: false
     property string status: "Checking"
-    // the first look is done (or hyprctl never answered): available is the real answer
+    // the first look is done (or Hyprland never answered): available is the real answer
     property bool probed: false
 
-    Process {
-        id: probe
-        command: ["hyprctl", "-j", "plugin", "list"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let list = []
-                try { list = JSON.parse(text) } catch (e) {}
-                const p = Array.isArray(list) ? list.find(p => p.name === "oblio-glass") : null
-                const paused = p && /^Paused/.test(p.description ?? "")
-                root.status = !p ? "oblio-glass isn't loaded" : paused ? p.description : ""
-                root.available = !!p && !paused
-                root.probed = true
-                root.sent = ({})
-                root.changed()
-            }
-        }
+    // the newest probe's number: an older answer that comes later doesn't count
+    property int asked: 0
+    function probe(): void {
+        const n = ++asked
+        Hypr.request("j/plugin list", text => {
+            if (n !== root.asked) return
+            let list = []
+            try { list = JSON.parse(text) } catch (e) {}
+            const p = Array.isArray(list) ? list.find(p => p.name === "oblio-glass") : null
+            const paused = p && /^Paused/.test(p.description ?? "")
+            root.status = !p ? "oblio-glass isn't loaded" : paused ? p.description : ""
+            root.available = !!p && !paused
+            root.probed = true
+            root.sent = ({})
+            root.changed()
+        })
     }
-    Component.onCompleted: probe.running = true
+    Component.onCompleted: probe()
     Timer {
         running: !root.probed
         interval: 3000
@@ -44,8 +42,8 @@ Singleton {
     }
     // a reload can load, pause or drop the plugin
     Connections {
-        target: Hyprland
-        function onRawEvent(event) { if (event.name === "configreloaded") probe.running = true }
+        target: Hypr
+        function onConfigReloaded() { root.probe() }
     }
 
     // the GlassShape items on screen
@@ -60,18 +58,20 @@ Singleton {
         Qt.callLater(flush)
     }
 
-    function num(v) { return Math.round(v * 2) / 2 }
-    function shapeLua(s) {
-        const r = Array.isArray(s.radius) ? `{ ${s.radius.map(num).join(", ")} }` : num(s.radius)
-        return s.full ? `{ full = true, radius = ${r}, strength = ${s.strength.toFixed(2)} }`
-            : `{ x = ${num(s.x)}, y = ${num(s.y)}, w = ${num(s.w)}, h = ${num(s.h)}, radius = ${r}, strength = ${s.strength.toFixed(2)} }`
+    function num(v: real): real { return Math.round(v * 2) / 2 }
+    function shapeData(s): var {
+        const r = Array.isArray(s.radius) ? s.radius.map(num) : num(s.radius)
+        const strength = Math.round(s.strength * 100) / 100
+        return s.full ? { full: true, radius: r, strength: strength }
+            : { x: num(s.x), y: num(s.y), w: num(s.w), h: num(s.h), radius: r, strength: strength }
     }
 
-    // layer + screen -> the Lua call that gives the plugin its shapes; what it last got
+    // layer + screen -> the Lua call that gives the plugin its shapes; what it last got (shapes
+    // taken away aren't kept: nothing to take away again)
     property var sent: ({})
-    function flush() {
+    function flush(): void {
         pending = false
-        const calls = {}
+        const calls = {}, gone = {}
         if (root.available) {
             const groups = {}
             for (const item of root.items) {
@@ -83,19 +83,21 @@ Singleton {
             }
             for (const key in groups) {
                 const g = groups[key]
-                calls[key] = `og.shapes(${JSON.stringify(g.ns)}, { ${g.shapes.map(root.shapeLua).join(", ")} }, ${JSON.stringify(g.style)}${g.screen ? ", " + JSON.stringify(g.screen) : ""})`
+                calls[key] = Hypr.expr("og.shapes", [g.ns, g.shapes.map(root.shapeData), g.style].concat(g.screen ? [g.screen] : []))
             }
         }
         // ones no longer drawn get no glass
         for (const key in root.sent) if (!(key in calls)) {
             const at = key.lastIndexOf("@")
-            calls[key] = `og.shapes(${JSON.stringify(key.slice(0, at))}, nil, nil${at < key.length - 1 ? ", " + JSON.stringify(key.slice(at + 1)) : ""})`
+            const screen = key.slice(at + 1)
+            calls[key] = Hypr.expr("og.shapes", [key.slice(0, at), null, null].concat(screen ? [screen] : []))
+            gone[key] = true
         }
         const out = Object.keys(calls).filter(k => root.sent[k] !== calls[k])
         if (!out.length) return
-        Hyprland.dispatch(`function() local og = hl.plugin.oblio_glass; if og then ${out.map(k => calls[k]).join(" ")} end end`)
+        Hypr.run("local og = hl.plugin.oblio_glass; if og then " + out.map(k => calls[k]).join(" ") + " end")
         const s = {}
-        for (const k in calls) if (!calls[k].includes(", nil, nil")) s[k] = calls[k]
+        for (const k in calls) if (!gone[k]) s[k] = calls[k]
         root.sent = s
     }
 }

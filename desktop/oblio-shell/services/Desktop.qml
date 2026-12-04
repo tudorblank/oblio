@@ -588,25 +588,37 @@ Singleton {
     Process {
         id: mover
         // each SRC DIR NAME: NAME (or the source's) made free in DIR the way Files does; prints what
-        // failed (and then exits 1)
+        // failed (and then exits 1). A copy (or a move to another disk) goes to a hidden folder in DIR
+        // first and is renamed into place, so a stopped one never leaves half a file under its name;
+        // everything ends with the shell
         property var job: null
         function next() {
             if (!root.jobs.length) return
             job = root.jobs[0]
-            command = ["sh", "-c", `op=$1 f=0; shift
+            command = ["setpriv", "--pdeathsig", "TERM", "--", "sh", "-c", `op=$1 f=0 part= c=; shift
+tied() { setpriv --pdeathsig TERM -- "$@"; }
+trap '[ -n "$c" ] && kill "$c" 2>/dev/null && wait "$c"; [ -n "$part" ] && rm -rf -- "$part"; exit 143' TERM
 while [ $# -ge 3 ]; do
     src=$1 dir=$2 name=\${3:-\${1##*/}}; shift 3
     base=$name ext=
     [ -d "$src" ] || case $name in ?*.*) base=\${name%.*}; ext=.\${name##*.} ;; esac
     t=$dir/$name i=2
     while [ -e "$t" ] || [ -L "$t" ]; do t="$dir/$base ($i)$ext"; i=$((i+1)); done
-    if [ "$op" = copy ]; then cp -a -- "$src" "$t"; else mv -- "$src" "$t"; fi 2>/dev/null || { echo "\${src##*/}"; f=1; }
+    if [ "$op" = move ] && [ "$(stat -c %d -- "$src" 2>/dev/null)" = "$(stat -c %d -- "$dir")" ]; then
+        mv -T -- "$src" "$t" 2>/dev/null || { echo "\${src##*/}"; f=1; }
+    elif part=$(mktemp -d -p "$dir" .oblio-part-XXXXXX); then
+        tied cp -a -- "$src" "$part/x" 2>/dev/null & c=$!
+        wait "$c" && c= && mv -T -- "$part/x" "$t" && { [ "$op" = copy ] || rm -rf -- "$src"; } || { echo "\${src##*/}"; f=1; }
+        rm -rf -- "$part"; part= c=
+    else echo "\${src##*/}"; f=1; fi
 done
 exit $f`, "sh"].concat(job.args)
             root.jobs = root.jobs.slice(1)
             running = true
         }
         stdout: SplitParser { onRead: name => root.tell(`Couldn't copy or move “${name}”`, "It may be in use, or you can't write there") }
+        Component.onDestruction: if (job || root.jobs.length)
+            console.warn(`Desktop: copies or moves stopped with the shell (${root.jobs.length + (job ? 1 : 0)} left)`)
         onExited: code => {
             const done = job?.done
             job = null
@@ -632,7 +644,7 @@ exit $f`, "sh"].concat(job.args)
         id: clip
         property var at: null
         property int generation: -1
-        command: ["sh", "-c", "wl-paste -n -t x-special/gnome-copied-files 2>/dev/null || { echo copy; wl-paste -n -t text/uri-list 2>/dev/null; }"]
+        command: ["setpriv", "--pdeathsig", "TERM", "--", "sh", "-c", "setpriv --pdeathsig TERM -- wl-paste -n -t x-special/gnome-copied-files 2>/dev/null || { echo copy; exec setpriv --pdeathsig TERM -- wl-paste -n -t text/uri-list 2>/dev/null; }"]
         stdout: StdioCollector {
             onStreamFinished: {
                 if (clip.generation !== root.generation) return
@@ -654,7 +666,7 @@ exit $f`, "sh"].concat(job.args)
     Process {
         id: pasteCheck
         property int generation: -1
-        command: ["wl-paste", "--list-types"]
+        command: ["setpriv", "--pdeathsig", "TERM", "--", "wl-paste", "--list-types"]
         stdout: StdioCollector {
             onStreamFinished: if (pasteCheck.generation === root.generation) root.canPaste = /^(x-special\/gnome-copied-files|text\/uri-list)$/m.test(text)
         }
@@ -1039,13 +1051,13 @@ exit $f`, "sh"].concat(job.args)
         property int generation: -1
         function start(a) {
             generation = root.generation
-            command = ["sh", "-c", `dir=$1; shift; mkdir -p "$dir"; keep=
+            command = ["setpriv", "--pdeathsig", "TERM", "--", "sh", "-c", `dir=$1; shift; mkdir -p "$dir"; keep=
 while [ $# -gt 1 ]; do
-    [ -s "$2" ] || { ffmpegthumbnailer -i "$1" -o "$2.part" -s 256 -c png >/dev/null 2>&1 && mv -f "$2.part" "$2"; } || rm -f "$2.part"
+    [ -s "$2" ] || { setpriv --pdeathsig TERM -- ffmpegthumbnailer -i "$1" -o "$2.part" -s 256 -c png >/dev/null 2>&1 && mv -f "$2.part" "$2"; } || rm -f "$2.part"
     [ -s "$2" ] && echo "$2"
     keep="$keep \${2##*/}"; shift 2
 done
-for f in "$dir"/*.png; do case " $keep " in *" \${f##*/} "*) ;; *) rm -f "$f" ;; esac; done`, "sh", thumbDir].concat(a)
+for f in "$dir"/*.png "$dir"/*.part; do case " $keep " in *" \${f##*/} "*) ;; *) rm -f "$f" ;; esac; done`, "sh", thumbDir].concat(a)
             running = true
         }
         stdout: SplitParser {

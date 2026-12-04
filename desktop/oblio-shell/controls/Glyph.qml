@@ -26,7 +26,7 @@ Item {
     }
     readonly property rect box: ink.tightBoundingRect
     readonly property int pixelSize: box.width > 0 ? Math.round(reference * size / Math.max(box.width, box.height)) : 0
-    readonly property real scale: pixelSize / reference
+    readonly property real inkScale: pixelSize / reference
 
     Text {
         text: g.text
@@ -34,7 +34,7 @@ Item {
         font.family: Theme.iconFont
         font.pixelSize: Math.max(1, g.pixelSize)
         // the box is measured from the baseline (y up is negative)
-        x: (g.size - g.box.width * g.scale) / 2 - g.box.x * g.scale
-        y: (g.size - g.box.height * g.scale) / 2 - g.box.y * g.scale - baselineOffset
+        x: (g.size - g.box.width * g.inkScale) / 2 - g.box.x * g.inkScale
+        y: (g.size - g.box.height * g.inkScale) / 2 - g.box.y * g.inkScale - baselineOffset
     }
 }

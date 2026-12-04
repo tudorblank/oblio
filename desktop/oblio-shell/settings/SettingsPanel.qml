@@ -555,5 +555,5 @@ Scope {
 
     Component { id: wallpaperPage; WallpaperPage {} }
     // a part's page, built from its options (services/Parts.qml)
-    Component { id: partPage; PartPage { part: root.pages[root.page].part } }
+    Component { id: partPage; PartPage { part: root.pages[root.page]?.part ?? "" } }
 }

@@ -33,6 +33,7 @@ Item {
         spacing: 2
         Text {
             width: parent.width
+            textFormat: Text.PlainText
             text: row.modelData.name
             elide: Text.ElideRight
             color: Theme.text
@@ -43,6 +44,7 @@ Item {
         Text {
             visible: row.details && text !== ""
             width: parent.width
+            textFormat: Text.PlainText
             text: row.modelData.comment || row.modelData.genericName || ""
             elide: Text.ElideRight
             color: Theme.subtext

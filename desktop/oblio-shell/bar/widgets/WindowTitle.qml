@@ -43,6 +43,7 @@ BarWidget {
             visible: w.showTitle
             anchors.verticalCenter: parent.verticalCenter
             width: w.length - (w.showIcon ? w.m.icon + w.m.gap : 0)
+            textFormat: Text.PlainText
             text: w.title
             elide: Text.ElideRight
             color: Theme.text

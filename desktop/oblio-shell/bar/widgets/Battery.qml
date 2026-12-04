@@ -46,6 +46,7 @@ BarWidget {
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     Text {
+                        textFormat: Text.PlainText
                         text: Battery.percent + "%"
                         color: Theme.text
                         font.family: Theme.fontMono
@@ -53,6 +54,7 @@ BarWidget {
                         font.weight: Font.DemiBold
                     }
                     Text {
+                        textFormat: Text.PlainText
                         text: Battery.state + (Battery.estimate ? " · " + Battery.estimate : "")
                         color: Theme.subtext
                         font.family: Theme.fontUi

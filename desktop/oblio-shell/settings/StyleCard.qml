@@ -90,6 +90,7 @@ Rectangle {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: chip.info.name
                 color: Theme.text
                 font.family: Theme.fontUi
@@ -167,6 +168,7 @@ Rectangle {
                 Text {
                     visible: !card.renaming
                     width: parent.width
+                    textFormat: Text.PlainText
                     text: card.style.name
                     elide: Text.ElideRight
                     color: Theme.text

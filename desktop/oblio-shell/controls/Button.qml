@@ -24,6 +24,7 @@ Rectangle {
         font.family: Theme.fontUi
         id: label
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: b.text
         color: b.primary ? Theme.accentFg : Theme.text
         font.pixelSize: Theme.textLabel

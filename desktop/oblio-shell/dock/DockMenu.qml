@@ -42,6 +42,7 @@ Popover {
             leftPadding: 12
             topPadding: 6
             bottomPadding: 6
+            textFormat: Text.PlainText
             text: menu.entry ? menu.entry.name : (menu.app ? menu.app.id : "")
             elide: Text.ElideRight
             color: Theme.subtext

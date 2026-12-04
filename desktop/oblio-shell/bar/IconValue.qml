@@ -30,6 +30,7 @@ Grid {
     }
     Text {
         visible: iv.showValue && iv.value !== ""
+        textFormat: Text.PlainText
         text: iv.value
         color: iv.color
         font.family: Theme.fontUi

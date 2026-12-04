@@ -76,6 +76,7 @@ BarWidget {
                 width: parent.width - 24
                 topPadding: 4
                 bottomPadding: 4
+                textFormat: Text.PlainText
                 text: Network.error
                 wrapMode: Text.Wrap
                 color: Theme.danger

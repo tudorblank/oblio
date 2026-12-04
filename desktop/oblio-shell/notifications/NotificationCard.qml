@@ -20,6 +20,14 @@ Card {
     property real remaining: -1         // -1: no countdown
     readonly property bool hovered: hover.hovered
     readonly property var buttons: Notifications.live[entry.key] ? Notifications.actions(entry.key) : []
+    // the body's markup without pictures (they'd be fetched) and with links only to the web or mail
+    function link(url) { return /^(https?:|mailto:)/i.test(String(url).trim()) }
+    function safe(text) {
+        return String(text ?? "").replace(/<img\b[^>]*>?/gi, "").replace(/<a\b([^>]*)>?/gi, (all, attrs) => {
+            const m = /\bhref\s*=\s*(["']?)([^"'\s>]*)\1/i.exec(attrs)
+            return m && link(m[2]) ? all : ""
+        })
+    }
     readonly property bool clickable: Notifications.live[entry.key]?.actions.some(a => a.identifier === "default") ?? false
     signal closed()
     signal seen()
@@ -64,6 +72,7 @@ Card {
                 anchors.right: close.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: card.entry.app + "  ·  " + Notifications.ago(card.entry)
                 elide: Text.ElideRight
                 color: Theme.subtext
@@ -89,6 +98,7 @@ Card {
                 spacing: 3
                 Text {
                     width: parent.width
+                    textFormat: Text.PlainText
                     text: card.entry.summary
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
@@ -101,7 +111,7 @@ Card {
                 Text {
                     visible: text !== ""
                     width: parent.width
-                    text: card.entry.body
+                    text: card.safe(card.entry.body)
                     textFormat: Text.StyledText
                     wrapMode: Text.Wrap
                     maximumLineCount: card.compact ? 2 : 5
@@ -111,7 +121,7 @@ Card {
                     linkColor: Theme.accentText
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.textLabel
-                    onLinkActivated: link => Qt.openUrlExternally(link)
+                    onLinkActivated: url => { if (card.link(url)) Qt.openUrlExternally(url) }
                 }
             }
             ClippingRectangle {

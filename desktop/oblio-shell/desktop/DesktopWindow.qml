@@ -40,12 +40,9 @@ PanelWindow {
     onWidthChanged: report()
     onHeightChanged: report()
     onNameChanged: report()
-    Component.onCompleted: {
-        report()
-        Desktop.keys(name, false)
-    }
+    Component.onCompleted: report()
     Component.onDestruction: {
-        Desktop.keys(name, false)
+        if (scope.activeFocus) Windows.desktopKeys(false)
         Desktop.removeArea(name)
     }
 
@@ -107,7 +104,7 @@ PanelWindow {
         id: scope
         anchors.fill: parent
         focus: true
-        onActiveFocusChanged: Desktop.keys(win.name, activeFocus)
+        onActiveFocusChanged: Windows.desktopKeys(activeFocus)
         Keys.onPressed: e => win.key(e)
 
         MouseArea {
@@ -192,12 +189,12 @@ PanelWindow {
         }
 
         // every name on this screen, white under one soft shadow: one effect for the screen, not
-        // one per name (300 of those cost ~16 ms a frame). Below the icons, so a selected name's
-        // card and a tooltip stay on top
+        // one per name (300 of those cost ~16 ms a frame); none while the screen has no icons. Below
+        // the icons, so a selected name's card and a tooltip stay on top
         Item {
             id: namesLayer
             anchors.fill: parent
-            layer.enabled: true
+            layer.enabled: (Desktop.onScreen[win.name]?.length ?? 0) > 0
             layer.effect: MultiEffect {
                 shadowEnabled: true
                 shadowColor: Theme.wallpaperShadow

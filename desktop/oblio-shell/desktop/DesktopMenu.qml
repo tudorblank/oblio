@@ -30,15 +30,13 @@ Scope {
         function onMenuAsked(where) {
             root.files = where.paths
             root.at = where.at
-            apps.list = []
+            let type = ""
             if (root.forFiles) {
                 // apps for the files' kind, when they're all one kind
                 const types = new Set(root.files.map(p => Desktop.info[p]?.type ?? ""))
-                if (types.size === 1 && !root.first?.isDir && !root.oneLauncher) {
-                    apps.command = ["gio", "mime", [...types][0]]
-                    apps.running = true
-                }
+                if (types.size === 1 && !root.first?.isDir && !root.oneLauncher) type = [...types][0]
             } else Desktop.checkPaste()
+            apps.ask(type)
             menu.open(root.screen(where.screen), Qt.rect(where.x, where.y, 0, 0), "pointer")
         }
         function onAsked(what, paths) {
@@ -49,12 +47,27 @@ Scope {
         }
     }
 
-    // the apps registered for a kind of file (gio mime lists them indented)
+    // the apps registered for a kind of file (gio mime lists them indented). One question at a time:
+    // a newer one waits for it, and an answer (it starts with its kind) for another kind is dropped
     Process {
         id: apps
         property var list: []
+        property string wanted: ""
+        property string asked: ""
+        function ask(type) {
+            list = []
+            wanted = type
+            if (type && !running) start()
+        }
+        function start() {
+            asked = wanted
+            command = ["sh", "-c", 'echo "$1"; exec gio mime "$1"', "sh", wanted]
+            running = true
+        }
+        onExited: if (wanted && asked !== wanted) start()
         stdout: StdioCollector {
             onStreamFinished: {
+                if (text.slice(0, text.indexOf("\n")) !== apps.wanted) return
                 const ids = [...new Set(text.split("\n").filter(l => l.startsWith("\t")).map(l => l.trim()))]
                 apps.list = ids.map(id => ({ id, name: Apps.entry(id.replace(/\.desktop$/, ""))?.name ?? id })).slice(0, 4)
             }
@@ -120,9 +133,9 @@ Scope {
             Divider { visible: root.forFiles }
             Entry {
                 visible: root.oneLauncher
-                icon: root.first?.exec ? Icons.check : ""
+                icon: root.first?.trusted ? Icons.check : ""
                 text: "Allow Launching"
-                onActivated: Desktop.trust(root.files[0], !root.first.exec)
+                onActivated: Desktop.trust(root.files[0], !root.first?.trusted)
             }
             Entry {
                 visible: root.forFiles
@@ -211,6 +224,7 @@ Scope {
                       ? (prompt.files.length === 1 ? `Delete “${prompt.name}” for good?` : `Delete ${prompt.files.length} items for good?`)
                       : prompt.what === "open" ? `Open ${prompt.files.length} items?`
                       : `Run “${prompt.name}”?`
+                textFormat: Text.PlainText
                 color: Theme.text
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.textTitle
@@ -222,6 +236,7 @@ Scope {
                 text: prompt.what === "erase" ? `${prompt.files.length === 1 ? "It" : "They"} won't go to the Trash, and this can't be undone.`
                     : prompt.what === "open" ? "Each one opens in its app, so this may open many windows."
                     : "This launcher isn't marked as trusted. Only run it if you know where it came from."
+                textFormat: Text.PlainText
                 color: Theme.subtext
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.textBody
@@ -241,10 +256,7 @@ Scope {
                         prompt.close()
                         if (prompt.what === "erase") Desktop.erase(prompt.files)
                         else if (prompt.what === "open") Desktop.open(prompt.files, true)
-                        else {
-                            Desktop.trust(prompt.files[0], true)
-                            Desktop.launch(prompt.files[0])
-                        }
+                        else Desktop.trust(prompt.files[0], true, true)
                     }
                 }
             }

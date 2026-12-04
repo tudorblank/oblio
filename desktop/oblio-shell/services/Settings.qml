@@ -78,6 +78,7 @@ Singleton {
             const bad = root.file + ".bad-" + Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
             console.warn("Settings: " + root.file + " doesn't parse; kept as " + bad + (ready ? ", settings unchanged" : ", running on defaults"))
             Quickshell.execDetached(["cp", "-n", root.file, bad])
+            remember(text)
             readOnly = true
         } else {
             for (const key in defaults) {
@@ -112,6 +113,9 @@ Singleton {
     }
     Component.onCompleted: {
         takeDefaults()
+        // read at once, so what's built next starts from the user's settings, not the defaults
+        const text = settingsFile.text()
+        if (settingsFile.loaded) load(text)
         Quickshell.execDetached(["mkdir", "-p", Quickshell.stateDir])
     }
     // on quit (a reload runs no destructors: the next shell writes settings.lua at its start)
@@ -124,6 +128,7 @@ Singleton {
         id: settingsFile
         path: root.file
         watchChanges: true
+        blockLoading: true
         blockWrites: true
         printErrors: false
         onFileChanged: reload()

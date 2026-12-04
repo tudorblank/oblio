@@ -81,6 +81,7 @@ Singleton {
                 else console.warn("Settings: ignored", key, JSON.stringify(data[key]))
             }
             remember(text)
+            readOnly = false
         }
         ready = true
     }

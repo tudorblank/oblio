@@ -20,10 +20,6 @@
 
 namespace GlassRenderer {
 
-static GLuint fbId(const SP<Render::IFramebuffer>& framebuffer) {
-    return dynamic_cast<Render::GL::CGLFramebuffer*>(framebuffer.get())->getFBID();
-}
-
 static void uploadThemeUniforms(const SResolveContext& ctx, const SGlassProgram& program) {
     const auto& uniforms    = program.uniforms;
     const auto& glassShader = program.shader;
@@ -192,6 +188,11 @@ void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sam
     if (srcX1 > framebufferWidth)  { dstX1 -= static_cast<int>((srcX1 - framebufferWidth) * xScale);  srcX1 = framebufferWidth; destinationClamped = true; }
     if (srcY1 > framebufferHeight) { dstY1 -= static_cast<int>((srcY1 - framebufferHeight) * yScale); srcY1 = framebufferHeight; destinationClamped = true; }
 
+    const auto sampleId = fbId(sampleFramebuffer);
+    const auto sourceId = fbId(sourceFramebuffer);
+    if (!sampleId || !sourceId)
+        return;
+
     outMap = map;
 
     // The render pass scissors each element to its damage region.
@@ -209,13 +210,13 @@ void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sam
     // would otherwise leave uninitialized GPU memory (pink artifacts) outside
     // the blit; a full-rect blit overwrites every texel, so the clear is redundant.
     if (destinationClamped) {
-        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fbId(sampleFramebuffer));
+        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *sampleId);
         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
         glClear(GL_COLOR_BUFFER_BIT);
     }
 
-    g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, fbId(sourceFramebuffer));
-    g_pHyprOpenGL->bindFramebuffer(GL_DRAW_FRAMEBUFFER, fbId(sampleFramebuffer));
+    g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, *sourceId);
+    g_pHyprOpenGL->bindFramebuffer(GL_DRAW_FRAMEBUFFER, *sampleId);
     glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1,
                       dstX0, dstY0, dstX1, dstY1,
                       GL_COLOR_BUFFER_BIT, GL_LINEAR);
@@ -224,7 +225,7 @@ void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sam
     // clamps the same way): left black, a strong blur near the edge would pull it in.
     if (!destinationClamped || dstX0 >= dstX1 || dstY0 >= dstY1)
         return;
-    g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, fbId(sampleFramebuffer));
+    g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, *sampleId);
     const auto stretch = [](int x0, int y0, int x1, int y1, int toX0, int toY0, int toX1, int toY1) {
         if (toX0 < toX1 && toY0 < toY1)
             glBlitFramebuffer(x0, y0, x1, y1, toX0, toY0, toX1, toY1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -234,7 +235,7 @@ void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sam
     stretch(0, dstY0, sampleWidth, dstY0 + 1, 0, 0, sampleWidth, dstY0);
     stretch(0, dstY1 - 1, sampleWidth, dstY1, 0, dstY1, sampleWidth, sampleHeight);
     // the bindings the blit above leaves, as callers expect
-    g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, fbId(sourceFramebuffer));
+    g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, *sourceId);
 }
 
 void blendOwnContent(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window,
@@ -393,6 +394,12 @@ void blurBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer> sample
     if (!blurTempFramebuffer->isAllocated() || !blurTempFramebuffer->getTexture() || !sampleFramebuffer->getTexture())
         return;
 
+    const auto tempId   = fbId(blurTempFramebuffer);
+    const auto sampleId = fbId(sampleFramebuffer);
+    const auto callerId = fbId(callerFramebuffer);
+    if (!tempId || !sampleId || !callerId)
+        return;
+
     // Fullscreen quad projection: maps VAO positions [0,1] to clip space [-1,1]
     static constexpr std::array<float, 9> FULLSCREEN_PROJECTION = {
         2.0f, 0.0f, 0.0f,
@@ -426,13 +433,13 @@ void blurBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer> sample
     // Ping-pong at full resolution: sampleFramebuffer ↔ blurTempFramebuffer
     for (int iteration = 0; iteration < iterations; iteration++) {
         // Horizontal pass: sampleFramebuffer → blurTempFramebuffer
-        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fbId(blurTempFramebuffer));
+        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *tempId);
         sampleFramebuffer->getTexture()->bind();
         glUniform2f(blurUniforms.direction, 1.0f / width, 0.0f);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
         // Vertical pass: blurTempFramebuffer → sampleFramebuffer
-        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fbId(sampleFramebuffer));
+        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *sampleId);
         blurTempFramebuffer->getTexture()->bind();
         glUniform2f(blurUniforms.direction, 0.0f, 1.0f / height);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -441,7 +448,7 @@ void blurBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer> sample
     // Restore caller's GL state without querying (avoids pipeline stalls).
     // The viewport must match the re-bound framebuffer's own size.
     g_pHyprRenderer->blend(true); // Hyprland's state at every element boundary
-    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fbId(callerFramebuffer));
+    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *callerId);
     glBindVertexArray(0);
     g_pHyprOpenGL->setViewport(0, 0,
         static_cast<int>(callerFramebuffer->m_size.x),
@@ -472,6 +479,12 @@ bool buildFrostCopy(Render::CRenderContext& ctx, const SP<Render::IFramebuffer>&
         return false;
     }
 
+    const auto sampleId = fbId(sample);
+    const auto copyId   = fbId(copy);
+    const auto callerId = fbId(callerFramebuffer);
+    if (!sampleId || !copyId || !callerId)
+        return false;
+
     // same as the sample blit: the render pass's damage scissor would clip it
     g_pHyprOpenGL->setCapStatus(GL_SCISSOR_TEST, false);
     if (glIsEnabled(GL_SCISSOR_TEST)) {
@@ -479,14 +492,14 @@ bool buildFrostCopy(Render::CRenderContext& ctx, const SP<Render::IFramebuffer>&
         Diagnostics::recordStateDesync("scissor on before the frost blit");
     }
 
-    g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, fbId(sample));
-    g_pHyprOpenGL->bindFramebuffer(GL_DRAW_FRAMEBUFFER, fbId(copy));
+    g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, *sampleId);
+    g_pHyprOpenGL->bindFramebuffer(GL_DRAW_FRAMEBUFFER, *copyId);
     glBlitFramebuffer(0, 0, sampleWidth, sampleHeight, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 
     blurBackground(ctx, copy, radius, iterations, callerFramebuffer, &temporary);
 
     // blurBackground() returns without binding when it has nothing to blur
-    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fbId(callerFramebuffer));
+    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *callerId);
     return true;
 }
 
@@ -517,6 +530,9 @@ void applyGlassEffect(Render::CRenderContext& ctx,
                        const SMaskInfo* mask, float focusLight, const SFrostInput* frost) {
     if (!sampleFramebuffer || !targetFramebuffer)
         return;
+    const auto targetId = fbId(targetFramebuffer);
+    if (!targetId)
+        return;
 
     Diagnostics::CScopedStageTimer stageTimer(ctx, Diagnostics::EStage::ApplyGlassEffect);
 
@@ -545,7 +561,7 @@ void applyGlassEffect(Render::CRenderContext& ctx,
 
     glMatrix.transpose();
 
-    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fbId(targetFramebuffer));
+    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *targetId);
     g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0);
     texture->bind();
 

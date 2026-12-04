@@ -8,18 +8,21 @@
 CGlassSubsurfacePassElement::CGlassSubsurfacePassElement(SData data)
     : m_data(std::move(data)) {}
 
-std::vector<UP<IPassElement>> CGlassSubsurfacePassElement::draw(Render::CRenderContext& ctx) {
+void CGlassSubsurfacePassElement::drawGlass(Render::CRenderContext& ctx) {
     if (RenderGuards::shouldSkipGlass(ctx))
-        return {};
+        return;
 
     if (currentDebugMode() == EDebugMode::HINTS_ONLY)
-        return {};
+        return;
 
     if (m_data.state) {
         m_data.state->sampleAndRedirect(ctx, m_data.monitor.lock(), m_data.pixelBox, m_data.alpha);
         m_redirected = m_data.state->redirectedThisFrame();
     }
+}
 
+std::vector<UP<IPassElement>> CGlassSubsurfacePassElement::draw(Render::CRenderContext& ctx) {
+    RenderGuards::contain("item glass sample", [&] { drawGlass(ctx); });
     return {};
 }
 

@@ -1,6 +1,7 @@
 #include "GlassSubsurfaceState.hpp"
 #include "Diagnostics.hpp"
 #include "GlassDecoration.hpp"
+#include "GlassRenderer.hpp"
 #include "Globals.hpp"
 #include "ItemHints.hpp"
 #include "WindowGeometry.hpp"
@@ -183,10 +184,14 @@ void CGlassSubsurfaceState::sampleAndRedirect(Render::CRenderContext& ctx, PHLMO
     if (sharedFB->m_size.x != monitorWidth || sharedFB->m_size.y != monitorHeight || sharedFB->m_drmFormat != tempFormat)
         sharedFB->alloc(monitorWidth, monitorHeight, tempFormat);
 
+    const auto sharedId = GlassRenderer::fbId(sharedFB);
+    if (!sharedId || !GlassRenderer::fbId(source))
+        return;
+
     m_savedCurrentFB = source;
 
     ctx.m_data.currentFB = sharedFB;
-    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, dynamic_cast<Render::GL::CGLFramebuffer*>(sharedFB.get())->getFBID());
+    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *sharedId);
 
     CBox clearBox = pixelBox.intersection(CBox{0.0, 0.0, static_cast<double>(monitorWidth), static_cast<double>(monitorHeight)}).noNegativeSize().round();
 
@@ -205,7 +210,8 @@ void CGlassSubsurfaceState::compositeAndRestore(Render::CRenderContext& ctx, PHL
                                                  CRegion& transformedRegion, float alpha) {
     if (m_savedCurrentFB) {
         ctx.m_data.currentFB = m_savedCurrentFB;
-        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, dynamic_cast<Render::GL::CGLFramebuffer*>(m_savedCurrentFB.get())->getFBID());
+        if (const auto savedId = GlassRenderer::fbId(m_savedCurrentFB))
+            g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *savedId);
         m_savedCurrentFB.reset();
     }
 

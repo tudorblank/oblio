@@ -15,10 +15,11 @@ SVerdict checkCompatibility(HANDLE handle) {
 
     SVerdict verdict;
     verdict.identity = HyprlandIdentity::compare(GIT_TAG, GIT_COMMIT_HASH, running.tag, running.hash, BUILT_FOR_HYPRLAND_GIT);
-    if (verdict.identity == HyprlandIdentity::EVerdict::Mismatch) {
+    if (verdict.identity != HyprlandIdentity::EVerdict::Match) {
         verdict.reason  = EPauseReason::HyprlandVersion;
-        verdict.message = std::format("built for Hyprland {}, running {}", HyprlandIdentity::describe(GIT_TAG, GIT_COMMIT_HASH, BUILT_FOR_HYPRLAND_GIT),
-                                      HyprlandIdentity::describe(running.tag, running.hash, BUILT_FOR_HYPRLAND_GIT));
+        verdict.message = std::format("{} Hyprland {}, running {}; rebuild it (desktop/setup) and log in again",
+                                      verdict.identity == HyprlandIdentity::EVerdict::Mismatch ? "built for" : "cannot match a build for",
+                                      HyprlandIdentity::describe(GIT_TAG, GIT_COMMIT_HASH), HyprlandIdentity::describe(running.tag, running.hash));
         return verdict;
     }
 

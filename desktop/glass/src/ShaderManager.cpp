@@ -7,19 +7,19 @@
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 
-std::string CShaderManager::loadShaderSource(const char* fileName) {
-    if (SHADERS.contains(fileName))
-        return SHADERS.at(fileName);
-
-    const std::string message = std::format("[{}] Failed to load shader: {}", PLUGIN_NAME, fileName);
-    HyprlandAPI::addNotification(PHANDLE, message, CHyprColor{1.0, 0.2, 0.2, 1.0}, 5000);
-    throw std::runtime_error(message);
+// A missing source fails the program like a compile error does; its caller reports it.
+std::optional<std::string_view> CShaderManager::shaderSource(const char* fileName) {
+    const auto it = SHADERS.find(fileName);
+    if (it == SHADERS.end())
+        return std::nullopt;
+    return it->second;
 }
 
 bool CShaderManager::compileGlassProgram(SGlassProgram& glass, GlassFeatureMask features) {
-    if (!glass.shader->createProgram(
+    const auto source = shaderSource("liquidglass.frag");
+    if (!source || !glass.shader->createProgram(
             g_pHyprOpenGL->m_shaders->TEXVERTSRC,
-            glassVariantSource(loadShaderSource("liquidglass.frag"), features),
+            glassVariantSource(*source, features),
             true,
             // A variant failure falls back to the default program; our notification is enough.
             features != GLASS_FEATURE_NONE
@@ -110,9 +110,10 @@ bool CShaderManager::compileGlassProgram(SGlassProgram& glass, GlassFeatureMask 
 }
 
 bool CShaderManager::compileBlurShader() {
-    if (!blurShader->createProgram(
+    const auto source = shaderSource("gaussianblur.frag");
+    if (!source || !blurShader->createProgram(
             g_pHyprOpenGL->m_shaders->TEXVERTSRC,
-            loadShaderSource("gaussianblur.frag"),
+            std::string(*source),
             true
         )) {
         HyprlandAPI::addNotification(PHANDLE,
@@ -131,12 +132,16 @@ bool CShaderManager::compileBlurShader() {
 
 bool CShaderManager::compileContourPrograms() {
     const auto& vertex = g_pHyprOpenGL->m_shaders->TEXVERTSRC;
+    const auto  seedSource = shaderSource("contourseed.frag"), edtSource = shaderSource("contouredt.frag"),
+               smoothSource = shaderSource("contoursmooth.frag"), packSource = shaderSource("contourfield.frag");
+    if (!seedSource || !edtSource || !smoothSource || !packSource)
+        return false;
 
     // dynamic: a program the driver rejects comes back false instead of aborting the compositor
-    if (!m_contour.seed->createProgram(vertex, loadShaderSource("contourseed.frag"), true, true) ||
-        !m_contour.edt->createProgram(vertex, loadShaderSource("contouredt.frag"), true, true) ||
-        !m_contour.smooth->createProgram(vertex, loadShaderSource("contoursmooth.frag"), true, true) ||
-        !m_contour.pack->createProgram(vertex, loadShaderSource("contourfield.frag"), true, true))
+    if (!m_contour.seed->createProgram(vertex, std::string(*seedSource), true, true) ||
+        !m_contour.edt->createProgram(vertex, std::string(*edtSource), true, true) ||
+        !m_contour.smooth->createProgram(vertex, std::string(*smoothSource), true, true) ||
+        !m_contour.pack->createProgram(vertex, std::string(*packSource), true, true))
         return false;
 
     auto locate = [](const SP<CShader>& shader, const char* name) { return glGetUniformLocation(shader->program(), name); };

@@ -19,6 +19,7 @@ class CGlassLayerCompositeElement : public IPassElement {
     ~CGlassLayerCompositeElement() override = default;
 
     std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
+    void                          discard(Render::CRenderContext& ctx) override;
     [[nodiscard]] bool                needsLiveBlur(Render::CRenderContext&) override;
     [[nodiscard]] bool                needsPrecomputeBlur(Render::CRenderContext&) override;
     [[nodiscard]] std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override;
@@ -27,5 +28,18 @@ class CGlassLayerCompositeElement : public IPassElement {
     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
 
   private:
+    void drawGlass(Render::CRenderContext& ctx);
     SGlassLayerCompositeData m_data;
+};
+
+// Last element of every frame with layer glass: undoes any redirect still open.
+class CGlassLayerRedirectGuard : public IPassElement {
+  public:
+    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
+    void                          discard(Render::CRenderContext& ctx) override;
+    [[nodiscard]] bool            needsLiveBlur(Render::CRenderContext&) override { return false; }
+    [[nodiscard]] bool            needsPrecomputeBlur(Render::CRenderContext&) override { return false; }
+
+    [[nodiscard]] const char*      passName() override { return "CGlassLayerRedirectGuard"; }
+    [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
 };

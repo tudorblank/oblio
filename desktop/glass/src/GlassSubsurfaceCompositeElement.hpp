@@ -34,5 +34,6 @@ class CGlassSubsurfaceCompositeElement : public IPassElement {
     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
 
   private:
+    void drawGlass(Render::CRenderContext& ctx);
     SData m_data;
 };

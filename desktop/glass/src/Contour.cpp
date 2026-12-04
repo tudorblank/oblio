@@ -1,6 +1,7 @@
 #include "Contour.hpp"
 #include "Diagnostics.hpp"
 #include "Globals.hpp"
+#include "GlassRenderer.hpp"
 
 #include <array>
 #include <format>
@@ -14,10 +15,6 @@
 namespace Contour {
 
 namespace {
-
-GLuint framebufferId(const SP<Render::IFramebuffer>& framebuffer) {
-    return dynamic_cast<Render::GL::CGLFramebuffer*>(framebuffer.get())->getFBID();
-}
 
 // The only format the field can be: a signed distance needs a float, and DRM has no
 // single-channel float format.
@@ -171,6 +168,9 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
 
     const auto& first  = state.contourScratch.first;
     const auto& second = state.contourScratch.second;
+    const auto  callerId = GlassRenderer::fbId(callerFramebuffer);
+    if (!callerId || !GlassRenderer::fbId(first) || !GlassRenderer::fbId(second) || !GlassRenderer::fbId(m_field))
+        return false;
 
     // Each pass overwrites its whole target: a leaked scissor or stencil would leave texels
     // unwritten, blending would mix in what the shared scratch held before.
@@ -197,7 +197,7 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
         shader->setUniformMatrix3fv(SHADER_PROJ, 1, GL_FALSE, FULLSCREEN_PROJECTION);
         setUniforms();
         glBindVertexArray(shader->getUniformLocation(SHADER_SHADER_VAO));
-        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, framebufferId(target));
+        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *GlassRenderer::fbId(target));
         source->getTexture()->bind();
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     };
@@ -270,7 +270,7 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
     // Hand back the state blurBackground() hands back: Hyprland's blending at every element
     // boundary, the caller's framebuffer and the viewport of its own size.
     g_pHyprRenderer->blend(true);
-    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, framebufferId(callerFramebuffer));
+    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *callerId);
     glBindVertexArray(0);
     g_pHyprOpenGL->setViewport(0, 0, static_cast<int>(callerFramebuffer->m_size.x), static_cast<int>(callerFramebuffer->m_size.y));
 

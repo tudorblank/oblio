@@ -556,10 +556,14 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
     if (tempTarget->m_size.x != monitorWidth || tempTarget->m_size.y != monitorHeight || tempTarget->m_drmFormat != tempFormat)
         tempTarget->alloc(monitorWidth, monitorHeight, tempFormat);
 
+    const auto tempId = GlassRenderer::fbId(tempTarget);
+    if (!tempId || !GlassRenderer::fbId(source))
+        return;
+
     m_savedCurrentFB = source;
 
     ctx.m_data.currentFB = tempTarget;
-    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, dynamic_cast<Render::GL::CGLFramebuffer*>(tempTarget.get())->getFBID());
+    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *tempId);
 
     // Unpadded: the composite quad only ever reads the layer box (never
     // padded), so the SAMPLE_PADDING_PX-expanded part of a padded clear is never
@@ -686,11 +690,30 @@ bool CGlassLayerSurface::attachContour(Render::CRenderContext& ctx, PHLMONITOR m
     return true;
 }
 
+bool CGlassLayerSurface::undoRedirect(Render::CRenderContext& ctx, const PHLMONITOR& monitor) {
+    if (!m_savedCurrentFB || !ctx.m_data.currentFB || ctx.m_data.currentFB != tempFramebuffer(monitor))
+        return false;
+    ctx.m_data.currentFB = m_savedCurrentFB;
+    if (const auto savedId = GlassRenderer::fbId(m_savedCurrentFB))
+        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *savedId);
+    m_savedCurrentFB.reset();
+    m_redirectedThisFrame = false;
+    return true;
+}
+
+bool CGlassLayerSurface::dropRedirect() {
+    const bool open = m_savedCurrentFB || m_redirectedThisFrame;
+    m_savedCurrentFB.reset();
+    m_redirectedThisFrame = false;
+    return open;
+}
+
 void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, EMaskSource maskSource) {
     // Restore the original currentFB before compositing
     if (m_savedCurrentFB) {
         ctx.m_data.currentFB = m_savedCurrentFB;
-        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, dynamic_cast<Render::GL::CGLFramebuffer*>(m_savedCurrentFB.get())->getFBID());
+        if (const auto savedId = GlassRenderer::fbId(m_savedCurrentFB))
+            g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *savedId);
         m_savedCurrentFB.reset();
     }
 

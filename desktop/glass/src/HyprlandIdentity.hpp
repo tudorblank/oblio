@@ -1,8 +1,6 @@
 #pragma once
 
 #include <array>
-#include <charconv>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <format>
@@ -12,34 +10,9 @@
 // running Hyprland. No Hyprland include, so it builds and tests standalone.
 namespace HyprlandIdentity {
 
-struct SReleaseLine {
-    int major = 0;
-    int minor = 0;
-
-    bool operator==(const SReleaseLine&) const = default;
-};
-
-// "v0.56.2" -> 0.56. git describe output ("v0.56.0-175-g4bb6844"), "" and
-// "unknown" are not releases.
-[[nodiscard]] constexpr std::optional<SReleaseLine> releaseLine(std::string_view tag) noexcept {
-    if (!tag.starts_with('v'))
-        return std::nullopt;
-    tag.remove_prefix(1);
-    int parts[3] = {};
-    for (int index = 0; index < 3; ++index) {
-        const auto [end, error] = std::from_chars(tag.data(), tag.data() + tag.size(), parts[index]);
-        if (error != std::errc{} || end == tag.data())
-            return std::nullopt;
-        tag.remove_prefix(static_cast<size_t>(end - tag.data()));
-        if (index < 2) {
-            if (!tag.starts_with('.'))
-                return std::nullopt;
-            tag.remove_prefix(1);
-        }
-    }
-    if (!tag.empty())
-        return std::nullopt;
-    return SReleaseLine{parts[0], parts[1]};
+// "" and "unknown" name no build.
+[[nodiscard]] constexpr bool isTag(std::string_view tag) noexcept {
+    return !tag.empty() && tag != "unknown";
 }
 
 [[nodiscard]] constexpr bool isCommitHash(std::string_view hash) noexcept {
@@ -57,31 +30,26 @@ enum class EVerdict {
     Unknown, // no usable tag or commit on one side
 };
 
-// Same commit, else same release line when both are releases, else
-// different commits. Nix builds of hyprland-git report "v" + VERSION as
-// their tag, so they look like releases here: commitOnly skips the release
-// line for a build whose Hyprland API changes between commits, and a running
-// Hyprland without a commit is then never the one built against.
+// Only the exact build: the same commit when both name one, else the same full tag
+// (a patch release can change the ABI). commitOnly: Nix builds of hyprland-git report
+// "v" + VERSION as their tag, so a build whose API changes between commits needs the commit.
 [[nodiscard]] constexpr EVerdict compare(std::string_view builtTag, std::string_view builtHash, std::string_view runningTag, std::string_view runningHash,
                                          bool commitOnly = false) noexcept {
-    if (isCommitHash(builtHash) && builtHash == runningHash)
-        return EVerdict::Match;
-    const auto builtLine   = releaseLine(builtTag);
-    const auto runningLine = releaseLine(runningTag);
-    if (!commitOnly && builtLine && runningLine)
-        return *builtLine == *runningLine ? EVerdict::Match : EVerdict::Mismatch;
-    if (isCommitHash(builtHash) && (commitOnly || isCommitHash(runningHash)))
-        return EVerdict::Mismatch;
+    if (isCommitHash(builtHash) && isCommitHash(runningHash))
+        return builtHash == runningHash ? EVerdict::Match : EVerdict::Mismatch;
+    if (commitOnly)
+        return isCommitHash(builtHash) ? EVerdict::Mismatch : EVerdict::Unknown;
+    if (isTag(builtTag) && isTag(runningTag))
+        return builtTag == runningTag ? EVerdict::Match : EVerdict::Mismatch;
     return EVerdict::Unknown;
 }
 
-// "0.56" for a release, else the commit's first 12 characters.
-[[nodiscard]] inline std::string describe(std::string_view tag, std::string_view hash, bool commitOnly = false) {
-    if (commitOnly && isCommitHash(hash))
-        return std::string(hash.substr(0, 12));
-    if (const auto line = releaseLine(tag))
-        return std::to_string(line->major) + "." + std::to_string(line->minor);
-    return hash.empty() ? std::string("unknown") : std::string(hash.substr(0, 12));
+// "v0.57.2 (11cbc6c577b8)", or whichever half is known.
+[[nodiscard]] inline std::string describe(std::string_view tag, std::string_view hash) {
+    const std::string commit = isCommitHash(hash) ? std::string(hash.substr(0, 12)) : std::string();
+    if (isTag(tag))
+        return commit.empty() ? std::string(tag) : std::format("{} ({})", tag, commit);
+    return commit.empty() ? std::string("unknown") : commit;
 }
 
 // "<commit>_aq_0.15_hu_0.14_hg_0.5_hc_0.1_hlg_0.6" -> "_aq_0.15_…": the

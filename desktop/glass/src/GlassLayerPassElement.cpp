@@ -2,20 +2,24 @@
 #include "GlassLayerSurface.hpp"
 #include "GlassRenderer.hpp"
 #include "Globals.hpp"
+#include "RenderGuards.hpp"
 #include "PluginConfig.hpp"
 
 CGlassLayerPassElement::CGlassLayerPassElement(const SGlassLayerPassData& data)
     : m_data(data) {}
 
-std::vector<UP<IPassElement>> CGlassLayerPassElement::draw(Render::CRenderContext& ctx) {
+void CGlassLayerPassElement::drawGlass(Render::CRenderContext& ctx) {
     // debug:mode = hints_only: keep every hint below but do none of the GL
     // work, to isolate the render pass's own cost from the glass pipeline's.
     if (currentDebugMode() == EDebugMode::HINTS_ONLY)
-        return {};
+        return;
 
     if (m_data.layerState && m_data.layerState->getLayerSurface())
         m_data.layerState->sampleAndRedirect(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha, m_data.xray);
+}
 
+std::vector<UP<IPassElement>> CGlassLayerPassElement::draw(Render::CRenderContext& ctx) {
+    RenderGuards::contain("layer glass sample", [&] { drawGlass(ctx); });
     return {};
 }
 

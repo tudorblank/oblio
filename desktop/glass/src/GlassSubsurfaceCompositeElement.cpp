@@ -7,7 +7,7 @@
 CGlassSubsurfaceCompositeElement::CGlassSubsurfaceCompositeElement(SData data)
     : m_data(std::move(data)) {}
 
-std::vector<UP<IPassElement>> CGlassSubsurfaceCompositeElement::draw(Render::CRenderContext& ctx) {
+void CGlassSubsurfaceCompositeElement::drawGlass(Render::CRenderContext& ctx) {
     // No foreign-render guard: the pre-surface redirect itself makes currentFB differ
     // from mainFB. compositeAndRestore() restores first, then bails if nothing was redirected.
 
@@ -16,7 +16,10 @@ std::vector<UP<IPassElement>> CGlassSubsurfaceCompositeElement::draw(Render::CRe
     // own copy (see main.cpp's hkRenderPassAdd), safe to hand out.
     if (m_data.state)
         m_data.state->compositeAndRestore(ctx, m_data.monitor.lock(), m_data.pixelBox, m_data.transformedRegion, m_data.alpha);
+}
 
+std::vector<UP<IPassElement>> CGlassSubsurfaceCompositeElement::draw(Render::CRenderContext& ctx) {
+    RenderGuards::contain("item glass composite", [&] { drawGlass(ctx); });
     return {};
 }
 

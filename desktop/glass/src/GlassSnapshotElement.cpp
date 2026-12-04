@@ -12,15 +12,6 @@
 // About 10 s at 60 Hz of this monitor's own frames without a request.
 static constexpr uint64_t IDLE_FRAMES = 600;
 
-// The blit needs raw GL framebuffer ids. A framebuffer that is not GL-backed
-// skips the snapshot rather than being dereferenced through a failed cast.
-static std::optional<GLuint> glFramebufferId(const SP<Render::IFramebuffer>& framebuffer) {
-    auto* glFramebuffer = dynamic_cast<Render::GL::CGLFramebuffer*>(framebuffer.get());
-    if (!glFramebuffer)
-        return std::nullopt;
-    return glFramebuffer->getFBID();
-}
-
 static bool matchesFrame(const SP<Render::IFramebuffer>& snapshot, const SP<Render::IFramebuffer>& frame) {
     return snapshot && frame && snapshot->m_size == frame->m_size && snapshot->m_drmFormat == frame->m_drmFormat;
 }
@@ -121,34 +112,34 @@ SP<Render::IFramebuffer> xraySnapshotCovering(PHLMONITOR monitor, const SP<Rende
     return snapshot.framebuffer;
 }
 
-std::vector<UP<IPassElement>> CGlassSnapshotElement::draw(Render::CRenderContext& ctx) {
+void CGlassSnapshotElement::drawGlass(Render::CRenderContext& ctx) {
     if (!g_pGlobalState)
-        return {};
+        return;
 
     const auto monitor = ctx.m_data.pMonitor.lock();
     const auto source  = ctx.m_data.currentFB;
     if (!monitor || !source)
-        return {};
+        return;
 
     const auto it = g_pGlobalState->backgroundSnapshots.find(monitor->m_id);
     if (it == g_pGlobalState->backgroundSnapshots.end())
-        return {};
+        return;
     auto& snapshot = it->second;
 
     if (!matchesFrame(snapshot.framebuffer, source))
-        return {};
+        return;
 
-    const auto sourceId   = glFramebufferId(source);
-    const auto snapshotId = glFramebufferId(snapshot.framebuffer);
+    const auto sourceId   = GlassRenderer::fbId(source);
+    const auto snapshotId = GlassRenderer::fbId(snapshot.framebuffer);
     if (!sourceId || !snapshotId)
-        return {};
+        return;
 
     // Only this element's damage holds freshly drawn background: the work buffer
     // is cleared elsewhere, and occluded damage was never drawn.
     CRegion copied = framebufferDamage(monitor, ctx.m_data.damage);
     copied.intersect(CBox{{}, source->m_size});
     if (copied.empty())
-        return {};
+        return;
 
     // The pass scissors each element to its damage, which would clip the blit.
     g_pHyprOpenGL->setCapStatus(GL_SCISSOR_TEST, false);
@@ -168,5 +159,9 @@ std::vector<UP<IPassElement>> CGlassSnapshotElement::draw(Render::CRenderContext
 
     // Leave the renderer's target bound the way it expects it.
     source->bind();
+}
+
+std::vector<UP<IPassElement>> CGlassSnapshotElement::draw(Render::CRenderContext& ctx) {
+    RenderGuards::contain("x-ray copy", [&] { drawGlass(ctx); });
     return {};
 }

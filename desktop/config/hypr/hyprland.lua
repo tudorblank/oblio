@@ -12,7 +12,11 @@ require("modules.glass")
 require("modules.animations")
 require("modules.misc")
 require("modules.windowrules")
-require("modules.windows")
+-- windows: focus helpers first, then floating mode and minimize/restore (fx), then the entry points
+require("windows.focus")
+require("windows.mode")
+require("windows.fx")
+require("windows.api")
 require("modules.binds")
 require("modules.autostart")
 

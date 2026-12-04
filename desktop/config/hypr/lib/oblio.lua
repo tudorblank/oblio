@@ -26,7 +26,7 @@ oblio.paths = {
 
 -- where minimized windows wait (services/Windows.qml has the same name)
 oblio.MINIMIZED = "special:minimized"
--- windows.lua's tags: invisible in place while a picture flies, no animation while it shows again
+-- windows/fx.lua's tags: invisible in place while a picture flies, no animation while it shows again
 oblio.TAG_HIDDEN = "oblio-hidden"
 oblio.TAG_STILL = "oblio-still"
 

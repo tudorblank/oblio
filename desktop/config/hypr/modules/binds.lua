@@ -89,6 +89,8 @@ key("SHIFT + P", hl.dsp.window.move({ workspace = "special:magic" }))
 -- drag to move, right-drag to resize
 key("mouse:272", hl.dsp.window.drag(),   { mouse = true })
 key("mouse:273", hl.dsp.window.resize(), { mouse = true })
+-- a click in the active window takes the keys back from the desktop (windows/focus.lua)
+hl.bind("mouse:272", function() oblio.desktop_click() end, { non_consuming = true })
 
 -- zoom
 local function zoom(step)

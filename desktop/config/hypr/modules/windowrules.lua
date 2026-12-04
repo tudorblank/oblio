@@ -102,15 +102,7 @@ hl.window_rule({
     float = true,
 })
 
--- a window the shell is animating (windows.lua): invisible in its place while its picture flies
-hl.window_rule({
-    name     = oblio.TAG_HIDDEN,
-    match    = { tag = oblio.TAG_HIDDEN },
-    opacity  = "0.0 override 0.0 override",
-    no_anim  = true,
-})
--- held while it shows again, so it appears at once instead of fading in under the picture
-hl.window_rule({ name = oblio.TAG_STILL, match = { tag = oblio.TAG_STILL }, no_anim = true })
+-- the contract rules of minimize and restore (tags oblio-hidden, oblio-still) are in windows/fx.lua
 
 -- Oblio's shell animates its own layers (the wallpaper fades by itself; windows flying into and
 -- out of the dock show at once, exactly over the window). The shell's parts get theirs, with blur,

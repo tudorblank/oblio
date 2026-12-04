@@ -2,8 +2,10 @@
 // The shell's side of Hyprland's windows.lua: every window action the shell asks for goes through
 // here, and so does its half of minimize and restore. windows.lua owns the windows, their phases
 // and every timing; the shell only draws (dock/Genie.qml) and reports back. Messages from
-// windows.lua arrive as numbered lines in $XDG_RUNTIME_DIR/oblio-fx (watched, so they take a
-// millisecond, not a process start):
+// windows.lua arrive as lines in $XDG_RUNTIME_DIR/oblio-fx (watched, so they take a millisecond,
+// not a process start), each "EPOCH SEQ VERB ARGS": EPOCH is new with every Lua state (a config
+// reload), SEQ counts 1, 2, ... within it. A line is taken once: an epoch not seen before starts
+// over, lines of an epoch already left are old. The verbs:
 //   leave ADDR X Y W H ACTIVE  put a picture of the window exactly over it; report ready
 //   arrive ADDR X Y W H        the window is coming back, invisible, to this place: ready a picture
 //                              of it, unseen in the dock icon; report ready
@@ -44,11 +46,14 @@ Singleton {
     function restore(t) { call("restore", `"${address(t)}"`) }
     function close(toplevels) { call("close", list(toplevels)) }
     // whether the desktop (desktop/DesktopWindow.qml) has the keyboard: a click on the active window
-    // then gives it back. Said again after a reload (windows.lua starts over)
+    // then gives it back. Desktop.qml says it on every change; sent only when it differs, once at
+    // the start (a shell that restarted while the desktop had the keys) and after a reload
+    // (windows.lua starts over)
     property bool desktopHasKeys: false
     function desktopKeys(on) {
-        desktopHasKeys = on
-        call("desktop_keys", on)
+        if (!!on === desktopHasKeys) return
+        desktopHasKeys = !!on
+        call("desktop_keys", desktopHasKeys)
     }
     Connections {
         target: Hyprland
@@ -58,30 +63,49 @@ Singleton {
     function ready(address, way) { call("ready", `"${address}", "${way}"`) }
     function done(address, way) { call("done", `"${address}", "${way}"`) }
 
-    // the last message handled; -1 until the file is first read (what's in it then is old)
+    // the epoch and the last message handled in it; -1 until the file is first read (what's in it
+    // then is old); every epoch met so far
+    property string epoch: ""
     property int last: -1
+    property var epochs: ({})
 
     function read(text) {
-        const lines = text.split("\n").map(l => l.split(" ")).filter(f => f.length > 1)
+        const lines = text.split("\n").map(l => l.split(" ")).filter(f => f.length > 2 && /^[0-9]+$/.test(f[1]))
         if (last < 0) {
-            last = lines.reduce((m, f) => Math.max(m, parseInt(f[0])), 0)
+            for (const f of lines) epochs[f[0]] = true
+            const f = lines[lines.length - 1]
+            epoch = f ? f[0] : ""
+            last = f ? parseInt(f[1]) : 0
             return
         }
         for (const f of lines) {
-            const seq = parseInt(f[0])
-            if (!(seq > last)) continue
+            if (f[0] !== epoch) {
+                if (epochs[f[0]]) continue
+                epochs[f[0]] = true
+                epoch = f[0]
+                last = 0
+            }
+            const seq = parseInt(f[1])
+            if (seq <= last) continue
             last = seq
             const n = i => parseInt(f[i])
-            if (f[1] === "leave") leaving(f[2], Qt.rect(n(3), n(4), n(5), n(6)), f[7] === "true")
-            else if (f[1] === "arrive") arriving(f[2], Qt.rect(n(3), n(4), n(5), n(6)))
-            else if (f[1] === "go") going(f[2], n(3))
-            else if (f[1] === "drop") dropped(f[2])
-            else if (f[1] === "keys") keysTaken()
+            if (f[2] === "leave") leaving(f[3], Qt.rect(n(4), n(5), n(6), n(7)), f[8] === "true")
+            else if (f[2] === "arrive") arriving(f[3], Qt.rect(n(4), n(5), n(6), n(7)))
+            else if (f[2] === "go") going(f[3], n(4))
+            else if (f[2] === "drop") dropped(f[3])
+            else if (f[2] === "keys") keysTaken()
         }
     }
 
+    // without a runtime dir windows.lua sends nothing (and says so in Hyprland's log)
+    readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") ?? ""
+    Component.onCompleted: {
+        if (!runtime) console.warn("Windows: XDG_RUNTIME_DIR is not set, no window animations")
+        call("desktop_keys", false)
+    }
+
     FileView {
-        path: Quickshell.env("XDG_RUNTIME_DIR") + "/oblio-fx"
+        path: root.runtime ? root.runtime + "/oblio-fx" : ""
         watchChanges: true
         onFileChanged: reload()
         onLoaded: root.read(text())

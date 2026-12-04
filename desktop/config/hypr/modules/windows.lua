@@ -22,17 +22,37 @@
 --             placing --ready + settled--> arriving  the window takes focus; shell: go
 --             arriving --done--> showing           the window shows under the picture
 --             showing --HOLD--> shown              shell: drop (the picture goes)
+--
+-- Messages to the shell (services/Windows.qml) are lines appended to $XDG_RUNTIME_DIR/oblio-fx:
+--   EPOCH SEQ VERB ARGS...   EPOCH: random, one per Lua state (a config reload starts a new one);
+--                            SEQ: 1, 2, ... within the epoch. The shell takes each line once: a
+--                            line of an epoch it hasn't seen starts that epoch over, lines of an
+--                            epoch it has left are old.
+-- Without XDG_RUNTIME_DIR there's no channel and no state file: minimize and restore still work,
+-- without pictures; nothing survives a reload.
 
 oblio = oblio or {}
 
 local MINIMIZED = "special:minimized"
 
+local RUNTIME = os.getenv("XDG_RUNTIME_DIR")
+if not RUNTIME or RUNTIME == "" then
+    RUNTIME = nil
+    print("oblio windows.lua: XDG_RUNTIME_DIR is not set: no window state file, no shell messages")
+end
+
 -- a config reload starts a fresh Lua state: the state is kept in a file too (the runtime dir is
--- emptied at logout) and read back here
-local STATE = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/oblio-windows.lua"
+-- emptied at logout) and read back here, as data only. State of another Hyprland (a restart within
+-- the login) is dropped: window addresses get reused
+local STATE = RUNTIME and RUNTIME .. "/oblio-windows.lua"
+local INSTANCE = os.getenv("HYPRLAND_INSTANCE_SIGNATURE") or ""
 local function load()
-    local ok, t = pcall(dofile, STATE)
-    return ok and type(t) == "table" and t or nil
+    local chunk = STATE and loadfile(STATE, "t", {})
+    local ok, t = pcall(chunk or error)
+    if not ok or type(t) ~= "table" then return nil end
+    -- a file from before the instance was kept is this Hyprland's (written by the config it replaced)
+    if t.instance ~= nil and t.instance ~= INSTANCE then return nil end
+    return t
 end
 local function dump(v)
     if type(v) ~= "table" then return type(v) == "string" and string.format("%q", v) or tostring(v) end
@@ -51,24 +71,35 @@ s.order = s.order or {}        -- minimized addresses, oldest first
 s.fx = s.fx or {}              -- address -> its phase (see the top), while animated
 s.fx_n = s.fx_n or {}          -- address -> the number of its phase (an older deadline leaves it alone)
 s.waits = s.waits or {}        -- address -> what a placing window still waits for: { picture, layout }
+s.pending = s.pending or {}    -- address -> true: a hidden window that gets its workspace's mode on its next focus
+s.seq = nil                    -- numbered the shell's messages before epochs (see the top)
+s.instance = INSTANCE
 oblio.state = s
 
+-- written whole and renamed over, so a crash mid-write leaves the last good file
 local function save()
-    local f = io.open(STATE, "w")
-    if f then f:write("return ", dump(s)); f:close() end
+    if not STATE then return end
+    local tmp = STATE .. ".new"
+    local f = io.open(tmp, "w")
+    if not f then return end
+    local ok = f:write("return ", dump(s))
+    if f:close() and ok then os.rename(tmp, STATE) else os.remove(tmp) end
 end
 
 -- messages to the shell are lines appended to a file it watches: a write, not a process to start
--- (qs ipc took ~50 ms a message, and nothing may move while one is on its way). Each line has a
--- number, so the shell takes every message once; the file starts over once it gets long.
-local CHANNEL = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/oblio-fx"
-do local f = io.open(CHANNEL, "a"); if f then f:close() end end
+-- (qs ipc took ~50 ms a message, and nothing may move while one is on its way). Format at the top;
+-- the file starts over once it gets long.
+local CHANNEL = RUNTIME and RUNTIME .. "/oblio-fx"
+local EPOCH = string.format("%x%04x", os.time() % 0x1000000, math.random(0, 0xffff))
+local seq = 0
+if CHANNEL then local f = io.open(CHANNEL, "a"); if f then f:close() end end
 local function shell(...)
-    s.seq = (s.seq or 0) + 1
+    if not CHANNEL then return end
     local f = io.open(CHANNEL, "a")
     if f and f:seek("end") > 32768 then f:close(); f = io.open(CHANNEL, "w") end
     if not f then return end
-    f:write(s.seq, " ", table.concat({ ... }, " "), "\n")
+    seq = seq + 1
+    f:write(EPOCH, " ", seq, " ", table.concat({ ... }, " "), "\n")
     f:close()
 end
 
@@ -80,12 +111,14 @@ local function notify(title, body, icon)
     hl.dispatch(hl.dsp.exec_cmd(string.format("notify-send -e -t 1500 -a Windows -i '%s' '%s' '%s'", icon, title, body)))
 end
 
--- runs fn without Hyprland moving the pointer onto the windows it focuses
+-- runs fn without Hyprland moving the pointer onto the windows it focuses; the setting comes back
+-- even when fn fails
 local function quietly(fn)
     local before = hl.get_config("cursor:no_warps")
     hl.config({ cursor = { no_warps = true } })
-    fn()
-    hl.config({ cursor = { no_warps = before } })
+    local ok, err = pcall(fn)
+    hl.config({ cursor = { no_warps = before == true } })
+    if not ok then error(err, 0) end
 end
 
 -- every window that gets focus gets the keys too: Hyprland leaves them on a layer that has them
@@ -108,6 +141,16 @@ local function is_minimized(w)
 end
 
 local function tag(address, t) hl.dispatch(hl.dsp.window.tag({ tag = t, window = sel(address) })) end
+
+-- floating, resizing or moving a window that isn't in the layout aborts Hyprland: a hidden one (a
+-- terminal swallowed by what it started) or one not mapped. Such a window is left alone and gets
+-- its workspace's mode on its next focus (follow_mode); fn(w) runs only for one that's safe
+local function geometry(w, fn)
+    if not w then return false end
+    if w.hidden or not w.mapped then s.pending[w.address] = true; return false end
+    fn(w)
+    return true
+end
 
 -- timings (ms) at the animations' own pace, all of them; ms() scales one to the speed set in
 -- Settings (oblio.motion from animations.lua; 0 with animations off):
@@ -281,7 +324,8 @@ function oblio.restore(w)
     finish_running()
     if w and type(w) ~= "string" then w = w.address end
     w = w and win(w)
-    if not is_minimized(w) or s.fx[w.address] then return end
+    -- a hidden one stays with the window that swallowed it (it comes back when that one closes)
+    if not is_minimized(w) or s.fx[w.address] or w.hidden then return end
     local address = w.address
     local saved = s.saved[address]
     local here = hl.get_active_workspace()
@@ -301,12 +345,14 @@ function oblio.restore(w)
         if not (ws and ws.visible) then hl.dispatch(hl.dsp.focus({ workspace = target })) end
         hl.dispatch(hl.dsp.window.move({ workspace = target, follow = false, window = sel(address) }))
         if saved and saved.floating then
-            hl.dispatch(hl.dsp.window.float({ action = "enable", window = sel(address) }))
-            hl.dispatch(hl.dsp.window.resize({ x = saved.width, y = saved.height, window = sel(address) }))
-            local m = (win(address) or {}).monitor
-            hl.dispatch(hl.dsp.window.move({
-                x = saved.x + (m and m.x or 0), y = saved.y + (m and m.y or 0), window = sel(address),
-            }))
+            geometry(win(address), function(x)
+                hl.dispatch(hl.dsp.window.float({ action = "enable", window = sel(address) }))
+                hl.dispatch(hl.dsp.window.resize({ x = saved.width, y = saved.height, window = sel(address) }))
+                local m = (win(address) or x).monitor
+                hl.dispatch(hl.dsp.window.move({
+                    x = saved.x + (m and m.x or 0), y = saved.y + (m and m.y or 0), window = sel(address),
+                }))
+            end)
         end
     end)
     local p = win(address)
@@ -370,26 +416,30 @@ function oblio.close(addresses)
     end
 end
 
--- minimize every window on this workspace; run again to bring them all back
+-- minimize every window on this workspace; run again to bring them all back. A hidden window
+-- (swallowed) goes along with the one that swallowed it
 function oblio.toggle_desktop()
     finish_running()
     together = true
-    if s.desktop then
-        local batch = s.desktop
-        s.desktop = nil
-        for _, address in ipairs(batch) do oblio.restore(address) end
-    else
-        local ws = hl.get_active_workspace()
-        local batch = {}
-        for _, w in ipairs(ws and hl.get_workspace_windows(ws.id) or {}) do
-            if w.mapped then
-                oblio.minimize(w)
-                table.insert(batch, w.address)
+    local ok, err = pcall(function()
+        if s.desktop then
+            local batch = s.desktop
+            s.desktop = nil
+            for _, address in ipairs(batch) do oblio.restore(address) end
+        else
+            local ws = hl.get_active_workspace()
+            local batch = {}
+            for _, w in ipairs(ws and hl.get_workspace_windows(ws.id) or {}) do
+                if w.mapped and not w.hidden then
+                    oblio.minimize(w)
+                    table.insert(batch, w.address)
+                end
             end
+            if #batch > 0 then s.desktop = batch end
         end
-        if #batch > 0 then s.desktop = batch end
-    end
+    end)
     together = false
+    if not ok then error(err, 0) end
 end
 
 -- the app's own minimize button, or a dock/taskbar asking (wlr foreign-toplevel)
@@ -408,15 +458,6 @@ hl.on("window.close", function(w)
     save()
 end)
 
--- a floating window that gets focus comes to the front, however it got it (a click
--- already does that; the dock, keys and Alt+Tab don't). Tiled windows can't: Hyprland
--- always draws floating windows above tiled ones.
-hl.on("window.active", function(w)
-    if w and w.floating then
-        hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = sel(w.address) }))
-    end
-end)
-
 ---------------------------------------------------------------------------
 -- per-workspace tiling <-> floating
 ---------------------------------------------------------------------------
@@ -432,52 +473,53 @@ end
 
 -- floating mode places windows like a normal desktop: where the window was the last time this
 -- workspace floated, or else a comfortable size, centered, each new one a step down and right of
--- the last (cascade). Hidden windows (a terminal swallowed by what it started) are left alone:
--- resizing a window that isn't in the layout aborts Hyprland; it gets the mode when it comes back
+-- the last (cascade). Hidden or unmapped windows wait (geometry())
 local function float_window(w)
-    if not w or w.floating or w.hidden or not w.mapped then return end
-    local m = w.monitor
-    local step = w.workspace and (floating_count(w.workspace, w.address) % 6) * 32 or 0
-    hl.dispatch(hl.dsp.window.float({ action = "enable", window = sel(w.address) }))
-    local p = s.placed[w.address]
-    if p then
-        hl.dispatch(hl.dsp.window.resize({ x = p.width, y = p.height, window = sel(w.address) }))
-        hl.dispatch(hl.dsp.window.move({ x = p.x + (m and m.x or 0), y = p.y + (m and m.y or 0), window = sel(w.address) }))
+    if not w or w.floating then return end
+    geometry(w, function()
+        local m = w.monitor
+        local step = w.workspace and (floating_count(w.workspace, w.address) % 6) * 32 or 0
+        hl.dispatch(hl.dsp.window.float({ action = "enable", window = sel(w.address) }))
+        local p = s.placed[w.address]
+        if p then
+            hl.dispatch(hl.dsp.window.resize({ x = p.width, y = p.height, window = sel(w.address) }))
+            hl.dispatch(hl.dsp.window.move({ x = p.x + (m and m.x or 0), y = p.y + (m and m.y or 0), window = sel(w.address) }))
+            s.floated[w.address] = true
+            return
+        end
+        if m then
+            hl.dispatch(hl.dsp.window.resize({
+                x = math.floor(m.width / m.scale * 0.6),
+                y = math.floor(m.height / m.scale * 0.65),
+                window = sel(w.address),
+            }))
+        end
+        hl.dispatch(hl.dsp.window.center({ window = sel(w.address) }))
+        if step > 0 then
+            hl.dispatch(hl.dsp.window.move({ x = step, y = step, relative = true, window = sel(w.address) }))
+        end
         s.floated[w.address] = true
-        return
-    end
-    if m then
-        hl.dispatch(hl.dsp.window.resize({
-            x = math.floor(m.width / m.scale * 0.6),
-            y = math.floor(m.height / m.scale * 0.65),
-            window = sel(w.address),
-        }))
-    end
-    hl.dispatch(hl.dsp.window.center({ window = sel(w.address) }))
-    if step > 0 then
-        hl.dispatch(hl.dsp.window.move({ x = step, y = step, relative = true, window = sel(w.address) }))
-    end
-    s.floated[w.address] = true
+    end)
 end
 
 local function tile_window(w)
-    if not w or not s.floated[w.address] or w.hidden or not w.mapped then return end
-    s.floated[w.address] = nil
-    if w.floating then
-        -- its floating place, for the next time this workspace floats
-        local m = w.monitor
-        s.placed[w.address] = { x = w.at.x - (m and m.x or 0), y = w.at.y - (m and m.y or 0), width = w.size.x, height = w.size.y }
-        hl.dispatch(hl.dsp.window.float({ action = "disable", window = sel(w.address) }))
-    end
+    if not w or not s.floated[w.address] then return end
+    geometry(w, function()
+        s.floated[w.address] = nil
+        if w.floating then
+            -- its floating place, for the next time this workspace floats
+            local m = w.monitor
+            s.placed[w.address] = { x = w.at.x - (m and m.x or 0), y = w.at.y - (m and m.y or 0), width = w.size.x, height = w.size.y }
+            hl.dispatch(hl.dsp.window.float({ action = "disable", window = sel(w.address) }))
+        end
+    end)
 end
 
 -- a window takes its workspace's mode (floating or tiled); a hidden one waits for its next focus
-local pending = {}
 local function follow_mode(address)
     local x = win(address)
-    pending[address] = nil
+    s.pending[address] = nil
     if not x or not x.workspace or x.workspace.special then return end
-    if x.hidden then pending[address] = true; return end
     if s.floating[x.workspace.id] then float_window(x) else tile_window(x) end
     save()
 end
@@ -488,8 +530,7 @@ function oblio.toggle_mode()
     local floating = not s.floating[ws.id]
     s.floating[ws.id] = floating or nil
     for _, w in ipairs(hl.get_workspace_windows(ws.id)) do
-        if w.hidden then pending[w.address] = true
-        elseif floating then float_window(w) else tile_window(w) end
+        if floating then float_window(w) else tile_window(w) end
     end
     if floating then notify("Floating windows", "Workspace " .. ws.id .. ": windows move freely, like on a desktop", "window-duplicate")
     else notify("Tiled windows", "Workspace " .. ws.id .. ": windows share the screen side by side", "view-grid") end
@@ -523,19 +564,25 @@ hl.on("window.move_to_workspace", function(w, ws)
     hl.timer(function() follow_mode(address) end, { timeout = 1, type = "oneshot" })
 end)
 
--- a window that's hidden (a terminal swallowed by what it started, moved along with it) gets its
--- workspace's mode once it shows and takes focus again
-hl.on("window.active", function(w)
-    if w and pending[w.address] then follow_mode(w.address) end
-end)
-
 -- The desktop (the shell's desktop icons, a layer under the windows) takes the keyboard when it's
 -- clicked. A click on another window takes it back, but Hyprland skips refocusing the window it still
 -- counts as active, so the keys would stay on the desktop: while the desktop has them (the shell
 -- says so), a left click inside the active window focuses it again. Not saved: a reload starts
--- with the windows having the keys.
+-- with the windows having the keys, and the shell says it again (services/Windows.qml).
 local desktop_keys = false
-function oblio.desktop_keys(on) desktop_keys = on end
+
+-- a window that gets focus, however it got it:
+--   floating, it comes to the front (a click already does that; the dock, keys and Alt+Tab
+--   don't). Tiled windows can't: Hyprland always draws floating windows above tiled ones;
+--   the keys come along while the desktop holds them (focus by arrows, Alt+Tab, a workspace);
+--   a hidden one that shows again (a swallowed terminal, moved along) takes its workspace's mode
+hl.on("window.active", function(w)
+    if not w then return end
+    if w.floating then hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = sel(w.address) })) end
+    if desktop_keys then shell("keys") end
+    if s.pending[w.address] then follow_mode(w.address) end
+end)
+
 hl.bind("mouse:272", function()
     if not desktop_keys then return end
     local w, c = hl.get_active_window(), hl.get_cursor_pos()
@@ -552,15 +599,30 @@ for _, w in ipairs(hl.get_windows({ tag = "oblio-hidden" })) do
     if not is_minimized(w) then conceal(w.address, false) end
 end
 
--- every oblio.* action saves the state when it's done
-for name, fn in pairs(oblio) do
-    if type(fn) == "function" then
-        oblio[name] = function(...)
-            local r = table.pack(fn(...))
-            save()
-            return table.unpack(r, 1, r.n)
-        end
+-- a fresh Hyprland: nothing saved refers to its windows (addresses get reused)
+hl.on("hyprland.start", function()
+    local live = {}
+    for _, w in ipairs(hl.get_windows()) do live[w.address] = true end
+    for _, t in ipairs({ s.saved, s.placed, s.floated, s.fx, s.fx_n, s.waits, s.pending }) do
+        for address in pairs(t) do if not live[address] then t[address] = nil end end
+    end
+    for _, list in ipairs({ s.order, s.desktop or {} }) do
+        for i = #list, 1, -1 do if not live[list[i]] then table.remove(list, i) end end
+    end
+    save()
+end)
+
+-- every action saves the state when it's done
+for _, name in ipairs({ "minimize", "restore", "restore_last", "focus", "toggle_app", "close", "toggle_desktop", "toggle_mode", "ready", "done" }) do
+    local fn = oblio[name]
+    oblio[name] = function(...)
+        local r = table.pack(fn(...))
+        save()
+        return table.unpack(r, 1, r.n)
     end
 end
+
+-- not saved (see desktop_keys above)
+function oblio.desktop_keys(on) desktop_keys = on == true end
 
 return oblio

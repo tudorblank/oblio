@@ -29,8 +29,6 @@ Singleton {
     onAnyChanged: submap(any ? "oblio-menu" : "reset")
     // a shell that restarted with a menu open
     Component.onCompleted: submap("reset")
-    // started with the shell (shell.qml keeps Menus): Hyprland gets the settings at once
-    readonly property var hyprConfig: HyprConfig
 
     IpcHandler {
         target: "menus"

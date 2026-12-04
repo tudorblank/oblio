@@ -24,6 +24,8 @@ ShellRoot {
     readonly property var notifications: Notifications
     // battery alerts work without the battery widget on the bar
     readonly property var battery: Battery
+    // Hyprland gets the settings as soon as the shell starts
+    readonly property var hyprConfig: HyprConfig
 
     Variants {
         model: Quickshell.screens

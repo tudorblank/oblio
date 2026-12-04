@@ -841,17 +841,21 @@ done`, "sh"].concat(root.jobs[0])
             again = false
             running = true
         }
-        // "#listed" first: the folder was there (an empty one too), so spots of gone files can go
-        command: ["sh", "-c", 'cd "$1" || exit 3; echo "#listed"; gio info -a "$2" -- * .[!.]* ..?* 2>/dev/null; exit 0', "sh", root.folder,
+        // ends with "#listed N STATUS" (N names, gio's status): only a whole listing lets spots of gone files go
+        command: ["setpriv", "--pdeathsig", "TERM", "--", "bash", "-c", 'shopt -s nullglob dotglob; cd -- "$1" || exit 3; a=$2; set -- *; s=0
+[ $# -eq 0 ] || printf "%s\\0" "$@" | setpriv --pdeathsig TERM -- xargs -0 gio info -a "$a" -- 2>/dev/null || s=$?
+echo "#listed $# $s"', "bash", root.folder,
                   "standard::display-name,standard::is-hidden,standard::size,access::can-execute,standard::icon,standard::content-type,time::modified,thumbnail::path,thumbnail::is-valid"]
         stdout: StdioCollector {
             onStreamFinished: {
                 // a file's path and name come from its URI: gio prints names with \x escapes and puts
                 // a ↵ for a newline in its "local path"
                 const found = {}
-                let cur = null
+                let cur = null, uris = 0, end = null
                 for (const line of text.split("\n")) {
-                    if (line.startsWith("uri: ")) {
+                    if (line.startsWith("#listed ")) end = line.split(" ")
+                    else if (line.startsWith("uri: ")) {
+                        uris++
                         let path = ""
                         try { path = decodeURIComponent(line.slice(5).replace(/^file:\/\//, "")) } catch (e) { cur = null; continue }
                         const name = path.slice(path.lastIndexOf("/") + 1)
@@ -891,7 +895,7 @@ done`, "sh"].concat(root.jobs[0])
                     root.leaving = l
                     leave.restart()
                 }
-                root.listed = text.startsWith("#listed")
+                root.listed = end !== null && end[2] === "0" && Number(end[1]) === uris
                 root.info = found
                 root.makeThumbnails()
             }

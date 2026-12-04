@@ -134,8 +134,14 @@ EdgePanel {
             y: root.vertical ? slot.pad : 0
             width: root.vertical ? parent.width : parent.width - 2 * slot.pad
             height: root.vertical ? parent.height - 2 * slot.pad : parent.height
-            source: slot.info ? Qt.resolvedUrl("widgets/" + slot.info.file + ".qml") : ""
-            onLoaded: item.bar = root
+            // made with its bar, settings and section already set, so its first bindings see them
+            readonly property string file: slot.info ? Qt.resolvedUrl("widgets/" + slot.info.file + ".qml") : ""
+            function make() {
+                if (file === "") source = ""
+                else setSource(file, { bar: root, entry: slot.entry, inScattered: slot.scattered })
+            }
+            onFileChanged: make()
+            Component.onCompleted: make()
         }
         Binding {
             when: loader.item !== null

@@ -41,6 +41,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: 12
         anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
         text: e.heading ? e.text.toUpperCase() : e.text
         elide: Text.ElideRight
         color: e.danger ? Theme.danger : e.heading ? Theme.subtext : Theme.text

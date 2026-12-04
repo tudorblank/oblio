@@ -63,6 +63,7 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 40
             Text {
+                textFormat: Text.PlainText
                 text: ps.title
                 color: Theme.text
                 font.family: Theme.fontUi
@@ -72,6 +73,7 @@ Column {
             Text {
                 visible: text !== ""
                 width: parent.width
+                textFormat: Text.PlainText
                 text: ps.detail
                 elide: Text.ElideRight
                 color: Theme.subtext

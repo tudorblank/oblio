@@ -12,7 +12,8 @@ Item {
     property int decimals: 0
     property string unit: ""
     property bool muted: false          // drawn grey, still solid and movable
-    signal moved(real value)
+    // done: the pointer let go (the value to keep; sent again on release after a drag)
+    signal moved(real value, bool done)
 
     readonly property real frac: Math.max(0, Math.min(1, (value - from) / (to - from)))
 
@@ -69,11 +70,16 @@ Item {
             function pick(mx) {
                 const f = Math.max(0, Math.min(1, (mx - 6 - knob.width / 2) / (track.width - knob.width)))
                 const v = Number((s.from + Math.round(f * (s.to - s.from) / s.step) * s.step).toFixed(s.decimals))
-                if (v !== s.value) s.moved(v)
+                if (v === s.value) return
+                changed = true
+                s.moved(v, false)
             }
+            property bool changed: false
 
-            onPressed: m => pick(m.x)
+            onPressed: m => { changed = false; pick(m.x) }
             onPositionChanged: m => { if (pressed) pick(m.x) }
+            onReleased: if (changed) s.moved(s.value, true)
+            onCanceled: if (changed) s.moved(s.value, true)
         }
     }
 

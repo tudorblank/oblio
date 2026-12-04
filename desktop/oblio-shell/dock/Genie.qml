@@ -18,6 +18,7 @@ Scope {
     readonly property bool sideways: dock.vertical
 
     ListModel { id: flights }
+    readonly property bool flying: flights.count > 0
 
     function onScreen(r) {
         const cx = r.x + r.width / 2, cy = r.y + r.height / 2

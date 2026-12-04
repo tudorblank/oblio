@@ -18,6 +18,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width - 20 - slot.width - (slot.width > 0 ? 10 : 0)
         Text {
+            textFormat: Text.PlainText
             text: h.title
             color: Theme.text
             font.family: Theme.fontUi
@@ -27,6 +28,7 @@ Item {
         Text {
             visible: text !== ""
             width: parent.width
+            textFormat: Text.PlainText
             text: h.subtitle
             elide: Text.ElideRight
             color: Theme.subtext

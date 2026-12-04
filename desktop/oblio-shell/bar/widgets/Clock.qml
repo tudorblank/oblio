@@ -27,6 +27,7 @@ BarWidget {
     Text {
         id: label
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: w.shown
         horizontalAlignment: Text.AlignHCenter
         lineHeight: 0.95
@@ -62,6 +63,7 @@ BarWidget {
                     anchors.left: parent.left
                     anchors.leftMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: cal.month.toLocaleDateString(cal.names, "MMMM yyyy")
                     color: Theme.text
                     font.family: Theme.fontUi
@@ -90,6 +92,7 @@ BarWidget {
                         height: 24
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
                         text: cal.names.dayName((cal.firstDay + index) % 7, Locale.ShortFormat).slice(0, 2)
                         color: Theme.subtext
                         font.family: Theme.fontUi
@@ -116,6 +119,7 @@ BarWidget {
                         }
                         Text {
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: parent.day.getDate()
                             color: parent.isToday ? Theme.accentFg : Theme.text
                             opacity: parent.inMonth ? 1 : 0.35

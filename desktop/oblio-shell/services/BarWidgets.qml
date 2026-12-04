@@ -158,10 +158,10 @@ Singleton {
 
     // changes: each works on a copy and saves it whole
     function newUid(kind) { return kind + "-" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36) }
-    function change(fn) {
+    function change(fn, preview) {
         const l = JSON.parse(JSON.stringify(islands))
         const r = fn(l)
-        Settings.set("barWidgets", l)
+        Settings.set("barWidgets", l, preview)
         return r
     }
     function add(island, type) {
@@ -188,8 +188,8 @@ Singleton {
             if (e && to) to.widgets.splice(Math.max(0, Math.min(index, to.widgets.length)), 0, e)
         })
     }
-    function setOption(uid, key, value) {
-        change(l => { for (const i of l) for (const e of i.widgets) if (e.uid === uid) e[key] = value })
+    function setOption(uid, key, value, preview) {
+        change(l => { for (const i of l) for (const e of i.widgets) if (e.uid === uid) e[key] = value }, preview)
     }
 
     function addIsland() {
@@ -201,7 +201,7 @@ Singleton {
     }
     // with its widgets; the bar keeps at least one
     function removeIsland(uid) {
-        if (islands.length > 1) change(l => l.splice(l.findIndex(i => i.uid === uid), 1))
+        if (islands.length > 1 && island(uid)) change(l => l.splice(l.findIndex(i => i.uid === uid), 1))
     }
     // to before the island now at index (the number of islands: the end)
     function placeIsland(uid, index) {
@@ -211,8 +211,9 @@ Singleton {
             l.splice(index > at ? index - 1 : index, 0, l.splice(at, 1)[0])
         })
     }
-    function setSpacing(uid, px) {
-        change(l => { const i = l.find(i => i.uid === uid); if (i) i.spacing = px })
+    // preview: shown, not saved yet (a slider's drag)
+    function setSpacing(uid, px, preview) {
+        change(l => { const i = l.find(i => i.uid === uid); if (i) i.spacing = px }, preview)
     }
     function setStyle(uid, style) {
         change(l => { const i = l.find(i => i.uid === uid); if (i) i.style = style })

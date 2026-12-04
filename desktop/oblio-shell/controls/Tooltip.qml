@@ -35,6 +35,7 @@ Rectangle {
         x: 10
         y: 5
         width: Math.min(implicitWidth, tip.maxWidth - 2 * x)
+        textFormat: Text.PlainText
         text: tip.text
         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         color: Theme.text

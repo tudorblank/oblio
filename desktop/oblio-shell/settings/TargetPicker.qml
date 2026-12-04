@@ -78,6 +78,7 @@ PopupList {
                 Text {
                     visible: option.modelData.glyph !== ""
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: option.modelData.glyph ?? ""
                     color: Theme.subtext
                     font.family: Theme.iconFont
@@ -97,6 +98,7 @@ PopupList {
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: option.modelData.name ?? ""
                 elide: Text.ElideRight
                 color: Theme.text

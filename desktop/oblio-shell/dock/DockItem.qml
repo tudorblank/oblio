@@ -114,6 +114,7 @@ Item {
             font.family: Theme.fontUi
             id: label
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: item.entry ? item.entry.name : item.app.id
             color: Theme.text
             font.pixelSize: Theme.textLabel

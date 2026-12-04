@@ -66,6 +66,7 @@ BarWidget {
                 Text {
                     visible: w.numbers
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: ws.number
                     color: ws.current ? Theme.accentFg : Theme.text
                     opacity: ws.current || ws.occupied ? 1 : 0.45

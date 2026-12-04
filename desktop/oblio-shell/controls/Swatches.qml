@@ -12,6 +12,8 @@ Row {
     property var colors: [Theme.defaultAccent, "#5b9cf5", "#a78bfa", "#f472b6", "#ef5350", "#fb923c", "#facc15", "#2dd4bf", "#e4e4e7"]
     property string pickerTitle: "Accent color"
     signal picked(string value)
+    // "theme" and other words aren't colors
+    readonly property bool isHex: /^#[0-9a-fA-F]{6}$/.test(value)
 
     spacing: 8
 
@@ -53,7 +55,7 @@ Row {
     // any other color: a rainbow ring that opens the picker, showing the color when it's a custom one
     Rectangle {
         id: custom
-        readonly property bool selected: !sw.colors.some(c => c.toLowerCase() === sw.value.toLowerCase())
+        readonly property bool selected: sw.isHex && !sw.colors.some(c => c.toLowerCase() === sw.value.toLowerCase())
         anchors.verticalCenter: parent.verticalCenter
         width: 26
         height: 26
@@ -101,7 +103,7 @@ Row {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: picker.open(sw.value, QsWindow.window?.screen)
+            onClicked: picker.open(sw.isHex ? sw.value : sw.colors[0] ?? "#ffffff", QsWindow.window?.screen)
         }
     }
 

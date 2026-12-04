@@ -118,6 +118,12 @@ Scope {
         const wy = edge === "bottom" ? screen.height - win.height : 0
         return Qt.rect(wx + p.x, wy + p.y, item.width, item.height)
     }
+    // the same, where it is once the panel is all the way out (it may be hidden or sliding)
+    function shownRect(item) {
+        const r = screenRect(item), d = gap - body.depth
+        return Qt.rect(r.x + (edge === "left" ? d : edge === "right" ? -d : 0),
+                       r.y + (edge === "top" ? d : edge === "bottom" ? -d : 0), r.width, r.height)
+    }
 
     // something placed in the panel's window by its distance along the edge and from the edge
     component Placed: Item {

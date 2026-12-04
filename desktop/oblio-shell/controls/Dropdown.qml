@@ -32,6 +32,7 @@ Item {
 
             Text {
                 id: currentLabel
+                textFormat: Text.PlainText
                 text: dd.current ? dd.current.label : ""
                 color: Theme.text
                 font.family: Theme.fontFor(text)
@@ -40,6 +41,7 @@ Item {
             }
             Text {
                 anchors.baseline: currentLabel.baseline
+                textFormat: Text.PlainText
                 text: dd.current?.tag ?? ""
                 color: Theme.accentText
                 font.family: Theme.fontUi
@@ -93,6 +95,7 @@ Item {
                 anchors.leftMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 width: 14
+                textFormat: Text.PlainText
                 text: option.selected ? Icons.check : ""
                 color: Theme.accentText
                 font.family: Theme.iconFont
@@ -106,6 +109,7 @@ Item {
 
                 Text {
                     id: optionLabel
+                    textFormat: Text.PlainText
                     text: option.modelData.label
                     color: Theme.text
                     font.family: option.modelData.font ?? Theme.fontFor(text)
@@ -114,6 +118,7 @@ Item {
                 }
                 Text {
                     anchors.baseline: optionLabel.baseline
+                    textFormat: Text.PlainText
                     text: option.modelData.tag ?? ""
                     color: Theme.accentText
                     font.family: Theme.fontUi
@@ -124,6 +129,7 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: option.modelData.note ?? ""
                 color: Theme.subtext
                 font.family: Theme.fontFor(text)

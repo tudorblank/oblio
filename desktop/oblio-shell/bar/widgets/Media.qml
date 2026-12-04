@@ -79,6 +79,7 @@ BarWidget {
             visible: !w.vertical
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(Math.ceil(metrics.advanceWidth) + 1, w.opt("maxLength") - x)
+            textFormat: Text.PlainText
             text: w.keptArtist ? `${w.keptTitle}  ·  ${w.keptArtist}` : w.keptTitle
             elide: Text.ElideRight
             color: Theme.text
@@ -142,6 +143,7 @@ BarWidget {
                     spacing: 3
                     Text {
                         width: parent.width
+                        textFormat: Text.PlainText
                         text: w.title || "Nothing playing"
                         maximumLineCount: 2
                         wrapMode: Text.Wrap
@@ -154,6 +156,7 @@ BarWidget {
                     Text {
                         visible: text !== ""
                         width: parent.width
+                        textFormat: Text.PlainText
                         text: w.artist
                         elide: Text.ElideRight
                         color: Theme.text
@@ -163,6 +166,7 @@ BarWidget {
                     }
                     Text {
                         width: parent.width
+                        textFormat: Text.PlainText
                         text: card.p ? `from ${card.p.identity}` : ""
                         elide: Text.ElideRight
                         color: Theme.subtext
@@ -232,6 +236,7 @@ BarWidget {
                     width: parent.width
                     height: 14
                     Text {
+                        textFormat: Text.PlainText
                         text: card.p ? w.clock(seek.frac * card.p.length) : ""
                         color: Theme.subtext
                         font.family: Theme.fontMono
@@ -239,6 +244,7 @@ BarWidget {
                     }
                     Text {
                         anchors.right: parent.right
+                        textFormat: Text.PlainText
                         text: card.p ? w.clock(card.p.length) : ""
                         color: Theme.subtext
                         font.family: Theme.fontMono

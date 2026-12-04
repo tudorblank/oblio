@@ -52,6 +52,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         Text {
             width: parent.width
+            textFormat: Text.PlainText
             text: row.title
             elide: Text.ElideRight
             color: Theme.text
@@ -62,6 +63,7 @@ Rectangle {
         Text {
             visible: text !== ""
             width: parent.width
+            textFormat: Text.PlainText
             text: row.subtitle
             elide: Text.ElideRight
             color: row.subtitleColor

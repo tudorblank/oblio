@@ -62,10 +62,11 @@ Singleton {
         if (saved !== undefined) return saved
         return (part(id)?.options ?? []).find(o => o.key === key)?.default
     }
-    function set(id, key, value) {
-        if (option(id, key) === value) return
+    // preview: shown, saved by the set() that follows (a slider's drag)
+    function set(id, key, value, preview) {
+        if (option(id, key) === value && !preview && !Settings.previewed) return
         const all = JSON.parse(JSON.stringify(Settings.opts.parts ?? {}))
         all[id] = Object.assign(all[id] ?? {}, { [key]: value })
-        Settings.set("parts", all)
+        Settings.set("parts", all, preview)
     }
 }

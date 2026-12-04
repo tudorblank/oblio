@@ -21,7 +21,7 @@ Rectangle {
 
     function submit() { input.apply() }
     function focusInput() { input.forceActiveFocus() }
-    function reset() { input.text = box.value }
+    function reset() { input.text = Qt.binding(() => box.value) }
     function select(from, to) { input.select(from, to) }
 
     implicitWidth: 250

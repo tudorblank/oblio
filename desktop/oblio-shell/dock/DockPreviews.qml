@@ -221,6 +221,7 @@ Scope {
 
                             Text {
                                 width: parent.width
+                                textFormat: Text.PlainText
                                 text: tile.info.title
                                 color: Theme.text
                                 font.family: Theme.fontUi
@@ -231,6 +232,7 @@ Scope {
                             Text {
                                 visible: text !== ""
                                 width: parent.width
+                                textFormat: Text.PlainText
                                 text: tile.info.note
                                 color: Theme.subtext
                                 font.family: Theme.fontUi

@@ -18,7 +18,7 @@ Column {
 
     readonly property var o: Settings.opts
     function get(name) { return o[prefix + name] }
-    function set(name, v) { Settings.set(prefix + name, v) }
+    function set(name, v, preview) { Settings.set(prefix + name, v, preview) }
 
     readonly property string edge: get("Edge")
 
@@ -84,7 +84,7 @@ Column {
             ValueSlider {
                 from: 0; to: 100; step: 5; unit: "%"
                 value: es.get("Roundness")
-                onMoved: v => es.set("Roundness", v)
+                onMoved: (v, done) => es.set("Roundness", v, !done)
             }
         }
         SettingRow {
@@ -104,7 +104,7 @@ Column {
             ValueSlider {
                 from: 0; to: 100; step: 5; unit: "%"
                 value: es.get("LengthPercent")
-                onMoved: v => es.set("LengthPercent", v)
+                onMoved: (v, done) => es.set("LengthPercent", v, !done)
             }
         }
         SettingRow {
@@ -113,7 +113,7 @@ Column {
             ValueSlider {
                 from: es.sizeFrom; to: es.sizeTo; unit: " px"
                 value: es.get("Size")
-                onMoved: v => es.set("Size", v)
+                onMoved: (v, done) => es.set("Size", v, !done)
             }
         }
     }

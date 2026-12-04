@@ -12,8 +12,9 @@ bg=$OBLIO_BG fg=$OBLIO_FG ui=$OBLIO_FONT_UI mono=$OBLIO_FONT_MONO size=$OBLIO_FO
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
 themes="${XDG_DATA_HOME:-$HOME/.local/share}/themes"
-gs() { gsettings set org.gnome.desktop.interface "$@" 2>/dev/null || true; }
-gs_get() { gsettings get org.gnome.desktop.interface "$1" 2>/dev/null | tr -d "'"; }
+gs_get() { gsettings get org.gnome.desktop.interface "$1" 2>/dev/null | tr -d "'" || true; }
+# only a change is written: every write restyles running GTK apps
+gs() { [[ "$(gs_get "$1")" == "$2" ]] || gsettings set org.gnome.desktop.interface "$1" "$2" 2>/dev/null || true; }
 
 # writes stdin to FILE, only when it changed. In place, not renamed over it: Alacritty
 # doesn't notice a renamed file

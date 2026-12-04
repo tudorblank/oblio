@@ -19,7 +19,7 @@ Column {
                 required property var modelData
                 option: modelData
                 value: Parts.option(page.part, modelData.key)
-                onPicked: v => Parts.set(page.part, modelData.key, v)
+                onPicked: (v, preview) => Parts.set(page.part, modelData.key, v, preview)
             }
         }
     }

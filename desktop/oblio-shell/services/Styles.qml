@@ -117,11 +117,11 @@ Singleton {
         return { name: e?.name || cls, glyph: "", image: Apps.appIcon(cls, "application-x-executable") }
     }
 
-    // changes: each works on a copy and saves it whole
-    function change(fn) {
+    // changes: each works on a copy and saves it whole; a preview only shows it (a slider's drag)
+    function change(fn, preview) {
         const l = JSON.parse(JSON.stringify(list))
         const r = fn(l)
-        Settings.set("styles", l)
+        Settings.set("styles", l, preview)
         return r
     }
     function add() {
@@ -138,8 +138,8 @@ Singleton {
         change(l => { const at = l.findIndex(s => s.uid === uid); if (at > 0) l.splice(at, 1) })
     }
     // changes: { material, opacity, tint, tintLight }
-    function set(uid, changes) {
-        change(l => { const s = l.find(s => s.uid === uid); if (s) Object.assign(s, changes) })
+    function set(uid, changes, preview) {
+        change(l => { const s = l.find(s => s.uid === uid); if (s) Object.assign(s, changes) }, preview)
     }
     function rename(uid, name) {
         if (uid !== "default" && name.trim()) set(uid, { name: name.trim() })
@@ -242,13 +242,22 @@ Singleton {
     // what settings.lua holds
     readonly property string hyprRules: blurLua + "\n" + lua(rules) + (glassLua ? "\n" + glassLua : "")
 
-    // live: the rules as they are, and the ones gone since switched off
+    // live: the rules as they are, and the ones gone since switched off; at most once a frame,
+    // never held back by more changes, and again after each reload of Hyprland's config
     property var applied: []
-    onHyprRulesChanged: applyTimer.restart()
-    Component.onCompleted: applyTimer.restart()
+    function queue() { if (Settings.ready && !applyTimer.running) applyTimer.start() }
+    onHyprRulesChanged: queue()
+    Connections {
+        target: Settings
+        function onReadyChanged() { root.queue() }
+    }
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) { if (event.name === "configreloaded") root.queue() }
+    }
     Timer {
         id: applyTimer
-        interval: 40
+        interval: 16
         onTriggered: {
             const names = root.rules.map(x => x.name)
             const gone = root.applied.filter(a => !names.includes(a.name)).map(a => ({ name: a.name, kind: a.kind,

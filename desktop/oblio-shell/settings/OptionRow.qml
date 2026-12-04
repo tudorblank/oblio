@@ -12,7 +12,8 @@ SettingRow {
     required property var option
     property var value
     property bool locked: false
-    signal picked(var value)
+    // preview: a slider while it's dragged (show it; the value to keep comes on release)
+    signal picked(var value, bool preview)
 
     title: option.label
     description: option.about ?? ""
@@ -63,7 +64,7 @@ SettingRow {
             step: row.option.step ?? 1
             unit: row.option.unit ?? ""
             value: row.value
-            onMoved: v => row.picked(v)
+            onMoved: (v, done) => row.picked(v, !done)
         }
     }
 }

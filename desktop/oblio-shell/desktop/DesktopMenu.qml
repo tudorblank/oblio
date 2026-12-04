@@ -30,15 +30,13 @@ Scope {
         function onMenuAsked(where) {
             root.files = where.paths
             root.at = where.at
-            apps.list = []
+            let type = ""
             if (root.forFiles) {
                 // apps for the files' kind, when they're all one kind
                 const types = new Set(root.files.map(p => Desktop.info[p]?.type ?? ""))
-                if (types.size === 1 && !root.first?.isDir && !root.oneLauncher) {
-                    apps.command = ["gio", "mime", [...types][0]]
-                    apps.running = true
-                }
+                if (types.size === 1 && !root.first?.isDir && !root.oneLauncher) type = [...types][0]
             } else Desktop.checkPaste()
+            apps.ask(type)
             menu.open(root.screen(where.screen), Qt.rect(where.x, where.y, 0, 0), "pointer")
         }
         function onAsked(what, paths) {
@@ -49,12 +47,27 @@ Scope {
         }
     }
 
-    // the apps registered for a kind of file (gio mime lists them indented)
+    // the apps registered for a kind of file (gio mime lists them indented). One question at a time:
+    // a newer one waits for it, and an answer for another kind than the one wanted is dropped
     Process {
         id: apps
         property var list: []
+        property string wanted: ""
+        property string asked: ""
+        function ask(type) {
+            list = []
+            wanted = type
+            if (type && !running) start()
+        }
+        function start() {
+            asked = wanted
+            command = ["gio", "mime", wanted]
+            running = true
+        }
+        onExited: if (wanted && asked !== wanted) start()
         stdout: StdioCollector {
             onStreamFinished: {
+                if (apps.asked !== apps.wanted) return
                 const ids = [...new Set(text.split("\n").filter(l => l.startsWith("\t")).map(l => l.trim()))]
                 apps.list = ids.map(id => ({ id, name: Apps.entry(id.replace(/\.desktop$/, ""))?.name ?? id })).slice(0, 4)
             }

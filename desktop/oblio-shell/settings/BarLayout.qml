@@ -13,6 +13,8 @@ Item {
 
     property string selected: ""
     readonly property var selectedEntry: selected ? BarWidgets.entry(selected) : null
+    // its widget gone (with its island, or removed): nothing selected
+    onSelectedEntryChanged: if (selected && !selectedEntry) selected = ""
     readonly property var selectedInfo: selectedEntry ? BarWidgets.info(selectedEntry.type) : null
 
     // dragging a chip
@@ -193,10 +195,7 @@ Item {
                                 size: 28
                                 icon: Icons.trash
                                 enabled: BarWidgets.islandUids.length > 1
-                                onClicked: {
-                                    if (BarWidgets.uids(laneRow.modelData).includes(ed.selected)) ed.selected = ""
-                                    BarWidgets.removeIsland(laneRow.modelData)
-                                }
+                                onClicked: BarWidgets.removeIsland(laneRow.modelData)
                             }
                         }
                     }

@@ -28,6 +28,27 @@ Singleton {
     property var toasts: []                      // entries shown as cards right now, newest first
     property var live: ({})                      // key -> the server's notification
     readonly property bool dnd: Settings.opts.notifyDnd
+    // across shell reloads (the server keeps the live ones): id -> { key, time, shown }. First child: kept by position
+    PersistentProperties {
+        id: memory
+        reloadableId: "notifications"
+        property string links: ""
+        onLoaded: { try { root.relinks = JSON.parse(links || "{}") } catch (err) { root.relinks = {} } }
+    }
+    property var relinks: ({})
+    function remember() {
+        const l = {}
+        for (const k in live) {
+            const n = live[k]
+            const e = toasts.find(t => t.key === k) ?? history.find(h => h.key === k)
+            if (n && e) l[n.id] = { key: k, time: e.time, shown: toasts.includes(e) }
+        }
+        memory.links = JSON.stringify(l)
+    }
+    onLiveChanged: remember()
+    onToastsChanged: remember()
+    onHistoryChanged: remember()
+
     // ticks while anything is listed, so "5 min ago" moves on
     property real now: Date.now()
     Timer { running: root.history.length > 0; interval: 30000; repeat: true; onTriggered: root.now = Date.now() }
@@ -92,9 +113,43 @@ Singleton {
     // the app's icon: what it sent, or its desktop entry's (by id, or found by the app's name)
     function icon(e) { return Apps.icon(e.icon) }
 
+    function entry(n, key, time) {
+        return {
+            key, time,
+            app: n.appName || "Notification",
+            icon: n.appIcon || n.desktopEntry || n.appName,
+            summary: n.summary, body: n.body, image: n.image,
+            critical: n.urgency === NotificationUrgency.Critical,
+            transient: n.transient,
+        }
+    }
+    function track(n, key) {
+        n.tracked = true
+        live = Object.assign({}, live, { [key]: n })
+    }
+    // newest first in the history; pictures the app sent as data don't outlast the shell: files only
+    function record(e) {
+        const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "" })
+        const all = [kept].concat(history.filter(h => h.key !== e.key))
+        for (const h of all.slice(keep)) live[h.key]?.expire()
+        history = all.slice(0, keep)
+        held = false
+        save()
+    }
+    function show(e) { toasts = [e].concat(toasts.filter(t => t.key !== e.key)) }
+    // after a reload the server hands back what it kept: each goes back to its entry and card, never a new one;
+    // one the shell can't place, or nothing needs any more, is released
+    function relink(n) {
+        const link = relinks[n.id]
+        const listed = link !== undefined && history.some(h => h.key === link.key)
+        if (!link || !(link.shown || listed && needed(n))) return n.expire()
+        track(n, link.key)
+        if (link.shown) show(entry(n, link.key, link.time))
+    }
+
     NotificationServer {
         id: server
-        keepOnReload: false
+        keepOnReload: true
         persistenceSupported: true
         bodySupported: true
         bodyMarkupSupported: true
@@ -103,33 +158,15 @@ Singleton {
         imageSupported: true
 
         onNotification: n => {
-            const key = Date.now().toString(36) + "-" + n.id
-            const e = {
-                key, time: Date.now(),
-                app: n.appName || "Notification",
-                icon: n.appIcon || n.desktopEntry || n.appName,
-                summary: n.summary, body: n.body, image: n.image,
-                critical: n.urgency === NotificationUrgency.Critical,
-                transient: n.transient,
-            }
+            if (n.lastGeneration) return root.relink(n)
+            const e = root.entry(n, Date.now().toString(36) + "-" + n.id, Date.now())
             const shown = !root.dnd || e.critical
             // never shown and nothing to run later: released at once (untracked = closed as expired)
             if (!shown && !root.needed(n)) n.expire()
-            else {
-                n.tracked = true
-                root.live = Object.assign({}, root.live, { [key]: n })
-            }
+            else root.track(n, e.key)
             root.now = e.time
-            // pictures the app sent as data don't outlast the shell: the history keeps files only
-            if (!e.transient) {
-                const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "" })
-                const all = [kept].concat(root.history.filter(h => h.key !== key))
-                for (const h of all.slice(root.keep)) root.live[h.key]?.expire()
-                root.history = all.slice(0, root.keep)
-                root.held = false
-                root.save()
-            }
-            if (shown) root.toasts = [e].concat(root.toasts.filter(t => t.key !== key))
+            if (!e.transient) root.record(e)
+            if (shown) root.show(e)
         }
     }
 

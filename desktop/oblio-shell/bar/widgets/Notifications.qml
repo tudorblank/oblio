@@ -57,24 +57,12 @@ BarWidget {
                 }
             }
 
-            Item {
-                width: parent.width
+            ToggleRow {
                 height: 36
-                Text {
-                    x: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Do Not Disturb"
-                    color: Theme.text
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.textBody
-                }
-                Toggle {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: Notifications.dnd
-                    onToggled: v => Notifications.setDnd(v)
-                }
+                inset: 10
+                text: "Do Not Disturb"
+                checked: Notifications.dnd
+                onToggled: v => Notifications.setDnd(v)
             }
 
             Text {

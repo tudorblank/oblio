@@ -53,76 +53,14 @@ Rectangle {
     border.color: Theme.hairline
 
     // a chip for one target: its icon and name, × to give it back
-    component Chip: Rectangle {
+    component TargetChip: Chip {
         id: chip
         required property string modelData
-        property bool removable: true
         readonly property var info: Styles.describe(modelData)
-        width: chipRow.implicitWidth + (removable ? removeButton.width + 11 : 12) + 10
-        height: Theme.controlHeight
-        radius: height / 2
-        color: Theme.card
-        border.width: 1
-        border.color: Theme.hairline
-
-        Row {
-            id: chipRow
-            x: 10
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 7
-            Text {
-                visible: chip.info.glyph !== ""
-                anchors.verticalCenter: parent.verticalCenter
-                text: chip.info.glyph
-                color: Theme.subtext
-                font.family: Theme.iconFont
-                font.pixelSize: 13
-            }
-            Image {
-                visible: chip.info.image !== ""
-                anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: 16
-                source: chip.info.image
-                sourceSize: Qt.size(32, 32)
-                asynchronous: true
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                textFormat: Text.PlainText
-                text: chip.info.name
-                color: Theme.text
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.textLabel
-                font.weight: Font.Medium
-            }
-        }
-        Rectangle {
-            id: removeButton
-            visible: chip.removable
-            anchors.right: parent.right
-            anchors.rightMargin: 5
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.height - 10
-            height: width
-            radius: width / 2
-            color: removeArea.containsMouse ? Theme.tint(Theme.danger, 0.18) : "transparent"
-            Behavior on color { ColorAnimation { duration: Theme.ms(120) } }
-            Text {
-                anchors.centerIn: parent
-                text: Icons.close
-                color: removeArea.containsMouse ? Theme.danger : Theme.subtext
-                font.family: Theme.iconFont
-                font.pixelSize: 12
-            }
-            MouseArea {
-                id: removeArea
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: Styles.unassign(chip.modelData)
-            }
-        }
+        glyph: chip.info.glyph
+        image: chip.info.image
+        text: chip.info.name
+        onRemoved: Styles.unassign(chip.modelData)
     }
 
     Column {
@@ -370,7 +308,7 @@ Rectangle {
 
                 Repeater {
                     model: card.isDefault ? Styles.defaultParts.map(p => p.id) : card.style.targets
-                    Chip { removable: !card.isDefault }
+                    TargetChip { removable: !card.isDefault }
                 }
                 Text {
                     visible: card.isDefault && Styles.defaultParts.length === 0
@@ -383,24 +321,12 @@ Rectangle {
                 }
 
                 // add parts or apps
-                Rectangle {
+                AddChip {
                     id: addChip
                     visible: !card.isDefault
-                    width: Theme.controlHeight
-                    height: width
-                    radius: width / 2
-                    color: addArea.containsMouse || picker.opened ? Theme.hover : "transparent"
-                    border.width: 1
-                    border.color: Theme.hairline
+                    open: picker.opened
+                    onClicked: picker.opened ? picker.close() : picker.open()
 
-                    PlusMark { anchors.centerIn: parent; width: 12; height: 12; color: Theme.subtext }
-                    MouseArea {
-                        id: addArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: picker.opened ? picker.close() : picker.open()
-                    }
                     TargetPicker {
                         id: picker
                         uid: card.uid

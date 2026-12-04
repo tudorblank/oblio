@@ -22,16 +22,6 @@ Popover {
         open(dock.screen, dock.screenRect(item), dock.edge, item)
     }
 
-    // a menu row that closes the menu first
-    component Entry: MenuEntry {
-        signal activated()
-        inset: menu.padding
-        onClicked: {
-            menu.close()
-            activated()
-        }
-    }
-
     Column {
         id: list
         width: parent.width
@@ -54,32 +44,40 @@ Popover {
         Repeater {
             model: menu.app ? menu.app.windows : []
 
-            Entry {
+            MenuEntry {
+                popover: menu
+                inset: menu.padding
                 required property var modelData
                 text: modelData.title || menu.app.id
                 dim: Windows.isMinimized(modelData)
-                onActivated: Windows.focus(modelData)
+                onClicked: Windows.focus(modelData)
             }
         }
 
         Divider { visible: menu.app && menu.app.windows.length > 0 }
 
-        Entry {
+        MenuEntry {
+            popover: menu
+            inset: menu.padding
             visible: menu.entry !== null
             text: "New window"
-            onActivated: Apps.launch(menu.entry)
+            onClicked: Apps.launch(menu.entry)
         }
 
-        Entry {
+        MenuEntry {
+            popover: menu
+            inset: menu.padding
             text: menu.app && menu.app.pinned ? "Unpin from dock" : "Pin to dock"
-            onActivated: DockApps.togglePin(menu.app.id)
+            onClicked: DockApps.togglePin(menu.app.id)
         }
 
-        Entry {
+        MenuEntry {
+            popover: menu
+            inset: menu.padding
             visible: menu.app && menu.app.windows.length > 0
             text: menu.app && menu.app.windows.length > 1 ? "Quit (close " + menu.app.windows.length + " windows)" : "Quit"
             danger: true
-            onActivated: Windows.close(menu.app.windows)
+            onClicked: Windows.close(menu.app.windows)
         }
     }
 }

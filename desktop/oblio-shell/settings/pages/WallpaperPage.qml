@@ -139,34 +139,19 @@ Column {
             }
 
             // delete: a red circle in the corner, on hover
-            Rectangle {
+            IconButton {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.margins: 10
-                width: 32
-                height: 32
-                radius: 16
-                color: trashArea.containsMouse ? Qt.lighter("#e5484d", 1.12) : "#e5484d"
+                size: 32
+                icon: Icons.trash
+                primary: true
+                danger: true
                 visible: opacity > 0
                 opacity: slot.path !== "" && slot.enabled && hover.hovered && !frame.over ? 1 : 0
                 scale: opacity * 0.15 + 0.85
                 Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
-                Behavior on color { ColorAnimation { duration: Theme.ms(120) } }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: Icons.trash
-                    color: "white"
-                    font.family: Theme.iconFont
-                    font.pixelSize: 16
-                }
-                MouseArea {
-                    id: trashArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Wallpaper.edit({ [slot.target]: "" })
-                }
+                onClicked: Wallpaper.edit({ [slot.target]: "" })
             }
 
             DropArea {

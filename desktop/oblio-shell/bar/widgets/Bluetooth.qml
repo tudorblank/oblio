@@ -90,42 +90,18 @@ BarWidget {
                 spacing: 6
                 bottomPadding: 6
 
-                Item {
-                    width: parent.width
-                    height: Theme.controlHeight
-                    Text {
-                        id: nameLabel
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Name"
-                        color: Theme.text
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.textLabel
-                    }
-                    TextBox {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - nameLabel.width - 16
-                        value: Bt.name
-                        placeholder: "This computer's name"
-                        onEdited: v => Bt.rename(v)
-                    }
+                FieldRow {
+                    text: "Name"
+                    value: Bt.name
+                    placeholder: "This computer's name"
+                    onEdited: v => Bt.rename(v)
                 }
-                Item {
-                    width: parent.width
+                ToggleRow {
                     height: 28
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Visible to nearby devices"
-                        color: Theme.text
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.textLabel
-                    }
-                    Toggle {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        checked: Bt.discoverable
-                        onToggled: v => Bt.setDiscoverable(v)
-                    }
+                    role: Label.Small
+                    text: "Visible to nearby devices"
+                    checked: Bt.discoverable
+                    onToggled: v => Bt.setDiscoverable(v)
                 }
             }
 

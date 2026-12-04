@@ -242,31 +242,18 @@ Scope {
                         }
 
                         // closes this one window
-                        Rectangle {
+                        IconButton {
                             id: closeButton
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 24
-                            height: 24
-                            radius: 12
-                            color: closeArea.containsMouse ? "#e5484d" : hover.hovered ? Theme.hover : "transparent"
-                            Behavior on color { ColorAnimation { duration: Theme.motionQuick } }
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: Icons.close
-                                color: closeArea.containsMouse ? "white" : Theme.subtext
-                                font.family: Theme.iconFont
-                                font.pixelSize: 14
-                            }
-                            MouseArea {
-                                id: closeArea
-                                anchors.fill: parent
-                                anchors.margins: -4
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.dock.closeWindow(tile.modelData)
-                            }
+                            size: 24
+                            iconSize: 14
+                            reach: 4
+                            icon: Icons.close
+                            iconColor: Theme.subtext
+                            danger: true
+                            highlight: hover.hovered
+                            onClicked: root.dock.closeWindow(tile.modelData)
                         }
                     }
 

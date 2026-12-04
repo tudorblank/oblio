@@ -44,7 +44,11 @@ packages=(
     qt6-imageformats             # WebP and TIFF wallpapers
     alacritty                    # terminal
     fastfetch                    # system info with Oblio's logo (fastfetch in a terminal)
-    xdg-utils                    # xdg-open: apps open links and files in the right program
+    xdg-utils                    # xdg-open, xdg-settings: links, files and SUPER+W open in your default programs
+    gtk3                         # gtk-launch: SUPER+W starts the default browser
+    libnotify                    # notify-send: notices from the window manager and battery alerts
+    btop                         # task manager (CONTROL+SHIFT+Escape)
+    procps-ng coreutils          # pgrep, timeout, tail: the shell restart key
     fuse2                        # AppImages
     nautilus                     # file manager (GNOME Files; extracts and compresses by itself)
     ffmpegthumbnailer            # video thumbnails in Files
@@ -67,16 +71,20 @@ packages=(
     ttf-nerd-fonts-symbols       # icons in the shell
     gcc make pkgconf             # build Oblio's glass (a Hyprland plugin) for this Hyprland
 )
-# browser: Zen comes from the CachyOS repos (not on other systems)
-for p in zen-browser-bin; do
-    if pacman -Si "$p" &>/dev/null; then packages+=("$p"); fi
-done
+# browser: Oblio's is Zen, from the CachyOS repos (not on other systems: there your own default
+# browser is used)
+browser=""
+if pacman -Si zen-browser-bin &>/dev/null; then packages+=(zen-browser-bin); browser=zen.desktop; fi
 
 mapfile -t missing < <(pacman -T "${packages[@]}" || true)
 if (( ${#missing[@]} )); then
     msg "Installing packages"
     # with a full sync: an install made days ago has package lists that point at removed files
     sudo pacman -Syu --needed --noconfirm "${missing[@]}"
+fi
+# Zen becomes the default browser only when there is none yet
+if [[ -n $browser && -z $(xdg-settings get default-web-browser 2>/dev/null) ]]; then
+    xdg-settings set default-web-browser "$browser" 2>/dev/null || true
 fi
 
 # checksums of the config files setup installed last time, to tell your edits from
@@ -111,18 +119,102 @@ place() {
     fi
 }
 
+# glass: oblio-glass (desktop/glass), a Hyprland plugin, built here because a plugin must match the
+# installed Hyprland and its libraries exactly; rebuilt when its source or any of them changes, kept
+# in ~/.local/share/oblio-glass. Hyprland loads it when it starts (modules/glass.lua); a failed build
+# leaves glass styles drawing as blur
+glass="${XDG_DATA_HOME:-$HOME/.local/share}/oblio-glass"
+glass_new=0
+glass_stamp="$( (cd "$here/glass" && find src protocols Makefile -type f ! -name '*.o' ! -name '*.so' \
+    ! -name '*-protocol.[ch]' | LC_ALL=C sort | xargs sha256sum
+    pacman -Q hyprland aquamarine hyprutils hyprlang hyprgraphics hyprcursor 2>&1
+    sha256sum /usr/include/hyprland/src/version.h 2>&1 || true) | sha256sum | cut -d' ' -f1)"
+if [[ $(cat "$glass/stamp" 2>/dev/null) != "$glass_stamp" ]]; then
+    msg "Building Oblio's glass for Hyprland $(pacman -Q hyprland | cut -d' ' -f2)"
+    build="$(mktemp -d)"
+    cp -r "$here/glass/." "$build/"
+    if make -C "$build" clean >/dev/null 2>&1; nice -n 10 make -C "$build" -j2 > "$build/build.log" 2>&1; then
+        mkdir -p "$glass"
+        install -m755 "$build/oblio-glass.so" "$glass/.oblio-glass.so.new"
+        mv -f "$glass/.oblio-glass.so.new" "$glass/oblio-glass.so"
+        echo "$glass_stamp" > "$glass/stamp"
+        rm -rf "$build"
+        glass_new=1
+    else
+        printf 'Oblio'"'"'s glass did not build (log: %s): glass styles draw as blur\n' "$build/build.log" >&2
+    fi
+fi
+
 msg "Copying Oblio's desktop files into $cfg"
 # the shell goes as a whole folder, so files removed from it don't linger (it's Oblio's
 # program, not your config: replaced, never backed up)
 place "$here/oblio-shell" "$cfg/oblio-shell"
-while IFS= read -r -d '' src; do
+# sorted, hyprland.lua last: it requires the modules, so it never runs with one missing
+mapfile -d '' configs < <(find "$here/config" -type f ! -path "$here/config/hypr/hyprland.lua" -print0 \
+    | LC_ALL=C sort -z)
+[[ -f $here/config/hypr/hyprland.lua ]] && configs+=("$here/config/hypr/hyprland.lua")
+# inside a running Hyprland: no reload per copied file, one at the end
+live=0
+[[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null && live=1
+hypr_changed=0
+for src in "${configs[@]}"; do
+    if [[ $src == "$here/config/hypr/"* ]] && ! cmp -s "$src" "$cfg/${src#"$here/config/"}"; then hypr_changed=1; fi
+done
+if ((live && hypr_changed)); then
+    hyprctl dispatch 'function() hl.config({ misc = { disable_autoreload = true } }) end' >/dev/null 2>&1 || true
+    # a reload turns autoreload back on (it isn't in the config), also when setup stops halfway
+    trap 'hyprctl reload >/dev/null 2>&1 || true' EXIT
+fi
+for src in "${configs[@]}"; do
     place "$src" "$cfg/${src#"$here/config/"}"
-done < <(find "$here/config" -type f -print0)
+done
 mkdir -p "${manifest%/*}"
-while IFS= read -r -d '' src; do
+for src in "${configs[@]}"; do
     dst="$cfg/${src#"$here/config/"}"
     printf '%s %s\n' "$(sha256sum < "$dst" | cut -d' ' -f1)" "$dst"
-done < <(find "$here/config" -type f -print0) > "$manifest"
+done > "$manifest"
+
+# "tag abiHash" of the Hyprland the glass was built against (its headers) and of the running one
+hl_built() {
+    awk -F'"' 'function s(v) { sub(/\.[^.]*$/, "", v); return v }
+        /^#define GIT_COMMIT_HASH/ { c = $2 } /^#define GIT_TAG / { t = $2 }
+        /^#define AQUAMARINE_VERSION / { aq = s($2) } /^#define HYPRUTILS_VERSION / { hu = s($2) }
+        /^#define HYPRGRAPHICS_VERSION / { hg = s($2) } /^#define HYPRCURSOR_VERSION / { hc = s($2) }
+        /^#define HYPRLANG_VERSION / { hl = s($2) }
+        END { printf "%s %s_aq_%s_hu_%s_hg_%s_hc_%s_hlg_%s", t, c, aq, hu, hg, hc, hl }' \
+        /usr/include/hyprland/src/version.h 2>/dev/null
+}
+hl_running() {
+    local v
+    v="$(hyprctl version -j 2>/dev/null)"
+    printf '%s %s' "$(sed -n 's/^ *"tag": *"\([^"]*\)".*/\1/p' <<< "$v")" \
+        "$(sed -n 's/^ *"abiHash": *"\([^"]*\)".*/\1/p' <<< "$v")"
+}
+
+if ((live)); then
+    # a new glass goes live (the old one out, this one in) only in the Hyprland it was built for;
+    # one updated since login keeps the old glass until the next login
+    swap=0
+    if ((glass_new)); then
+        built="$(hl_built)" running="$(hl_running)"
+        if [[ $running == "$built" ]]; then
+            swap=1
+            if hyprctl plugin list 2>/dev/null | grep -q '^Plugin oblio-glass'; then
+                hyprctl plugin unload "$glass/oblio-glass.so" >/dev/null 2>&1 || true
+                hyprctl plugin load "$glass/oblio-glass.so" >/dev/null 2>&1 || true
+            fi
+        else
+            printf 'Oblio'"'"'s glass is updated for Hyprland %s; it takes effect at the next login (running %s)\n' \
+                "${built%% *}" "${running%% *}"
+        fi
+    fi
+    # the one reload: the new config, and the new glass gets its styles back (the shell sends its
+    # shapes again)
+    if ((hypr_changed || swap)); then
+        trap - EXIT
+        hyprctl reload >/dev/null 2>&1 || true
+    fi
+fi
 
 # UI font: SF Pro, Apple's, which may not be redistributed, so it isn't in this repository and
 # comes from a pinned copy of github.com/sahibjotsaggu/San-Francisco-Pro-Fonts, checked against
@@ -209,45 +301,21 @@ for v in WhiteSur WhiteSur-dark; do
         gtk-update-icon-cache -qf "$icons/$v" 2>/dev/null || true
     fi
 done
-# glass: oblio-glass (desktop/glass), a Hyprland plugin, built here because a plugin must match the
-# installed Hyprland exactly; rebuilt when its source or Hyprland changes, kept in
-# ~/.local/share/oblio-glass. Hyprland loads it when it starts (modules/glass.lua); a failed build
-# leaves glass styles drawing as blur
-glass="${XDG_DATA_HOME:-$HOME/.local/share}/oblio-glass"
-glass_stamp="$( (cd "$here/glass" && find src protocols Makefile -type f ! -name '*.o' ! -name '*.so' \
-    ! -name '*-protocol.[ch]' | LC_ALL=C sort | xargs sha256sum; pacman -Q hyprland) | sha256sum | cut -d' ' -f1)"
-if [[ $(cat "$glass/stamp" 2>/dev/null) != "$glass_stamp" ]]; then
-    msg "Building Oblio's glass for Hyprland $(pacman -Q hyprland | cut -d' ' -f2)"
-    build="$(mktemp -d)"
-    cp -r "$here/glass/." "$build/"
-    jobs=$(nproc); (( jobs > 4 )) && jobs=4
-    if make -C "$build" clean >/dev/null 2>&1; make -C "$build" -j"$jobs" > "$build/build.log" 2>&1; then
-        mkdir -p "$glass"
-        install -m755 "$build/oblio-glass.so" "$glass/.oblio-glass.so.new"
-        mv -f "$glass/.oblio-glass.so.new" "$glass/oblio-glass.so"
-        echo "$glass_stamp" > "$glass/stamp"
-        rm -rf "$build"
-        # inside a running Hyprland the new build goes live: the old one out, this one in, then a
-        # config reload (it gives the plugin its styles back, and the shell sends its shapes again)
-        if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null; then
-            if hyprctl plugin list 2>/dev/null | grep -q '^Plugin oblio-glass'; then
-                hyprctl plugin unload "$glass/oblio-glass.so" >/dev/null 2>&1 || true
-                hyprctl plugin load "$glass/oblio-glass.so" >/dev/null 2>&1 || true
-            fi
-            hyprctl reload >/dev/null 2>&1 || true
-        fi
-    else
-        printf 'Oblio'"'"'s glass did not build (log: %s): glass styles draw as blur\n' "$build/build.log" >&2
-    fi
-fi
-
 msg "Installing the login screen"
-sudo install -Dm644 -t /usr/share/oblio/greeter "$here"/greeter/*.qml
-sudo install -Dm644 "$here/greeter/hyprland.lua" /etc/greetd/oblio-hyprland.lua
-sudo install -d -o greeter -g greeter -m755 /var/lib/oblio-greeter
+# sudo only for what differs
+for f in "$here"/greeter/*.qml; do
+    cmp -s "$f" "/usr/share/oblio/greeter/${f##*/}" || sudo install -Dm644 "$f" "/usr/share/oblio/greeter/${f##*/}"
+done
+cmp -s "$here/greeter/hyprland.lua" /etc/greetd/oblio-hyprland.lua \
+    || sudo install -Dm644 "$here/greeter/hyprland.lua" /etc/greetd/oblio-hyprland.lua
+# folder DIR OWNER GROUP: DIR owned by OWNER, mode 755
+folder() {
+    [[ $(stat -c %U:%a "$1" 2>/dev/null) == "$2:755" ]] || sudo install -d -o "$2" -g "$3" -m755 "$1"
+}
+folder /var/lib/oblio-greeter greeter greeter
 # your lock screen wallpaper and look, copied there by the shell (the greeter can't read your home)
-sudo install -d -m755 /var/lib/oblio-greeter/users
-sudo install -d -o "$USER" -g "$(id -gn)" -m755 "/var/lib/oblio-greeter/users/$USER"
+folder /var/lib/oblio-greeter/users root root
+folder "/var/lib/oblio-greeter/users/$USER" "$USER" "$(id -gn)"
 if ! grep -q oblio-hyprland /etc/greetd/config.toml 2>/dev/null; then
     [[ -e /etc/greetd/config.toml ]] && sudo cp /etc/greetd/config.toml "/etc/greetd/config.toml.bak.$stamp"
     sudo install -Dm644 /dev/stdin /etc/greetd/config.toml <<'EOF'
@@ -264,7 +332,7 @@ fi
 dm="$(readlink /etc/systemd/system/display-manager.service 2>/dev/null || true)"
 dm="${dm##*/}"
 if [[ -z $dm || $dm == greetd.service ]]; then
-    sudo systemctl enable greetd.service >/dev/null 2>&1
+    systemctl -q is-enabled greetd.service 2>/dev/null || sudo systemctl enable greetd.service >/dev/null 2>&1
     login=greetd
 elif ((greeter)); then
     sudo systemctl disable "$dm" >/dev/null 2>&1

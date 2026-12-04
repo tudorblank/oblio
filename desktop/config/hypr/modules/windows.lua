@@ -450,6 +450,15 @@ end)
 -- a closed window is no longer minimized, nor animated
 hl.on("window.close", function(w)
     if not w then return end
+    -- one that swallowed another (a terminal hidden while it ran, moved along with it) hands its
+    -- minimized place on: the terminal shows again where it went
+    local p = w.swallowing
+    if p and s.saved[w.address] and not s.saved[p.address] then
+        s.saved[p.address] = s.saved[w.address]
+        for _, list in ipairs({ s.order, s.desktop or {} }) do
+            for i, address in ipairs(list) do if address == w.address then list[i] = p.address end end
+        end
+    end
     forget(w.address)
     if s.fx[w.address] then shell("drop", w.address) end
     s.fx[w.address], s.fx_n[w.address], s.waits[w.address] = nil, nil, nil

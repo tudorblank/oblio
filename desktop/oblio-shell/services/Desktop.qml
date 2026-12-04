@@ -27,11 +27,23 @@ Singleton {
     readonly property bool enabled: option("enabled")
     onFolderChanged: restart()
     onEnabledChanged: restart()
-    // the folder is watched only while there are icons to show
+    // the folder is watched only while there are icons to show; work still running for the one
+    // before (an older generation) is ignored when it ends
+    property int generation: 0
     function restart() {
+        generation++
+        look.stop()
+        rewatch.stop()
+        leave.stop()
         monitor.running = false
         parentMonitor.running = false
+        reader.again = false
+        thumbnailer.again = false
+        thumbnailer.running = false
         info = ({})
+        leaving = ({})
+        made = ({})
+        making = ({})
         listed = false
         if (folder && enabled) watch()
     }
@@ -577,14 +589,17 @@ done`, "sh"].concat(root.jobs[0])
     // files from the clipboard onto the desktop (at: where, else the first free cells); cut ones move
     function paste(at) {
         clip.at = at ?? null
+        clip.generation = generation
         clip.running = true
     }
     Process {
         id: clip
         property var at: null
+        property int generation: -1
         command: ["sh", "-c", "wl-paste -n -t x-special/gnome-copied-files 2>/dev/null || { echo copy; wl-paste -n -t text/uri-list 2>/dev/null; }"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (clip.generation !== root.generation) return
                 const lines = text.split(/\r?\n/).filter(l => l)
                 const op = lines.shift()
                 const list = lines.filter(l => l.startsWith("file://")).map(l => decodeURIComponent(l.slice(7)))
@@ -596,12 +611,16 @@ done`, "sh"].concat(root.jobs[0])
     }
     // whether there are files to paste (asked when the desktop's menu opens)
     property bool canPaste: false
-    function checkPaste() { pasteCheck.running = true }
+    function checkPaste() {
+        pasteCheck.generation = generation
+        pasteCheck.running = true
+    }
     Process {
         id: pasteCheck
+        property int generation: -1
         command: ["wl-paste", "--list-types"]
         stdout: StdioCollector {
-            onStreamFinished: root.canPaste = /^(x-special\/gnome-copied-files|text\/uri-list)$/m.test(text)
+            onStreamFinished: if (pasteCheck.generation === root.generation) root.canPaste = /^(x-special\/gnome-copied-files|text\/uri-list)$/m.test(text)
         }
     }
 
@@ -841,22 +860,29 @@ done`, "sh"].concat(root.jobs[0])
         id: look
         interval: 100
         onTriggered: {
+            if (!root.folder || !root.enabled) return
             if (reader.running) reader.again = true
-            else reader.running = true
+            else reader.read()
         }
     }
     Process {
         id: reader
         property bool again: false
+        property int generation: -1
+        function read() {
+            generation = root.generation
+            running = true
+        }
         onExited: if (again) {
             again = false
-            running = true
+            if (root.folder && root.enabled) read()
         }
         // ends with "#listed N STATUS" (N names, gio's status): only a whole listing lets spots of gone files go
         command: ["setpriv", "--pdeathsig", "TERM", "--", "bash", "-c", 'shopt -s nullglob dotglob; cd -- "$1" || exit 3; a=$2; set -- *; s=0; [ $# -eq 0 ] || printf "%s\\0" "$@" | setpriv --pdeathsig TERM -- xargs -0 gio info -a "$a" -- 2>/dev/null || s=$?; echo "#listed $# $s"', "bash", root.folder,
                   "standard::display-name,standard::is-hidden,standard::size,access::can-execute,standard::icon,standard::content-type,time::modified,thumbnail::path,thumbnail::is-valid"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (reader.generation !== root.generation) return
                 // a file's path and name come from its URI: gio prints names with \x escapes and puts
                 // a ↵ for a newline in its "local path"
                 const found = {}
@@ -937,7 +963,9 @@ done`, "sh"].concat(root.jobs[0])
     Process {
         id: thumbnailer
         property bool again: false
+        property int generation: -1
         function start(a) {
+            generation = root.generation
             command = ["sh", "-c", `dir=$1; shift; mkdir -p "$dir"; keep=
 while [ $# -gt 1 ]; do
     [ -s "$2" ] || { ffmpegthumbnailer -i "$1" -o "$2.part" -s 256 -c png >/dev/null 2>&1 && mv -f "$2.part" "$2"; } || rm -f "$2.part"
@@ -949,6 +977,7 @@ for f in "$dir"/*.png; do case " $keep " in *" \${f##*/} "*) ;; *) rm -f "$f" ;;
         }
         stdout: SplitParser {
             onRead: out => {
+                if (thumbnailer.generation !== root.generation) return
                 const path = root.making[out]
                 if (path) root.made = Object.assign({}, root.made, { [path]: out })
             }

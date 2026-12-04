@@ -152,6 +152,8 @@ Battery                    services/Battery.qml (singleton, started from shell.q
                            state/estimate/short(); alerts via notify-send (Oblio's own cards) when `low` (discharging and
                            <= batteryLow) or `high` (charging and >= batteryHigh) becomes true, and at start. Settings >
                            Battery page; keys batteryAlertLow/batteryLow/batteryAlertHigh/batteryHigh. Tested: low alert card.
+                           Since 2026-12-04: once per discharge/charge, re-armed 3 % back past the level or on a phase
+                           change, "already alerted" kept across reloads (PersistentProperties), levels taken after 1 s still.
 Wallpaper                  services/Wallpaper.qml (draft/edited/dirty/apply like Displays; pick() opens QtQuick.Dialogs
                            FileDialog/FolderDialog = GTK's chooser via QT_QPA_PLATFORMTHEME, window class "qs", floated
                            by windowrules; SettingsPanel hides while Wallpaper.picking). wallpaper/WallpaperWindow.qml =
@@ -195,7 +197,9 @@ Minimize / restore         CONTRACT (header of windows.lua + services/Windows.qm
                            address, isMinimized); everything goes over Hyprland.dispatch (socket), never a hyprctl process.
                            Preview tiles: a window that changes size loses its non-live capture for good: re-attach
                            captureSource when !hasContent. Middle click on a tile closes (Dock.closeWindow, like X).
-                           Channel: Lua -> shell = numbered lines appended to $XDG_RUNTIME_DIR/oblio-fx (FileView
+                           Channel: Lua -> shell = lines `EPOCH SEQ VERB ARGS` appended to $XDG_RUNTIME_DIR/oblio-fx
+                           (EPOCH = new hex id per Lua state, SEQ counts within it; the shell restarts on a new epoch
+                           and ignores old-format lines; since 2026-12-04, fixes dropped messages after a reload) (FileView
                            watch, ~10 ms; `qs ipc call` cost ~50 ms per message and froze the window ~200 ms);
                            shell -> Lua = Hyprland.dispatch (socket, no process). Measured: motion starts at 68 ms,
                            minimize done at 328 ms. Hyprland IPC reports FINAL geometry at once (can't detect
@@ -225,7 +229,10 @@ services/Network.qml        networkd + iwd over busctl --json / networkctl --jso
                            services/Notifications.qml: each notification -> a plain ENTRY (key, app, icon, summary,
                            body, image, time, critical, transient); history (non-transient, max 100, files-only
                            images) + readAt saved in statePath notifications.json; live[key] = the server object
-                           while the app keeps it (actions); keepOnReload false. Toast timeout: app's (min 3 s) or
+                           while the app keeps it (actions); keepOnReload true since 2026-12-04 (re-linked to their
+                           entries via PersistentProperties; history = plain property + FileView.setText, no JsonAdapter,
+                           no self-watch; replaced notifications followed through the object's change signals;
+                           expire on timeout / never shown, dismiss only on a user close). Toast timeout: app's (min 3 s) or
                            7 s; Toasts.qml: NumberAnimation on timeLeft IS the timer (paused on hover), drawn by
                            NotificationCard.remaining as a line shrinking left, then fold (height+opacity) ->
                            hideToast. Card = entry, never the server object. Tested: countdown, fold, restart keeps
@@ -236,7 +243,9 @@ Bar scale                  BarWidgets.metrics(thickness) = THE ONLY ratios on th
                            glyph's INK (TextMetrics.tightBoundingRect) into a size square, centered (measured: all
                            icon ink mids equal, bar center within 0.5 px). Islands move by dragging their header
                            (BarLayout IslandMark, BarWidgets.placeIsland). Dropdown tags sit on the label's baseline.
-services/Menus.qml          open shell menus -> Hyprland submap "oblio-menu" (binds.lua: SUPER+Q/I close);
+services/Menus.qml          open shell menus -> Hyprland submap "oblio-menu" (binds.lua: SUPER+Q/I close; Escape leaves
+                           it when no oblio-* layer exists = the shell is gone; SUPER+SHIFT+R restarts the shell by hand,
+                           ALT+SHIFT+R in a VM: no automatic restart, user decision D5);
                            controls/Popover.qml = full-screen overlay + card (used by bar widgets, DockMenu).
 desktop/oblio-shell/edges/  the desktop-space engine. EdgePanel.qml (Scope, per screen): settings by prefix
                            (Settings.opts.<prefix>Edge/Shape/Roundness/Length/LengthPercent/Mode/Size; bar and dock
@@ -308,7 +317,12 @@ desktop/glass/             oblio-glass Hyprland plugin (fork of hyprglass, BSD-3
                            og.style(name, preset) live (+ bumps scene generation so cached blur resamples), og.config.
                            Layers glassed ONLY with shapes or an explicit og.layer (fork changed "no list = all").
                            Built by setup (gcc make pkgconf) into ~/.local/share/oblio-glass/oblio-glass.so, stamp =
-                           sha of sources + `pacman -Q hyprland`; modules/glass.lua loads it (enabled=false: windows
+                           sha of sources + `pacman -Q hyprland aquamarine hyprutils hyprlang hyprgraphics
+                           hyprcursor` + version.h (since 2026-12-04; builds `nice make -j2`); setup live-loads a new build
+                           only when the running Hyprland's tag+abiHash equal the headers', else it waits for the next
+                           login; the plugin itself pauses unless the commit (or full tag) matches exactly. setup does
+                           ONE hyprctl reload per run (autoreload off while copying, restored by an EXIT trap);
+                           modules/glass.lua loads it (enabled=false: windows
                            only by tag oblio_glass_enabled + oblio_glass_preset_<style>). Shell: services/Glass.qml
                            (probe `hyprctl -j plugin list` on start + configreloaded, sends shapes per ns@screen at most
                            once a frame) + controls/GlassShape.qml (anchors.fill a card; reads rect + strength = product
@@ -393,7 +407,13 @@ Desktop icons (2026-11-26)  docs/DESKTOP.md = plan, decisions, spike results, Ph
                            = Bottom layer, ExclusionMode.Normal + exclusiveZone 0: Hyprland sizes it to the usable
                            area live (lastIpcObject.reserved never updates). Part "desktop" (Settings page from its
                            options). Positions (Phase 2): Desktop.layout() is the one place icons get spots
-                           (placed/onScreen), positions saved in desktop.json via FileView.setText.
+                           (placed/onScreen), positions saved in desktop.json via FileView.setText, per folder since
+                           2026-12-04: {folders:{<path>:{screen:{name:[x,y]}}}} (the old flat file migrates on the next
+                           save; an unreadable one is kept as .bak). Spots are pruned only after a complete listing
+                           (`#listed N STATUS` after gio). Launchers run only when executable AND gio metadata::trusted
+                           (set by "Allow Launching", user decision D1; untrusted show their file name). Copies/moves go
+                           into a hidden .oblio-part-* folder and are renamed into place; children run under setpriv
+                           --pdeathsig.
                            Phase 3: selection/actions/clipboard/drops in Desktop.qml, menus + prompts in
                            desktop/DesktopMenu.qml (one instance in shell.qml), keyboard hook in windows.lua. Keyboard (Phase 3): OnDemand + a non-consuming mouse:272 bind in windows.lua
                            that refocuses the active window quietly (Hyprland skips refocusing its active window
@@ -584,7 +604,15 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
   PlusMark; Theme type scale (textCaption..textHeading), controlHeight, disabledOpacity, accentText
   (readable accent on light surfaces), rounded(). apply-theme gets Theme's values as OBLIO_* env vars.
 - windows.lua keeps its state in $XDG_RUNTIME_DIR/oblio-windows.lua (reloads start a fresh Lua
-  state); every oblio.* function saves after running (tested: minimize, hyprctl reload, restore).
+  state); the windows.lua actions (an explicit list, not desktop_keys) save after running (tested: minimize, hyprctl
+  reload, restore). Since 2026-12-04: written to a temp file + rename, loaded with loadfile(..., "t", {}) (never run as
+  code), tagged with HYPRLAND_INSTANCE_SIGNATURE (another instance's state is dropped), pruned on hyprland.start; no
+  /tmp fallback. geometry(w, fn) is the one way to float/resize/move: hidden or unmapped windows wait in s.pending.
+- Settings (services/Settings.qml, since 2026-12-04): `opts` is a plain QtObject (typed properties = defaults), the file
+  is parsed by the shell itself and written with FileView.setText once per event-loop turn (no JsonAdapter, own writes
+  ignored); a file that doesn't parse is copied to settings.json.bad-DATE and nothing is written until a change.
+  `Settings.ready`, `readOnly`, `set(k, v, preview)`: sliders preview while dragged and save on release. settings.lua is
+  one text (config + displays + style rules) written only after the glass probe answered, re-sent on configreloaded.
 - oblio-desktop --latest prints main's newest commit (oblio-update uses it); tools/build-packages base
   builds only base/packages (ISO, old installs).
 - Layer namespace can't change on a live surface (tested). Not needed for blur any more: Hyprland rules

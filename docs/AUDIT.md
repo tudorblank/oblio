@@ -292,107 +292,107 @@ oblio-glass   slimmed to about 3,000-4,000 lines: layers by shape, windows by ta
 Six lanes, disjoint files. Phase 1 fixes behaviour only; structure waits for Phase 2.
 
 **1A · Hyprland Lua** (owns `desktop/config/hypr/**` and `services/Windows.qml`)
-- [ ] 1A.1 Guarded geometry: one helper refusing hidden/unmapped windows (leaves the work pending), used by
+- [x] 1A.1 Guarded geometry: one helper refusing hidden/unmapped windows (leaves the work pending), used by
   `float_window`, `tile_window` and `restore`; `toggle_desktop` skips hidden windows; restore never reveals a swallowed (hidden)
   parent. Test: `.local-dev/swallow-crash/desktop.sh` tiled/floating/floatws, restore/childquits. (HY-C1 + 0.4 new bug)
-- [ ] 1A.2 Remove SUPER+M (D2). (HY-C2)
-- [ ] 1A.3 Channel epoch: each Lua state writes an epoch header (random per state) and every line carries it; seq is
+- [x] 1A.2 Remove SUPER+M (D2). (HY-C2)
+- [x] 1A.3 Channel epoch: each Lua state writes an epoch header (random per state) and every line carries it; seq is
   persisted inside `shell()`; Windows.qml resets `last` when the epoch changes or the file shrinks. Test: open N
   windows, `hyprctl reload`, minimize: the genie runs and the keys come back. (ST-C2, DT-C4, HY-M1)
-- [ ] 1A.4 State file: write temp + `os.rename`; load with `loadfile(STATE, "t", {})`; no `/tmp` fallback (feature
+- [x] 1A.4 State file: write temp + `os.rename`; load with `loadfile(STATE, "t", {})`; no `/tmp` fallback (feature
   off + log without `XDG_RUNTIME_DIR`); store `HYPRLAND_INSTANCE_SIGNATURE` and drop state from another instance;
   prune to existing windows on `hyprland.start`. (HY-M3, HY-M4)
-- [ ] 1A.5 settings.lua failure is reported (`hl.notification` + log) instead of swallowed. (HY-M6)
-- [ ] 1A.6 `quietly()` and `toggle_desktop`'s `together` restore their globals on error (pcall); `get_config` results
+- [x] 1A.5 settings.lua failure is reported (`hl.notification` + log) instead of swallowed. (HY-M6)
+- [x] 1A.6 `quietly()` and `toggle_desktop`'s `together` restore their globals on error (pcall); `get_config` results
   checked; same in `zoom()`. (HY-M17)
-- [ ] 1A.7 Window rules: anchored class lists for calculators and dialogs. Test: LibreOffice Calc opens tiled.
+- [x] 1A.7 Window rules: anchored class lists for calculators and dialogs. Test: LibreOffice Calc opens tiled.
   (HY-M10)
-- [ ] 1A.8 (confirmed in 0.4) Send `keys` from the `window.active` handler while the desktop holds them; merge
+- [x] 1A.8 (confirmed in 0.4) Send `keys` from the `window.active` handler while the desktop holds them; merge
   the two `window.active` handlers. (HY-M9)
-- [ ] 1A.9 `desktop_keys` out of the save wrapper. (DT-M22)
-- [ ] 1A.10 D5: a bind that restarts the shell by hand, and an always-available way out of the `oblio-menu` submap
+- [x] 1A.9 `desktop_keys` out of the save wrapper. (DT-M22)
+- [x] 1A.10 D5: a bind that restarts the shell by hand, and an always-available way out of the `oblio-menu` submap
   when the shell is gone. (HY-M15)
 
 **1B · Shell state, controls, text** (owns `services/{Settings,Styles,BarWidgets,SystemTheme}.qml`, `scripts/apply-theme`,
 `controls/**`, `bar/**`, `edges/**`, `dock/**`, `notifications/NotificationCard.qml`, `search/**`)
-- [ ] 1B.1 settings.lua as one binding: the live apply and the file writer read the same text; written when the text
+- [x] 1B.1 settings.lua as one binding: the live apply and the file writer read the same text; written when the text
   changes; re-applied on `configreloaded`. Test: Default = glass, `hyprctl reload`, no `blur = true` for shell layers
   in the file, no Hyprland blur under glass. (ST-C1)
-- [ ] 1B.2 Settings store without JsonAdapter (0.4): Settings keeps a plain property, parses the file text itself and
+- [x] 1B.2 Settings store without JsonAdapter (0.4): Settings keeps a plain property, parses the file text itself and
   writes with `FileView.setText`; no reload on its own writes. Corrupt settings: a file that exists but does not parse is copied to `settings.json.bad-DATE`, the shell runs
   on defaults without writing, the log says so. Pending save flushed in `Component.onDestruction`. Test: corrupt copy
   in the nested harness; change + immediate reload keeps the change. (ST-C3, ST-C4)
-- [ ] 1B.3 apply-theme: `gs_get` cannot abort the script; compare before every `gsettings set`. (ST-M4, part of ST-M3)
-- [ ] 1B.4 `removeIsland` with an unknown uid does nothing; removing an island clears the editor's selection. (ST-m4, SET-31)
-- [ ] 1B.5 "Desktop has the keys": Windows.qml owns it (sent false on start); Desktop only reports. Coordinate with 1A
+- [x] 1B.3 apply-theme: `gs_get` cannot abort the script; compare before every `gsettings set`. (ST-M4, part of ST-M3)
+- [x] 1B.4 `removeIsland` with an unknown uid does nothing; removing an island clears the editor's selection. (ST-m4, SET-31)
+- [x] 1B.5 "Desktop has the keys": Windows.qml owns it (sent false on start); Desktop only reports. Coordinate with 1A
   (Windows.qml) and 1C (Desktop.qml). (ST-M14, DT-M6)
-- [ ] 1B.6 TextBox keeps its binding after Esc; Glyph `scale` renamed `inkScale`; PartPage page binding guarded;
+- [x] 1B.6 TextBox keeps its binding after Esc; Glyph `scale` renamed `inkScale`; PartPage page binding guarded;
   hidden Swatches don't get "theme" as a colour (cheap guards; SET-4/5 not reproduced). (SET-1, SET-3, SET-4, SET-5)
-- [ ] 1B.7 Bar widgets are created with `bar`, `entry` and `inScattered` set (`setSource(url, props)` or
+- [x] 1B.7 Bar widgets are created with `bar`, `entry` and `inScattered` set (`setSource(url, props)` or
   `createObject`), declared `required`. Test: Media with hideIdle + a paused player stays hidden at start. (BAR-C1)
-- [ ] 1B.8 Plain text for every outside string (`textFormat: Text.PlainText`): IconValue, PopupSlider, ListRow,
+- [x] 1B.8 Plain text for every outside string (`textFormat: Text.PlainText`): IconValue, PopupSlider, ListRow,
   PopupHeader, MenuEntry, bar widgets, DockPreviews, DockItem label, NotificationCard summary. Notification body:
   StyledText kept, `<img>` stripped, links limited to http(s)/mailto. Test: the 0.1 title probe makes no connection.
   (BAR-C3, DK-M1, IO-m8)
-- [ ] 1B.9 Style and bar sliders commit on release (preview locally while dragging) so one drag is one save; live
+- [x] 1B.9 Style and bar sliders commit on release (preview locally while dragging) so one drag is one save; live
   Hyprland apply coalesced once per frame instead of a restarted timer. (ST-M2 short term, SET-2 short term, SET-8
   short term, Q-4)
-- [ ] 1B.10 Dock stays shown while a flight runs, so windows fly into the icon, not off-screen. (DK-m1)
+- [x] 1B.10 Dock stays shown while a flight runs, so windows fly into the icon, not off-screen. (DK-m1)
 
 **1C · Desktop icons** (owns `services/Desktop.qml`, `desktop/**`)
-- [ ] 1C.1 Listing: `#listed` printed after gio, gio's status checked; prune only after a complete, successful
+- [x] 1C.1 Listing: `#listed` printed after gio, gio's status checked; prune only after a complete, successful
   listing. (DT-C2)
-- [ ] 1C.2 Entries whose decoded parent is not the folder are dropped; `trash` and `transfer` sources get the folder
+- [x] 1C.2 Entries whose decoded parent is not the folder are dropped; `trash` and `transfer` sources get the folder
   check `erase` has. (DT-C1)
-- [ ] 1C.3 A generation number checked in every completion; `restart()` stops `look`; nothing is read or erased while
+- [x] 1C.3 A generation number checked in every completion; `restart()` stops `look`; nothing is read or erased while
   the folder is empty. (DT-C3)
-- [ ] 1C.4 Launcher trust per D1 (exec + `metadata::trusted`, set by "Allow Launching"); untrusted
+- [x] 1C.4 Launcher trust per D1 (exec + `metadata::trusted`, set by "Allow Launching"); untrusted
   launchers show the real file name and a generic icon; `launch()` checks trust too. (DT-C5)
-- [ ] 1C.5 Launcher name written to a temp file and renamed over, mode kept. (DT-C7)
-- [ ] 1C.6 Corrupt `desktop.json`: `.bak` + log, no save until the user changes something; positions keyed per folder,
+- [x] 1C.5 Launcher name written to a temp file and renamed over, mode kept. (DT-C7)
+- [x] 1C.6 Corrupt `desktop.json`: `.bak` + log, no save until the user changes something; positions keyed per folder,
   only the current folder's entries pruned. (DT-C8, DT-M10)
-- [ ] 1C.7 Carry onto a vanished folder cleans up (`info[over]?.isDir`). (DT-C10)
-- [ ] 1C.8 "Open with": request token, stale results ignored. (DT-C11)
-- [ ] 1C.9 One guarded URI decoder; the cut clipboard is cleared only after the move succeeded; `clip.at` not
+- [x] 1C.7 Carry onto a vanished folder cleans up (`info[over]?.isDir`). (DT-C10)
+- [x] 1C.8 "Open with": request token, stale results ignored. (DT-C11)
+- [x] 1C.9 One guarded URI decoder; the cut clipboard is cleared only after the move succeeded; `clip.at` not
   overwritten mid-paste. (DT-C12)
-- [ ] 1C.10 Long-running children wrapped with `setpriv --pdeathsig` (reader, thumbnailer, mover) until FileOps
+- [x] 1C.10 Long-running children wrapped with `setpriv --pdeathsig` (reader, thumbnailer, mover) until FileOps
   replaces them. (DT-M12, interim for DT-C6)
-- [ ] 1C.11 Names layer `layer.enabled` only when the screen has icons. (DT-M21)
+- [x] 1C.11 Names layer `layer.enabled` only when the screen has icons. (DT-M21)
 
 **1D · I/O services** (owns `services/{Network,Notifications,Battery,Brightness,User,Displays}.qml`)
-- [ ] 1D.1 Wi-Fi passphrase: clear `action.command` as soon as the process exits (the real fix is the iwd agent,
+- [x] 1D.1 Wi-Fi passphrase: clear `action.command` as soon as the process exits (the real fix is the iwd agent,
   3.2, first in Phase 3). Note: `hidepid` on `/proc` is not a fix (it breaks logind/polkit setups). (IO-C1 interim)
-- [ ] 1D.2 Notification release: expire entries that are never shown (DND, transient) and dismiss what falls off the
+- [x] 1D.2 Notification release: expire entries that are never shown (DND, transient) and dismiss what falls off the
   history cap; `expire()` on timeout, `dismiss()` only on a user close. (IO-C2, IO-M8)
-- [ ] 1D.3 History without JsonAdapter (0.4): a plain property written with `FileView.setText`, no `watchChanges`.
+- [x] 1D.3 History without JsonAdapter (0.4): a plain property written with `FileView.setText`, no `watchChanges`.
   Test: 20 notify-send at once keep 20 entries. (IO-C3)
-- [ ] 1D.4 `keepOnReload: true`; re-emitted ones (`lastGeneration`) are re-tracked and re-linked to their history entry,
+- [x] 1D.4 `keepOnReload: true`; re-emitted ones (`lastGeneration`) are re-tracked and re-linked to their history entry,
   never added again. (IO-M11)
-- [ ] 1D.5 Replaced notifications: follow the tracked object's change signals, update the entry, restart the
+- [x] 1D.5 Replaced notifications: follow the tracked object's change signals, update the entry, restart the
   countdown. Test: `notify-send -p` then `-r ID`. (IO-M10, DK-M17; IO-M9/DK-M18 not a bug)
-- [ ] 1D.6 Battery alerts: hysteresis (re-arm after 3 % past the threshold or a state change), "already alerted for
+- [x] 1D.6 Battery alerts: hysteresis (re-arm after 3 % past the threshold or a state change), "already alerted for
   this discharge" kept across reloads, thresholds read on release; duration rounding; FullyCharged per 0.1.
   (IO-M13, IO-m3, IO-m4)
-- [ ] 1D.7 Displays: select by monitor key; the draft is discarded when the selected key changes. (IO-M5)
+- [x] 1D.7 Displays: select by monitor key; the draft is discarded when the selected key changes. (IO-M5)
 
 **1E · Greeter** (owns `desktop/greeter/**`; installing needs the user's sudo)
-- [ ] 1E.1 Esc clears `ui.greeter.password`, never the field over its binding. Test: scratch copy with `timeout 7 qs -p`.
+- [x] 1E.1 Esc clears `ui.greeter.password`, never the field over its binding. Test: scratch copy with `timeout 7 qs -p`.
   (HY-M16)
-- [ ] 1E.2 Reboot/poweroff ask once more. (HY minor)
+- [x] 1E.2 Reboot/poweroff ask once more. (HY minor)
 
 **1F · oblio-glass** (owns `desktop/glass/**`, the glass block of setup with 1G)
-- [ ] 1F.1 No exceptions in the render path: shader lookup returns optional, compile failure marks glass off. (GL-C1)
-- [ ] 1F.2 One `fbId()` helper returning optional, used everywhere. (GL-C2)
-- [ ] 1F.3 A cheap check restores any outstanding redirect at the end of the frame (simplification can't split the
+- [x] 1F.1 No exceptions in the render path: shader lookup returns optional, compile failure marks glass off. (GL-C1)
+- [x] 1F.2 One `fbId()` helper returning optional, used everywhere. (GL-C2)
+- [x] 1F.3 A cheap check restores any outstanding redirect at the end of the frame (simplification can't split the
   pair: 0.4). (GL-C3)
-- [ ] 1F.4 Stamp includes hyprland, aquamarine, hyprutils, hyprlang, hyprgraphics, hyprcursor; exact version match
+- [x] 1F.4 Stamp includes hyprland, aquamarine, hyprutils, hyprlang, hyprgraphics, hyprcursor; exact version match
   at load; setup live-loads only when `hyprctl version` equals the installed package. (GL-C4)
-- [ ] 1F.5 Geometry events off (one config line) until Phase 4 deletes the feature. (GL-M2 interim)
+- [x] 1F.5 Geometry events off (one config line) until Phase 4 deletes the feature. (GL-M2 interim)
 
 **1G · setup and dependencies** (owns `desktop/setup`, `base/packages/oblio-settings/oblio-*`)
-- [ ] 1G.1 One Hyprland reload per setup run: modules before `hyprland.lua`, autoreload off while copying, one
+- [x] 1G.1 One Hyprland reload per setup run: modules before `hyprland.lua`, autoreload off while copying, one
   `hyprctl reload` at the end. (HY-M11)
-- [ ] 1G.2 Declared dependencies: libnotify; btop or drop its bind; browser through the default handler. (HY-M14)
+- [x] 1G.2 Declared dependencies: libnotify; btop or drop its bind; browser through the default handler. (HY-M14)
 
 ### Phase 2: foundations (structure and shared pieces; no C++ yet)
 
@@ -3940,4 +3940,10 @@ desktop/glass/
 - 5 built-in presets; Oblio uses 1 (`pomme`, as the base).
 - Shader programs: up to 21 (1 default glass + up to 15 variants + blur + 4 contour). Oblio needs 2.
 - Shader lines behind unused feature switches: lens edge 101, focus light 32, frost 14, contour 73 (plus the ~150-line contour shaders).
-
+- 2026-12-04: Phase 1 done (all tasks, six lanes in worktrees, merged into main). Incidents: the laptop ran out of
+  memory once (the lint gate started one g++ per CPU in several lanes at once; fixed in 698b28b; lanes now run two at a
+  time) and the usage limit stopped the lanes twice; nothing was lost. Synced to the laptop: configerrors empty,
+  screenshot clean, glass "version check: match", settings.lua without stale blur rules, a live minimize/restore with
+  the epoch channel. Greeter needs the user's sudo install. Notes for later phases: 1F.1 contains render errors with
+  try/catch (Phase 4 replaces it); setup still restarts the shell every run, the manifest isn't atomic, stale greeter
+  files aren't removed (2.8); Quickshell logs a command that fails to start, passphrase included (3.2).

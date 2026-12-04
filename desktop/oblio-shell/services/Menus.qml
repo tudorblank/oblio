@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The shell's open menus (controls/Overlay.qml: settings, search, popovers). While one is open
 // Hyprland switches to the "oblio-menu" submap (binds.lua), where no keybind reaches the windows;
-// SUPER+Q there closes them.
+// SUPER+Q there closes them; Escape leaves the submap when the shell is gone (SUPER+SHIFT+R restarts it).
 pragma Singleton
 
 import QtQuick

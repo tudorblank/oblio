@@ -160,7 +160,7 @@ BarWidget {
                             width: net.width - 24 - connectButton.width - 8
                             password: true
                             placeholder: "Password"
-                            onEdited: v => { if (v) { Network.connect(net.modelData, v); list.asking = "" } }
+                            onEdited: v => { if (v) { Network.connect(net.modelData, v); reset(); list.asking = "" } }
                             onVisibleChanged: if (visible) focusInput()
                         }
                         Button {

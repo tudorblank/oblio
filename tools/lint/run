@@ -74,6 +74,9 @@ QMLLINT_KNOWN = [
     ("unresolved-type", re.compile(r'"(BluetoothAdapter|FileViewAdapter)"')),
     # UntypedObjectModel.values is a QObjectList, which qmllint can't resolve
     ("missing-property", re.compile(r'^Member "values" not found on type "UntypedObjectModel"')),
+    # Hyprland/_GlobalShortcuts' qmldir doesn't depend on Quickshell, where GlobalShortcut's base PostReloadHook is
+    ("import", re.compile(r'^PostReloadHook was not found')),
+    ("unresolved-type", re.compile(r'^Type GlobalShortcut is used but it is not resolved')),
 ]
 
 LUA_GLOBALS = set("""_G _VERSION assert collectgarbage dofile error getmetatable ipairs load loadfile next pairs

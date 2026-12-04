@@ -18,7 +18,7 @@
 --             arriving --done--> showing           the window shows under the picture
 --             showing --HOLD--> shown              shell: drop (the picture goes)
 --
--- The messages are in lib/channel.lua; windows/api.lua exposes the calls. Without XDG_RUNTIME_DIR
+-- The messages (leave, arrive, go, drop) are in lib/channel.lua; windows/api.lua exposes the calls. Without XDG_RUNTIME_DIR
 -- minimize and restore still work, without pictures; nothing survives a reload.
 
 require("lib.oblio")
@@ -95,8 +95,12 @@ local function phase(address, name)
     end, { timeout = deadline(name), type = "oneshot" })
 end
 
-local function rect(w)
-    return string.format("%d %d %d %d", w.at.x, w.at.y, w.size.x, w.size.y)
+-- how long the shell keeps a picture at most when nothing more comes (Lua finishes before): every
+-- phase left of a minimize or a restore, and HOLD again as a margin
+local function budget(names)
+    local total = ms(HOLD)
+    for _, name in ipairs(names) do total = total + deadline(name) end
+    return total
 end
 
 function fx.forget(address)
@@ -154,7 +158,7 @@ function fx.minimize(w)
     }
     table.insert(s.order, w.address)
     phase(w.address, "covering")
-    shell("leave", w.address, rect(w), tostring(w.active))
+    shell("leave", w.address, w.at.x, w.at.y, w.size.x, w.size.y, w.active == true, budget({ "covering", "leaving" }))
 end
 
 -- a placing window flies in once its picture is up and the layout has made room
@@ -246,7 +250,7 @@ function fx.restore(w)
         end
     end)
     local p = win(address)
-    if p then shell("arrive", address, rect(p)) end
+    if p then shell("arrive", address, p.at.x, p.at.y, p.size.x, p.size.y, budget({ "placing", "arriving", "showing" })) end
     if moves then
         hl.timer(function()
             if waits[address] then waits[address].layout = false; arrive(address); state.save() end

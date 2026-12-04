@@ -19,8 +19,9 @@ local RESIZE_STEP = 40
 local ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 0.3, 1.0, 3.0
 
 local function run(cmd) return hl.dsp.exec_cmd(cmd) end
--- the shell's menus (services/Menus.qml)
-local function shell(name) return hl.dsp.exec_cmd(oblio.qs .. " ipc call " .. name) end
+-- the shell's menus (services/Menus.qml), as Hyprland global shortcuts the shell listens to: no
+-- process per key
+local function shell(name) return hl.dsp.global("quickshell:oblio-" .. name) end
 
 -- restarts the shell by hand (a crashed or stuck one): stops only this config's qs, waits for it,
 -- starts it again; also leaves the menu submap a gone shell can't close
@@ -61,8 +62,8 @@ local binds = {
     { "MOD + Return", run(terminal), "terminal" },
     { "MOD + E",      run(files),    "files" },
     { "MOD + W",      run(browser),  "web browser" },
-    { "MOD + R",      shell("search toggle"),   "search" },
-    { "MOD + I",      shell("settings toggle"), "settings" },
+    { "MOD + R",      shell("search"),   "search" },
+    { "MOD + I",      shell("settings"), "settings" },
 
     -- windows
     { "MOD + Q",           hl.dsp.window.close(), "close the window" },
@@ -167,7 +168,7 @@ bind_all(binds, "")
 hl.define_submap("oblio-menu", function()
     local function close()
         hl.dispatch(hl.dsp.submap("reset"))
-        hl.exec_cmd(oblio.qs .. " ipc call menus close")
+        hl.dispatch(shell("close"))
     end
     bind_all({
         { "MOD + Q", close, "close the menu" },

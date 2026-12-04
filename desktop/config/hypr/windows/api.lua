@@ -1,8 +1,11 @@
--- The windows' entry points: what the binds (binds.lua) and the shell (services/Windows.qml, over
--- Hyprland's socket) call, and Hyprland's window events. Every call saves the state when it's done.
+-- The windows' entry points: what the binds (binds.lua) and the shell call, and Hyprland's window
+-- events. Every call saves the state when it's done.
 --   oblio.minimize(w?) restore(w) restore_last() focus(address) toggle_app(addresses) close(addresses)
 --   oblio.toggle_desktop() toggle_mode() ready(address, way) done(address, way)
 --   oblio.desktop_keys(on) desktop_click()   (not saved: see windows/focus.lua)
+-- The shell (services/Windows.qml, over Hyprland's socket) calls only oblio.call(1, verb, ...): the
+-- version, the verb and every argument are checked here first (CALLS); a call that doesn't fit is
+-- refused with an error, which comes back as the dispatch's reply.
 
 require("lib.oblio")
 local state = require("lib.state")
@@ -90,6 +93,40 @@ api("done", fx.done)
 
 function oblio.desktop_keys(on) focus.desktop_keys = on == true end
 oblio.desktop_click = focus.desktop_click
+
+-- what the shell may call, version 1, and its arguments
+local function address(v) return type(v) == "string" and v:match("^0x%x+$") ~= nil end
+local function addresses(v)
+    if type(v) ~= "table" then return false end
+    for _, a in ipairs(v) do if not address(a) then return false end end
+    return true
+end
+local function way(v) return v == "out" or v == "in" end
+local function boolean(v) return type(v) == "boolean" end
+local function text(v) return type(v) == "string" and v ~= "" end
+local function rule(v) return type(v) == "table" end
+local function seconds(v) return math.type(v) == "integer" and v > 0 end
+local CALLS = {
+    toggle_app = { addresses }, focus = { address }, restore = { address }, close = { addresses },
+    ready = { address, way }, done = { address, way }, desktop_keys = { boolean },
+    display_try = { text, rule, rule, seconds }, display_keep = { text }, display_revert = {},
+}
+
+function oblio.call(version, verb, ...)
+    local function refuse(why)
+        print("oblio.call: " .. why)
+        error("oblio.call: " .. why, 0)
+    end
+    if version ~= 1 then refuse("version " .. tostring(version) .. " is not 1") end
+    local spec = CALLS[verb]
+    if not spec then refuse("unknown verb " .. tostring(verb)) end
+    local args = table.pack(...)
+    if args.n ~= #spec then refuse(verb .. " takes " .. #spec .. " arguments, not " .. args.n) end
+    for i, check in ipairs(spec) do
+        if not check(args[i]) then refuse(verb .. ": argument " .. i .. " doesn't fit (" .. tostring(args[i]) .. ")") end
+    end
+    return oblio[verb](table.unpack(args, 1, args.n))
+end
 
 -- the app's own minimize button, or a dock/taskbar asking (wlr foreign-toplevel)
 hl.on("window.minimize", function(w, minimized)

@@ -17,6 +17,8 @@ require("windows.focus")
 require("windows.mode")
 require("windows.fx")
 require("windows.api")
+-- Settings > Display's tries (it needs apply.lua's appliers only when called)
+require("modules.display")
 require("modules.binds")
 require("modules.autostart")
 

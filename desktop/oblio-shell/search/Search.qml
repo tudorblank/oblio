@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Search (SUPER+R, or `qs -p ~/.config/oblio-shell ipc call search toggle`): a pill that opens a
+// Search (SUPER+R, or `qs -p ~/.config/oblio-shell ipc call menus request search toggle`): a pill that opens a
 // little way down the focused screen and widens as you type, with the apps that match in a card
 // under it. Up and Down (or Tab) pick, Enter opens, Escape or a click outside closes. Its look is
 // the "search" part's style, its size and place its options (services/Parts.qml).
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.services
 import qs.controls
 
@@ -43,12 +42,6 @@ Scope {
         if (Apps.launch(entry)) close()
     }
 
-    IpcHandler {
-        target: "search"
-        function toggle(): void { root.toggle() }
-        function open(): void { root.open() }
-        function close(): void { root.close() }
-    }
     Connections {
         target: Menus
         function onRequested(part, action, arg) {

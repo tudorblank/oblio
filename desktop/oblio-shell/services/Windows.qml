@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The shell's side of Hyprland's windows.lua: every window action the shell asks for goes through
-// here, and so does its half of minimize and restore. windows.lua owns the windows, their phases
-// and every timing; the shell only draws (dock/Genie.qml) and reports back. Messages from
-// windows.lua arrive as lines in $XDG_RUNTIME_DIR/oblio-fx (watched, so they take a millisecond,
-// not a process start), each "EPOCH SEQ VERB ARGS": EPOCH is new with every Lua state (a config
-// reload), SEQ counts 1, 2, ... within it. A line is taken once: an epoch not seen before starts
-// over, lines of an epoch already left are old. The verbs:
-//   leave ADDR X Y W H ACTIVE  put a picture of the window exactly over it; report ready
-//   arrive ADDR X Y W H        the window is coming back, invisible, to this place: ready a picture
-//                              of it, unseen in the dock icon; report ready
-//   go ADDR MS                 fly the picture (into the dock, or out of it into the window's
-//                              place) in MS; report done
-//   drop ADDR                  the picture goes
-//   keys                       a window takes focus: the desktop lets go of the keyboard
-// Calls and reports go straight to Hyprland's socket. Reports carry the flight's way (out | in),
-// so one about a dropped flight can't finish the next. Rects are in layout coordinates.
+// The shell's side of Hyprland's windows/ modules: every window action the shell asks for goes
+// through here, and so does its half of minimize and restore. Lua owns the windows, their phases
+// and every timing; the shell only draws (dock/Genie.qml) and reports back.
+//   Shell -> Lua: call(verb, args) = oblio.call(1, verb, ...) over Hyprland's socket, the only way
+//     (windows/api.lua checks every argument). Reports carry the flight's way (out | in), so one
+//     about a dropped flight can't finish the next.
+//   Lua -> shell: lines in $XDG_RUNTIME_DIR/oblio-fx (watched: a millisecond, not a process start),
+//     channel version 1, specified in hypr/lib/channel.lua: "oblio1 EPOCH SEQ VERB ARGS". Each line
+//     is taken once; the file is read on from where the last read stopped, and from the start when
+//     it started over (its first line changed). A line that doesn't fit the spec is logged and skipped.
+// Fails: without XDG_RUNTIME_DIR nothing arrives (no animations, a warning); calls still work.
+// Reload: a new shell takes the file as it is as old and tells Lua again whether the desktop has the
+// keys; Hyprland's config reloads start a new epoch, which the reader follows.
 pragma Singleton
 
 import QtQuick
@@ -26,20 +23,23 @@ Singleton {
 
     readonly property string minimizedWorkspace: "special:minimized"
 
-    signal leaving(string address, rect from, bool active)
-    signal arriving(string address, rect to)
+    signal leaving(string address, rect from, bool active, int deadline)
+    signal arriving(string address, rect to, int deadline)
     signal going(string address, int duration)
     signal dropped(string address)
     signal keysTaken()
+    // a monitor change in Lua (modules/display.lua): state "trying" (seconds left), "kept", "reverted"
+    signal display(string key, string state, int seconds)
 
-    // a toplevel's address as windows.lua takes it
+    // a toplevel's address as Lua takes it
     function address(t) { return t.address.startsWith("0x") ? t.address : "0x" + t.address }
     function isMinimized(t) { return t.workspace !== null && t.workspace.name === minimizedWorkspace }
 
-    function call(fn: string, args: var): void { Hypr.call("oblio." + fn, args) }
+    readonly property int version: 1
+    function call(verb: string, args: var): void { Hypr.call("oblio.call", [root.version, verb].concat(Array.from(args))) }
     function list(toplevels): var { return Array.from(toplevels).map(t => address(t)) }
 
-    // the dock's left click on a running app; see windows.lua
+    // the dock's left click on a running app; see windows/api.lua
     function toggleApp(toplevels) { call("toggle_app", [list(toplevels)]) }
     function focus(t) { call("focus", [address(t)]) }
     function restore(t) { call("restore", [address(t)]) }
@@ -47,7 +47,7 @@ Singleton {
     // whether the desktop (desktop/DesktopWindow.qml) has the keyboard: a click on the active window
     // then gives it back. Desktop.qml says it on every change; sent only when it differs, once at
     // the start (a shell that restarted while the desktop had the keys) and after a reload
-    // (windows.lua starts over)
+    // (Lua starts over)
     property bool desktopHasKeys: false
     function desktopKeys(on) {
         if (!!on === desktopHasKeys) return
@@ -62,41 +62,75 @@ Singleton {
     function ready(address, way) { call("ready", [address, way]) }
     function done(address, way) { call("done", [address, way]) }
 
-    // the epoch and the last message handled in it; -1 until the file is first read (what's in it
-    // then is old); every epoch met so far
+    // the channel's verbs and how many arguments each has (hypr/lib/channel.lua)
+    readonly property var arity: ({ epoch: 1, leave: 7, arrive: 6, go: 2, drop: 1, keys: 0, display: 3 })
+    readonly property var addressed: ["leave", "arrive", "go", "drop"]
+
+    // the epoch and the last message handled in it; every epoch met so far. offset: how much of the
+    // file is read (-1 until the first read: what's in it then is old); head: its first line then
     property string epoch: ""
     property int last: -1
     property var epochs: ({})
+    property int offset: -1
+    property string head: ""
 
-    function read(text) {
-        const lines = text.split("\n").map(l => l.split(" ")).filter(f => f.length > 2 && /^[0-9]+$/.test(f[1]))
-        if (last < 0) {
-            for (const f of lines) epochs[f[0]] = true
-            const f = lines[lines.length - 1]
-            epoch = f ? f[0] : ""
-            last = f ? parseInt(f[1]) : 0
-            return
-        }
-        for (const f of lines) {
-            if (f[0] !== epoch) {
-                if (epochs[f[0]]) continue
-                epochs[f[0]] = true
-                epoch = f[0]
-                last = 0
+    function bad(line: string, why: string): void { console.warn("Windows: channel line skipped (" + why + "):", line) }
+
+    function read(text: string): void {
+        const first = text.slice(0, text.indexOf("\n") + 1)
+        if (offset < 0 || text.length < offset || first !== head) {
+            const fresh = offset < 0
+            offset = 0
+            head = first
+            if (fresh) {
+                // all old: only where things stand
+                for (const l of text.split("\n")) {
+                    const f = l.split(" ")
+                    if (f[0] !== "oblio1" || f.length < 4) continue
+                    epochs[f[1]] = true
+                    const seq = parseInt(f[2])
+                    last = f[1] === epoch ? Math.max(last, seq) : seq
+                    epoch = f[1]
+                }
+                if (last < 0) last = 0
+                offset = text.lastIndexOf("\n") + 1
+                return
             }
-            const seq = parseInt(f[1])
-            if (seq <= last) continue
-            last = seq
-            const n = i => parseInt(f[i])
-            if (f[2] === "leave") leaving(f[3], Qt.rect(n(4), n(5), n(6), n(7)), f[8] === "true")
-            else if (f[2] === "arrive") arriving(f[3], Qt.rect(n(4), n(5), n(6), n(7)))
-            else if (f[2] === "go") going(f[3], n(4))
-            else if (f[2] === "drop") dropped(f[3])
-            else if (f[2] === "keys") keysTaken()
         }
+        const end = text.lastIndexOf("\n") + 1
+        if (end <= offset) return
+        const lines = text.slice(offset, end).split("\n")
+        offset = end
+        for (const l of lines) if (l) take(l)
     }
 
-    // without a runtime dir windows.lua sends nothing (and says so in Hyprland's log)
+    function take(line: string): void {
+        const f = line.split(" ")
+        if (f[0] !== "oblio1") return bad(line, "not version 1")
+        const verb = f[3], args = f.slice(4)
+        if (!(verb in arity)) return bad(line, "unknown verb")
+        if (args.length !== arity[verb]) return bad(line, "arguments")
+        if (!/^[0-9]+$/.test(f[2])) return bad(line, "sequence")
+        if (addressed.includes(verb) && !/^0x[0-9a-f]+$/.test(args[0])) return bad(line, "address")
+        if (f[1] !== epoch) {
+            if (epochs[f[1]]) return
+            epochs[f[1]] = true
+            epoch = f[1]
+            last = 0
+        }
+        const seq = parseInt(f[2])
+        if (seq <= last) return
+        last = seq
+        const n = i => parseInt(args[i])
+        if (verb === "leave") leaving(args[0], Qt.rect(n(1), n(2), n(3), n(4)), args[5] === "1", n(6))
+        else if (verb === "arrive") arriving(args[0], Qt.rect(n(1), n(2), n(3), n(4)), n(5))
+        else if (verb === "go") going(args[0], n(1))
+        else if (verb === "drop") dropped(args[0])
+        else if (verb === "keys") keysTaken()
+        else if (verb === "display") display(decodeURIComponent(args[0]), args[1], n(2))
+    }
+
+    // without a runtime dir Lua sends nothing (and says so in Hyprland's log)
     readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") ?? ""
     Component.onCompleted: {
         if (!runtime) console.warn("Windows: XDG_RUNTIME_DIR is not set, no window animations")
@@ -108,6 +142,6 @@ Singleton {
         watchChanges: true
         onFileChanged: reload()
         onLoaded: root.read(text())
-        onLoadFailed: if (root.last < 0) root.last = 0
+        onLoadFailed: if (root.offset < 0) { root.offset = 0; root.last = 0 }
     }
 }

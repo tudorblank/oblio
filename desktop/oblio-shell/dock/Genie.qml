@@ -3,6 +3,8 @@
 // (services/Windows.qml says who does what). A live picture of the window, over everything,
 // between where the window is and its app's icon. The side across the dock gathers in a little
 // ahead of the move towards it: a light magic lamp.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
@@ -24,13 +26,13 @@ Scope {
         const cx = r.x + r.width / 2, cy = r.y + r.height / 2
         return cx >= screen.x && cx < screen.x + screen.width && cy >= screen.y && cy < screen.y + screen.height
     }
-    function start(kind, address, r, active) {
+    function start(kind, address, r, active, deadline) {
         if (!onScreen(r)) return
         for (let i = flights.count - 1; i >= 0; i--)
             if (flights.get(i).address === address) flights.remove(i)
         const icon = dock.iconRect(address)
         flights.append({
-            kind: kind, address: address, active: active,
+            kind: kind, address: address, active: active, deadline: deadline,
             wx: r.x - screen.x, wy: r.y - screen.y, ww: r.width, wh: r.height,
             ix: icon.x, iy: icon.y, iw: icon.width, ih: icon.height,
         })
@@ -38,8 +40,8 @@ Scope {
 
     Connections {
         target: Windows
-        function onLeaving(address, from, active) { fx.start("out", address, from, active) }
-        function onArriving(address, to) { fx.start("in", address, to, true) }
+        function onLeaving(address, from, active, deadline) { fx.start("out", address, from, active, deadline) }
+        function onArriving(address, to, deadline) { fx.start("in", address, to, true, deadline) }
     }
 
     // always mapped, as an empty 1x1 surface while nothing flies: Hyprland fades in every layer
@@ -68,6 +70,7 @@ Scope {
                 required property string kind
                 required property string address
                 required property bool active
+                required property int deadline
                 required property real wx
                 required property real wy
                 required property real ww
@@ -101,16 +104,22 @@ Scope {
                 // inside it, not on top of it
                 opacity: Styles.appOpacity(toplevel?.wayland?.appId) * (p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3)
 
-                // one frame after the picture is up, tell windows.lua; it answers with go
-                onShownChanged: if (shown) settle.restart()
-                Timer {
-                    id: settle
-                    interval: 16
-                    onTriggered: {
+                // once the picture is up, the next frame on screen has it: then tell Lua; it answers with go.
+                // A frame is asked for, in case nothing else changes (no picture)
+                onShownChanged: if (shown && Window.window) Window.window.update()
+                Connections {
+                    target: flight.shown && !flight.reported ? flight.Window.window : null
+                    function onFrameSwapped() {
                         if (flight.reported) return
                         flight.reported = true
                         Windows.ready(flight.address, flight.kind)
                     }
+                }
+                // Lua finishes a flight long before this (windows/fx.lua); a picture never outlives it
+                Timer {
+                    running: true
+                    interval: Math.max(1, flight.deadline)
+                    onTriggered: flights.remove(flight.index)
                 }
                 Connections {
                     target: Windows
@@ -121,6 +130,7 @@ Scope {
                     }
                     function onDropped(address) { if (address === flight.address) flights.remove(flight.index) }
                 }
+                // a window that gives no picture (yet) flies as its border only, after this long
                 Timer {
                     id: noPicture
                     property bool fired: false
@@ -138,7 +148,7 @@ Scope {
                     onFinished: {
                         Windows.done(flight.address, flight.kind)
                         // arriving: the picture, a live copy exactly over the window that takes no
-                        // clicks, stays until windows.lua drops it (the window fades in under it)
+                        // clicks, stays until Lua drops it (the window fades in under it)
                         if (flight.kind === "out") flights.remove(flight.index)
                     }
                 }

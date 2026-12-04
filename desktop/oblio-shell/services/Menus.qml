@@ -2,11 +2,14 @@
 // The shell's open menus (controls/Overlay.qml: settings, search, popovers). While one is open
 // Hyprland switches to the "oblio-menu" submap (binds.lua), where no keybind reaches the windows;
 // SUPER+Q there closes them; Escape leaves the submap when the shell is gone (SUPER+SHIFT+R restarts it).
+// The menu keys (binds.lua) arrive as Hyprland global shortcuts (quickshell:oblio-NAME): no process
+// per key. The one IPC surface for menus is here too: `qs -p ~/.config/oblio-shell ipc call menus ...`.
 pragma Singleton
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -29,6 +32,22 @@ Singleton {
     onAnyChanged: submap(any ? "oblio-menu" : "reset")
     // a shell that restarted with a menu open
     Component.onCompleted: submap("reset")
+
+    GlobalShortcut {
+        name: "oblio-search"
+        description: "Search"
+        onPressed: root.request("search", "toggle")
+    }
+    GlobalShortcut {
+        name: "oblio-settings"
+        description: "Settings"
+        onPressed: root.request("settings", "toggle")
+    }
+    GlobalShortcut {
+        name: "oblio-close"
+        description: "Close the shell's menus"
+        onPressed: root.closeAll()
+    }
 
     IpcHandler {
         target: "menus"

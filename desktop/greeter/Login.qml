@@ -17,6 +17,8 @@ Item {
     property bool reveal: false
     // the open list: "sessions", "users" or ""
     property string menu: ""
+    // "reboot" or "poweroff": clicked once, a second click within a few seconds does it
+    property string armed: ""
 
     readonly property var icons: ({
         lock: "\u{f033e}", eye: "\u{f0208}", eyeOff: "\u{f0209}", go: "\u{f0054}", restart: "\u{f0709}",
@@ -24,6 +26,18 @@ Item {
     })
 
     function closeMenu() { menu = ""; field.forceActiveFocus() }
+
+    function power(what) {
+        if (armed !== what) { armed = what; disarm.restart(); return }
+        armed = ""
+        Quickshell.execDetached(["systemctl", what])
+    }
+
+    Timer {
+        id: disarm
+        interval: 4000
+        onTriggered: ui.armed = ""
+    }
 
     SystemClock {
         id: clock
@@ -37,13 +51,15 @@ Item {
         property string label
         property string trailing
         property bool open: false
+        property bool danger: false
+        readonly property color ink: danger ? ui.t.danger : ui.t.text
         signal clicked()
         implicitWidth: label ? row.implicitWidth + 26 : ui.t.control
         implicitHeight: ui.t.control
         radius: height / 2
         color: area.containsMouse || open ? ui.t.hover : "transparent"
         border.width: 1
-        border.color: open ? Qt.rgba(ui.t.accent.r, ui.t.accent.g, ui.t.accent.b, 0.6) : ui.t.border
+        border.color: danger ? ink : open ? Qt.rgba(ui.t.accent.r, ui.t.accent.g, ui.t.accent.b, 0.6) : ui.t.border
 
         Behavior on color { ColorAnimation { duration: 140 } }
 
@@ -55,7 +71,7 @@ Item {
                 visible: chip.icon !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 text: chip.icon
-                color: ui.t.text
+                color: chip.ink
                 font.family: ui.t.iconFont
                 font.pixelSize: 14
             }
@@ -63,7 +79,7 @@ Item {
                 visible: chip.label !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 text: chip.label
-                color: ui.t.text
+                color: chip.ink
                 font.family: ui.t.font
                 font.pixelSize: 12
                 font.weight: Font.Medium
@@ -330,7 +346,7 @@ Item {
                     text: ui.greeter.password
                     onTextChanged: ui.greeter.password = text
                     onAccepted: ui.greeter.login()
-                    Keys.onEscapePressed: { text = ""; ui.menu = "" }
+                    Keys.onEscapePressed: { ui.greeter.password = ""; ui.menu = ""; ui.armed = "" }
                     Component.onCompleted: forceActiveFocus()
 
                     Text {
@@ -441,8 +457,18 @@ Item {
                     id: powerRow
                     anchors.right: parent.right
                     spacing: 8
-                    Chip { icon: ui.icons.restart; label: "Restart"; onClicked: Quickshell.execDetached(["systemctl", "reboot"]) }
-                    Chip { icon: ui.icons.power; label: "Shut down"; onClicked: Quickshell.execDetached(["systemctl", "poweroff"]) }
+                    Chip {
+                        icon: ui.icons.restart
+                        label: danger ? "Click again" : "Restart"
+                        danger: ui.armed === "reboot"
+                        onClicked: ui.power("reboot")
+                    }
+                    Chip {
+                        icon: ui.icons.power
+                        label: danger ? "Click again" : "Shut down"
+                        danger: ui.armed === "poweroff"
+                        onClicked: ui.power("poweroff")
+                    }
                 }
             }
         }

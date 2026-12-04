@@ -54,7 +54,8 @@ Singleton {
         id: debounce
         interval: 250
         onTriggered: {
-            if (apply.running) return restart()
+            // the theme from the settings file, not the defaults before it's read
+            if (apply.running || !Settings.ready) return restart()
             apply.environment = root.env
             apply.running = true
         }

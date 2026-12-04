@@ -158,10 +158,11 @@ Singleton {
 
     // changes: each works on a copy and saves it whole
     function newUid(kind) { return kind + "-" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36) }
-    function change(fn) {
+    function change(fn, preview) {
         const l = JSON.parse(JSON.stringify(islands))
         const r = fn(l)
-        Settings.set("barWidgets", l)
+        if (preview) Settings.preview("barWidgets", l)
+        else Settings.set("barWidgets", l)
         return r
     }
     function add(island, type) {
@@ -211,8 +212,9 @@ Singleton {
             l.splice(index > at ? index - 1 : index, 0, l.splice(at, 1)[0])
         })
     }
-    function setSpacing(uid, px) {
-        change(l => { const i = l.find(i => i.uid === uid); if (i) i.spacing = px })
+    // preview: shown, not saved yet (a slider's drag)
+    function setSpacing(uid, px, preview) {
+        change(l => { const i = l.find(i => i.uid === uid); if (i) i.spacing = px }, preview)
     }
     function setStyle(uid, style) {
         change(l => { const i = l.find(i => i.uid === uid); if (i) i.style = style })

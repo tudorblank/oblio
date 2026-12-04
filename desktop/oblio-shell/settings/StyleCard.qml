@@ -35,13 +35,16 @@ Rectangle {
         property real step: 1
         property int decimals: 0
         property string unit: ""
+        function put(v, preview) { card.set({ [key]: decimals ? Number(v.toFixed(decimals)) : Math.round(v) }, preview) }
         ValueSlider {
             from: row.from; to: row.to; step: row.step; decimals: row.decimals; unit: row.unit
             value: card.style[row.key]
-            onMoved: v => card.set({ [row.key]: row.decimals ? Number(v.toFixed(row.decimals)) : Math.round(v) })
+            onMoved: v => row.put(v, true)
+            onCommitted: v => row.put(v, false)
         }
     }
-    function set(changes) { Styles.set(uid, changes) }
+    // preview: shown while a slider moves, saved when it's let go
+    function set(changes, preview) { Styles.set(uid, changes, preview) }
 
     width: parent ? parent.width : 0
     height: rows.implicitHeight
@@ -254,7 +257,8 @@ Rectangle {
             ValueSlider {
                 from: 0; to: 100; unit: "%"
                 value: card.style.opacity
-                onMoved: v => card.set({ opacity: Math.round(v) })
+                onMoved: v => card.set({ opacity: Math.round(v) }, true)
+                onCommitted: v => card.set({ opacity: Math.round(v) })
             }
         }
 

@@ -397,7 +397,8 @@ Item {
                             to: 32
                             unit: " px"
                             value: laneRow.island?.spacing ?? 0
-                            onMoved: v => BarWidgets.setSpacing(laneRow.modelData, Math.round(v))
+                            onMoved: v => BarWidgets.setSpacing(laneRow.modelData, Math.round(v), true)
+                            onCommitted: v => BarWidgets.setSpacing(laneRow.modelData, Math.round(v))
                         }
                     }
                 }

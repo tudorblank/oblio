@@ -16,6 +16,8 @@ Singleton {
 
     property bool available: false
     property string status: "Checking"
+    // the first look is done (or hyprctl never answered): available is the real answer
+    property bool probed: false
 
     Process {
         id: probe
@@ -28,12 +30,18 @@ Singleton {
                 const paused = p && /^Paused/.test(p.description ?? "")
                 root.status = !p ? "oblio-glass isn't loaded" : paused ? p.description : ""
                 root.available = !!p && !paused
+                root.probed = true
                 root.sent = ({})
                 root.changed()
             }
         }
     }
     Component.onCompleted: probe.running = true
+    Timer {
+        running: !root.probed
+        interval: 3000
+        onTriggered: root.probed = true
+    }
     // a reload can load, pause or drop the plugin
     Connections {
         target: Hyprland

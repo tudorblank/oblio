@@ -13,6 +13,8 @@ Item {
     property string unit: ""
     property bool muted: false          // drawn grey, still solid and movable
     signal moved(real value)
+    // the pointer let go after moving it: the value to keep
+    signal committed(real value)
 
     readonly property real frac: Math.max(0, Math.min(1, (value - from) / (to - from)))
 
@@ -69,11 +71,16 @@ Item {
             function pick(mx) {
                 const f = Math.max(0, Math.min(1, (mx - 6 - knob.width / 2) / (track.width - knob.width)))
                 const v = Number((s.from + Math.round(f * (s.to - s.from) / s.step) * s.step).toFixed(s.decimals))
-                if (v !== s.value) s.moved(v)
+                if (v === s.value) return
+                changed = true
+                s.moved(v)
             }
+            property bool changed: false
 
-            onPressed: m => pick(m.x)
+            onPressed: m => { changed = false; pick(m.x) }
             onPositionChanged: m => { if (pressed) pick(m.x) }
+            onReleased: if (changed) s.committed(s.value)
+            onCanceled: if (changed) s.committed(s.value)
         }
     }
 

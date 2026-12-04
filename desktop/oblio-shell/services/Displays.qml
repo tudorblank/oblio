@@ -46,7 +46,10 @@ Singleton {
         const i = monitors.findIndex(m => key(m) === selectedKey)
         if (i >= 0) selected = i
     }
-    onPendingChanged: if (!pending) discard()
+    onPendingChanged: if (!pending) {
+        discard()
+        secondsLeft = 0
+    }
 
     function refresh() { refreshTimer.restart() }
 

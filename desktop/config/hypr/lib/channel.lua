@@ -60,6 +60,15 @@ function channel.word(s)
     return (tostring(s):gsub("[^%w%-%._~:]", function(c) return string.format("%%%02X", c:byte()) end))
 end
 
+-- the file exists from the start (the shell watches it), with its epoch line
+if FILE then
+    local f = io.open(FILE, "a")
+    if f then
+        if f:seek("end") == 0 then f:write(line(0, "epoch", { restarts })) end
+        f:close()
+    end
+end
+
 function channel.send(verb, ...)
     local args = table.pack(...)
     if channel.ARITY[verb] ~= args.n then

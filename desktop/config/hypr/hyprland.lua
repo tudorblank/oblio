@@ -20,5 +20,9 @@ local settings = (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.confi
 local f = io.open(settings)
 if f then
     f:close()
-    pcall(dofile, settings)
+    local ok, err = pcall(dofile, settings)
+    if not ok then
+        print("oblio: settings.lua failed: " .. tostring(err))
+        hl.notification.create({ text = "Oblio settings could not be loaded: " .. tostring(err), timeout = 15000, icon = "warn" })
+    end
 end

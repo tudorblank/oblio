@@ -6,6 +6,8 @@
 #   oblio-desktop --greeter       also replace another login manager (SDDM, GDM, ...)
 #   oblio-desktop --update [SHA]  no questions, the given commit or the newest (oblio-update)
 #   oblio-desktop --latest        prints the newest commit (empty when GitHub can't be reached)
+#   oblio-desktop --rebuild       builds again what the installed desktop builds for this system,
+#                                 when what it depends on changed (oblio-update, after pacman)
 # OBLIO_SOURCE=<tarball url> installs from somewhere else (tests).
 
 set -euo pipefail
@@ -18,16 +20,27 @@ latest() {
         "https://api.github.com/repos/$repo/commits/main" 2>/dev/null | grep -xE '[0-9a-f]{40}' || true
 }
 
+# the installed desktop's own source, kept by its setup
+rebuild() {
+    local src="${XDG_DATA_HOME:-$HOME/.local/share}/oblio-desktop/src"
+    if [[ ! -x $src/setup ]]; then
+        echo "Oblio's desktop keeps no source here yet; the next desktop update brings it."
+        return 0
+    fi
+    "$src/setup" --rebuild
+}
+
 update=0 commit="" args=()
 while (( $# )); do
     case $1 in
         --greeter) args+=(--greeter) ;;
         --latest) latest; exit 0 ;;
+        --rebuild) [[ $EUID != 0 ]] || { echo "error: run as your normal user, not root" >&2; exit 1; }; rebuild; exit ;;
         --update)
             update=1
             if [[ ${2:-} =~ ^[0-9a-f]{40}$ ]]; then commit=$2; shift; fi
             ;;
-        *) echo "usage: oblio-desktop [--greeter] [--update [COMMIT]] | --latest" >&2; exit 1 ;;
+        *) echo "usage: oblio-desktop [--greeter] [--update [COMMIT]] | --latest | --rebuild" >&2; exit 1 ;;
     esac
     shift
 done

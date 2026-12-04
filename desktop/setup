@@ -8,6 +8,8 @@
 #                            desktop/oblio-shell/ to ~/.config/oblio-shell
 #   desktop/setup --greeter  make Oblio's login screen the login manager even when
 #                            another one (SDDM, GDM, ...) is already set up
+#   desktop/setup --rebuild  only build again what is built for this system (glass), when what it
+#                            depends on changed (oblio-desktop --rebuild, after a system update)
 #
 # Every file in desktop/config/ lands at the same path under ~/.config; one you edited since
 # the last install is kept as NAME.bak.DATE first. Your own changes from the settings panel
@@ -25,15 +27,24 @@ red=$'\e[1;31m' bold=$'\e[1m' off=$'\e[0m'
 msg() { printf '%s==>%s %s%s%s\n' "$red" "$off" "$bold" "$*" "$off"; }
 die() { printf '%serror:%s %s\n' "$red" "$off" "$*" >&2; exit 1; }
 
-greeter=0
+greeter=0 rebuild=0
 for arg; do
     case $arg in
         --greeter) greeter=1 ;;
+        --rebuild) rebuild=1 ;;
         *) die "unknown option: $arg" ;;
     esac
 done
 
 [[ $EUID != 0 ]] || die "run as your normal user, not root"
+
+# inside a running Hyprland: no reload per copied file, one at the end
+live=0
+[[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null && live=1
+# what changed in this run, and whether a build failed
+hypr_changed=0 shell_changed=0 fonts_changed=0 icons_changed=0 failed=0
+# the source of the installed desktop, kept for oblio-desktop --rebuild
+src_copy="$data/oblio-desktop/src"
 
 packages=(
     hyprland                     # compositor (pulls in XWayland)
@@ -73,30 +84,23 @@ packages=(
     ttf-nerd-fonts-symbols       # icons in the shell
     gcc make pkgconf             # build Oblio's glass (a Hyprland plugin) for this Hyprland
 )
-# browser: Oblio's is Zen, from the CachyOS repos (not on other systems: there your own default
-# browser is used)
-browser=""
-if pacman -Si zen-browser-bin &>/dev/null; then packages+=(zen-browser-bin); browser=zen.desktop; fi
 
-mapfile -t missing < <(pacman -T "${packages[@]}" || true)
-if (( ${#missing[@]} )); then
-    msg "Installing packages"
-    # from the package lists of the last update, so nothing running (Hyprland) is upgraded under you;
-    # a full update only when those lists are too old (they point at files the mirrors removed)
-    sudo pacman -S --needed --noconfirm "${missing[@]}" || sudo pacman -Syu --needed --noconfirm "${missing[@]}"
-fi
-# Zen becomes the default browser only when there is none yet
-if [[ -n $browser && -z $(xdg-settings get default-web-browser 2>/dev/null) ]]; then
-    xdg-settings set default-web-browser "$browser" 2>/dev/null || true
-fi
+step_packages() {
+    browser=""
+    if pacman -Si zen-browser-bin &>/dev/null; then packages+=(zen-browser-bin); browser=zen.desktop; fi
 
-# checksums of the config files setup installed last time, to tell your edits from
-# Oblio's own older versions
-manifest="$state/installed.sha256"
-declare -A installed=()
-if [[ -f $manifest ]]; then
-    while read -r sum path; do installed[$path]=$sum; done < "$manifest"
-fi
+    mapfile -t missing < <(pacman -T "${packages[@]}" || true)
+    if (( ${#missing[@]} )); then
+        msg "Installing packages"
+        # from the package lists of the last update, so nothing running (Hyprland) is upgraded under you;
+        # a full update only when those lists are too old (they point at files the mirrors removed)
+        sudo pacman -S --needed --noconfirm "${missing[@]}" || sudo pacman -Syu --needed --noconfirm "${missing[@]}"
+    fi
+    # Zen becomes the default browser only when there is none yet
+    if [[ -n $browser && -z $(xdg-settings get default-web-browser 2>/dev/null) ]]; then
+        xdg-settings set default-web-browser "$browser" 2>/dev/null || true
+    fi
+}
 
 # copies SRC to DST. An identical DST is left alone (no needless Hyprland reload); a file you
 # changed since setup installed it is kept as DST.bak.DATE. Sets copied=1 when it wrote DST
@@ -175,57 +179,64 @@ build_component() {
 # installed Hyprland and its libraries exactly. Hyprland loads it when it starts (modules/glass.lua);
 # without it glass styles draw as blur
 glass="$data/oblio-glass"
-build_component glass "$here/glass" \
-    "hyprland aquamarine hyprutils hyprlang hyprgraphics hyprcursor /usr/include/hyprland/src/version.h" "$glass" \
-    || printf 'Oblio'"'"'s glass did not build (log: %s): glass styles draw as blur\n' "$state/build-glass.log" >&2
+step_builds() {
+    build_component glass "$here/glass" \
+        "hyprland aquamarine hyprutils hyprlang hyprgraphics hyprcursor /usr/include/hyprland/src/version.h" "$glass" \
+        || { failed=1; printf 'Oblio'"'"'s glass did not build (log: %s): %s\n' "$state/build-glass.log" \
+            "$( [[ -f $glass/oblio-glass.so ]] && echo 'the previous build stays in use' || echo 'glass styles draw as blur')" >&2; }
+}
 
-msg "Copying Oblio's desktop files into $cfg"
-# the shell goes as a whole folder, so files removed from it don't linger (it's Oblio's
-# program, not your config: replaced, never backed up)
-copied=0
-place "$here/oblio-shell" "$cfg/oblio-shell"
-shell_changed=$copied
-# sorted, hyprland.lua last: it requires the modules, so it never runs with one missing
-mapfile -d '' configs < <(find "$here/config" -type f ! -path "$here/config/hypr/hyprland.lua" -print0 \
-    | LC_ALL=C sort -z)
-[[ -f $here/config/hypr/hyprland.lua ]] && configs+=("$here/config/hypr/hyprland.lua")
-# inside a running Hyprland: no reload per copied file, one at the end
-live=0
-[[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null && live=1
-hypr_changed=0
-declare -A current=()
-for src in "${configs[@]}"; do
-    current[$cfg/${src#"$here/config/"}]=1
-    if [[ $src == "$here/config/hypr/"* ]] && ! cmp -s "$src" "$cfg/${src#"$here/config/"}"; then hypr_changed=1; fi
-done
-# files an older Oblio installed and this one no longer has go, unless you changed them
-stale=()
-for dst in "${!installed[@]}"; do
-    [[ -z ${current[$dst]:-} && $dst == "$cfg/"* && -f $dst && ! -L $dst ]] || continue
-    if [[ $(sha256sum < "$dst" | cut -d' ' -f1) == "${installed[$dst]}" ]]; then
-        stale+=("$dst")
-        [[ $dst == "$cfg/hypr/"* ]] && hypr_changed=1
-    else
-        printf 'kept %s: Oblio no longer uses it, and you changed it\n' "$dst"
+step_config() {
+    manifest="$state/installed.sha256"
+    declare -gA installed=()
+    if [[ -f $manifest ]]; then
+        while read -r sum path; do installed[$path]=$sum; done < "$manifest"
     fi
-done
-if ((live && hypr_changed)); then
-    hyprctl dispatch 'function() hl.config({ misc = { disable_autoreload = true } }) end' >/dev/null 2>&1 || true
-    # a reload turns autoreload back on (it isn't in the config), also when setup stops halfway
-    trap 'hyprctl reload >/dev/null 2>&1 || true' EXIT
-fi
-for src in "${configs[@]}"; do
-    place "$src" "$cfg/${src#"$here/config/"}"
-done
-for dst in "${stale[@]}"; do
-    rm -f "$dst"
-    rmdir --ignore-fail-on-non-empty "${dst%/*}"
-done
-mkdir -p "$state"
-for src in "${configs[@]}"; do
-    dst="$cfg/${src#"$here/config/"}"
-    printf '%s %s\n' "$(sha256sum < "$dst" | cut -d' ' -f1)" "$dst"
-done | save "$manifest"
+
+    msg "Copying Oblio's desktop files into $cfg"
+    # the shell goes as a whole folder, so files removed from it don't linger (it's Oblio's
+    # program, not your config: replaced, never backed up)
+    copied=0
+    place "$here/oblio-shell" "$cfg/oblio-shell"
+    shell_changed=$copied
+    # sorted, hyprland.lua last: it requires the modules, so it never runs with one missing
+    mapfile -d '' configs < <(find "$here/config" -type f ! -path "$here/config/hypr/hyprland.lua" -print0 \
+        | LC_ALL=C sort -z)
+    [[ -f $here/config/hypr/hyprland.lua ]] && configs+=("$here/config/hypr/hyprland.lua")
+    declare -A current=()
+    for src in "${configs[@]}"; do
+        current[$cfg/${src#"$here/config/"}]=1
+        if [[ $src == "$here/config/hypr/"* ]] && ! cmp -s "$src" "$cfg/${src#"$here/config/"}"; then hypr_changed=1; fi
+    done
+    # files an older Oblio installed and this one no longer has go, unless you changed them
+    stale=()
+    for dst in "${!installed[@]}"; do
+        [[ -z ${current[$dst]:-} && $dst == "$cfg/"* && -f $dst && ! -L $dst ]] || continue
+        if [[ $(sha256sum < "$dst" | cut -d' ' -f1) == "${installed[$dst]}" ]]; then
+            stale+=("$dst")
+            [[ $dst == "$cfg/hypr/"* ]] && hypr_changed=1
+        else
+            printf 'kept %s: Oblio no longer uses it, and you changed it\n' "$dst"
+        fi
+    done
+    if ((live && hypr_changed)); then
+        hyprctl dispatch 'function() hl.config({ misc = { disable_autoreload = true } }) end' >/dev/null 2>&1 || true
+        # a reload turns autoreload back on (it isn't in the config), also when setup stops halfway
+        trap 'hyprctl reload >/dev/null 2>&1 || true' EXIT
+    fi
+    for src in "${configs[@]}"; do
+        place "$src" "$cfg/${src#"$here/config/"}"
+    done
+    for dst in "${stale[@]}"; do
+        rm -f "$dst"
+        rmdir --ignore-fail-on-non-empty "${dst%/*}"
+    done
+    mkdir -p "$state"
+    for src in "${configs[@]}"; do
+        dst="$cfg/${src#"$here/config/"}"
+        printf '%s %s\n' "$(sha256sum < "$dst" | cut -d' ' -f1)" "$dst"
+    done | save "$manifest"
+}
 
 # "tag abiHash" of the Hyprland the glass was built against (its headers) and of the running one
 hl_built() {
@@ -244,35 +255,34 @@ hl_running() {
         "$(sed -n 's/^ *"abiHash": *"\([^"]*\)".*/\1/p' <<< "$v")"
 }
 
-if ((live)); then
-    # a new glass goes live (the old one out, this one in) only in the Hyprland it was built for;
-    # one updated since login keeps the old glass until the next login
-    swap=0
-    if [[ -n ${built[glass]:-} ]]; then
-        built="$(hl_built)" running="$(hl_running)"
-        if [[ $running == "$built" ]]; then
-            swap=1
-            if hyprctl plugin list 2>/dev/null | grep -q '^Plugin oblio-glass'; then
-                hyprctl plugin unload "$glass/oblio-glass.so" >/dev/null 2>&1 || true
-                hyprctl plugin load "$glass/oblio-glass.so" >/dev/null 2>&1 || true
+step_reload() {
+    if ((live)); then
+        # a new glass goes live (the old one out, this one in) only in the Hyprland it was built for;
+        # one updated since login keeps the old glass until the next login
+        swap=0
+        if [[ -n ${built[glass]:-} ]]; then
+            local want have
+            want="$(hl_built)" have="$(hl_running)"
+            if [[ $have == "$want" ]]; then
+                swap=1
+                if hyprctl plugin list 2>/dev/null | grep -q '^Plugin oblio-glass'; then
+                    hyprctl plugin unload "$glass/oblio-glass.so" >/dev/null 2>&1 || true
+                    hyprctl plugin load "$glass/oblio-glass.so" >/dev/null 2>&1 || true
+                fi
+            else
+                printf 'Oblio'"'"'s glass is updated for Hyprland %s; it takes effect at the next login (running %s)\n' \
+                    "${want%% *}" "${have%% *}"
             fi
-        else
-            printf 'Oblio'"'"'s glass is updated for Hyprland %s; it takes effect at the next login (running %s)\n' \
-                "${built%% *}" "${running%% *}"
+        fi
+        # the one reload: the new config, and the new glass gets its styles back (the shell sends its
+        # shapes again)
+        if ((hypr_changed || swap)); then
+            trap - EXIT
+            hyprctl reload >/dev/null 2>&1 || true
         fi
     fi
-    # the one reload: the new config, and the new glass gets its styles back (the shell sends its
-    # shapes again)
-    if ((hypr_changed || swap)); then
-        trap - EXIT
-        hyprctl reload >/dev/null 2>&1 || true
-    fi
-fi
+}
 
-# UI font: SF Pro, Apple's, which may not be redistributed, so it isn't in this repository and
-# comes from a pinned copy of github.com/sahibjotsaggu/San-Francisco-Pro-Fonts, checked against
-# known checksums. Without it the desktop uses Inter. (Light/dark, accent and fonts are applied
-# by the shell: Settings > Appearance.)
 # downloads URL to DEST only when it matches SHA256 (nothing is left behind otherwise)
 fetch() {
     local url=$1 sum=$2 dest=$3
@@ -285,104 +295,114 @@ fetch() {
     fi
 }
 
-sf_commit=8bfea09aa6f1139479f80358b2e1e5c6dc991a58
-fonts="$data/fonts/SF Pro"
-declare -A sf_sums=(
-    [SF-Pro.ttf]=216c8f70fc35fb8161d03a7f8ddf5fff5760e1879688d70eb20ed9779b8ffee2
-    [SF-Pro-Italic.ttf]=9eb0a0761f0f7df966159e091e7b7b905c422ca4b521e330280dc7c4c70f0567
-)
-fonts_changed=0
-for f in "${!sf_sums[@]}"; do
-    [[ $(sha256sum "$fonts/$f" 2>/dev/null | cut -d' ' -f1) == "${sf_sums[$f]}" ]] && continue
-    mkdir -p "$fonts"
-    if fetch "https://raw.githubusercontent.com/sahibjotsaggu/San-Francisco-Pro-Fonts/$sf_commit/$f" \
-        "${sf_sums[$f]}" "$fonts/$f"; then
-        fonts_changed=1
-    else
-        printf 'warning: could not download %s, the desktop uses Inter instead\n' "$f" >&2
-    fi
-done
-((fonts_changed)) && { fc-cache -f "$fonts" >/dev/null 2>&1 || true; }
+# UI font: SF Pro, Apple's, which may not be redistributed, so it isn't in this repository and
+# comes from a pinned copy of github.com/sahibjotsaggu/San-Francisco-Pro-Fonts, checked against
+# known checksums. Without it the desktop uses Inter. (Light/dark, accent and fonts are applied
+# by the shell: Settings > Appearance.)
+step_fonts() {
+    sf_commit=8bfea09aa6f1139479f80358b2e1e5c6dc991a58
+    fonts="$data/fonts/SF Pro"
+    declare -A sf_sums=(
+        [SF-Pro.ttf]=216c8f70fc35fb8161d03a7f8ddf5fff5760e1879688d70eb20ed9779b8ffee2
+        [SF-Pro-Italic.ttf]=9eb0a0761f0f7df966159e091e7b7b905c422ca4b521e330280dc7c4c70f0567
+    )
+    fonts_changed=0
+    for f in "${!sf_sums[@]}"; do
+        [[ $(sha256sum "$fonts/$f" 2>/dev/null | cut -d' ' -f1) == "${sf_sums[$f]}" ]] && continue
+        mkdir -p "$fonts"
+        if fetch "https://raw.githubusercontent.com/sahibjotsaggu/San-Francisco-Pro-Fonts/$sf_commit/$f" \
+            "${sf_sums[$f]}" "$fonts/$f"; then
+            fonts_changed=1
+        else
+            printf 'warning: could not download %s, the desktop uses Inter instead\n' "$f" >&2
+        fi
+    done
+    if ((fonts_changed)); then fc-cache -f "$fonts" >/dev/null 2>&1 || true; fi
+}
 
 # icons: WhiteSur (github.com/vinceliuice/WhiteSur-icon-theme, GPL-3.0), a pinned copy checked
 # against a known checksum and put together by copying its files (its own install script isn't
 # run). WhiteSur-dark is the same set with light symbolic and small icons, sharing the rest
 # through hard links. Without it the desktop uses Papirus.
-ws_commit=73d8040da51a9ed74e47c7366e7e9ff437601a5c
-ws_sum=96661649071d8a9664b40d42abea75286175234473106156e9a4b25f54e6cb0c
-icons="$data/icons"
-icons_changed=0
-if [[ $(cat "$icons/WhiteSur/.oblio-version" 2>/dev/null) != "$ws_commit" ]]; then
-    # built next to its final place: moving it there is a rename that keeps the hard links
-    mkdir -p "$icons"
-    ws_tmp="$(mktemp -d "$icons/.whitesur.XXXXXX")"
-    if fetch "https://codeload.github.com/vinceliuice/WhiteSur-icon-theme/tar.gz/$ws_commit" \
-        "$ws_sum" "$ws_tmp/ws.tar.gz"; then
-        mkdir -p "$ws_tmp/src"
-        tar -xzf "$ws_tmp/ws.tar.gz" -C "$ws_tmp/src" --strip-components=1
-        w="$ws_tmp/src" t="$ws_tmp/WhiteSur"
-        mkdir -p "$t/status"
-        cp "$w/src/index.theme" "$t/"
-        cp -r "$w"/src/{actions,animations,apps,categories,devices,emotes,emblems,mimes,places,preferences} "$t/"
-        cp -r "$w"/src/status/{16,22,24,32,symbolic} "$t/status/"
-        rm -f "$t"/places/scalable/user-trash{,-full}-dark.svg
-        cp -r "$w"/links/{actions,apps,categories,devices,emotes,emblems,mimes,places,status,preferences} "$t/"
-        cp -al "$t" "$ws_tmp/WhiteSur-dark"
-        d="$ws_tmp/WhiteSur-dark"
-        sed -i 's/^Name=.*/Name=WhiteSur-dark/' "$d/index.theme"
-        rm -f "$d"/places/scalable/user-trash{,-full}.svg
-        cp "$w/src/places/scalable/user-trash-dark.svg" "$d/places/scalable/user-trash.svg"
-        cp "$w/src/places/scalable/user-trash-full-dark.svg" "$d/places/scalable/user-trash-full.svg"
-        # sed -i writes new files, so only the recolored icons stop being shared
-        find "$d" -type f -name '*.svg' \( -path '*/16/*' -o -path '*/22/*' -o -path '*/24/*' \
-            -o -path '*/32/*' -o -path '*/symbolic/*' \) -exec sed -i 's/#363636/#dedede/g' {} +
-        echo "$ws_commit" > "$t/.oblio-version"
-        for v in WhiteSur WhiteSur-dark; do
-            rm -rf "${icons:?}/$v"
-            mv "$ws_tmp/$v" "$icons/$v"
-            gtk-update-icon-cache -qf "$icons/$v" 2>/dev/null || true
-        done
-        icons_changed=1
-    else
-        printf 'warning: could not download the WhiteSur icons, the desktop uses Papirus instead\n' >&2
+step_icons() {
+    ws_commit=73d8040da51a9ed74e47c7366e7e9ff437601a5c
+    ws_sum=96661649071d8a9664b40d42abea75286175234473106156e9a4b25f54e6cb0c
+    icons="$data/icons"
+    icons_changed=0
+    if [[ $(cat "$icons/WhiteSur/.oblio-version" 2>/dev/null) != "$ws_commit" ]]; then
+        # built next to its final place: moving it there is a rename that keeps the hard links
+        mkdir -p "$icons"
+        ws_tmp="$(mktemp -d "$icons/.whitesur.XXXXXX")"
+        if fetch "https://codeload.github.com/vinceliuice/WhiteSur-icon-theme/tar.gz/$ws_commit" \
+            "$ws_sum" "$ws_tmp/ws.tar.gz"; then
+            mkdir -p "$ws_tmp/src"
+            tar -xzf "$ws_tmp/ws.tar.gz" -C "$ws_tmp/src" --strip-components=1
+            w="$ws_tmp/src" t="$ws_tmp/WhiteSur"
+            mkdir -p "$t/status"
+            cp "$w/src/index.theme" "$t/"
+            cp -r "$w"/src/{actions,animations,apps,categories,devices,emotes,emblems,mimes,places,preferences} "$t/"
+            cp -r "$w"/src/status/{16,22,24,32,symbolic} "$t/status/"
+            rm -f "$t"/places/scalable/user-trash{,-full}-dark.svg
+            cp -r "$w"/links/{actions,apps,categories,devices,emotes,emblems,mimes,places,status,preferences} "$t/"
+            cp -al "$t" "$ws_tmp/WhiteSur-dark"
+            d="$ws_tmp/WhiteSur-dark"
+            sed -i 's/^Name=.*/Name=WhiteSur-dark/' "$d/index.theme"
+            rm -f "$d"/places/scalable/user-trash{,-full}.svg
+            cp "$w/src/places/scalable/user-trash-dark.svg" "$d/places/scalable/user-trash.svg"
+            cp "$w/src/places/scalable/user-trash-full-dark.svg" "$d/places/scalable/user-trash-full.svg"
+            # sed -i writes new files, so only the recolored icons stop being shared
+            find "$d" -type f -name '*.svg' \( -path '*/16/*' -o -path '*/22/*' -o -path '*/24/*' \
+                -o -path '*/32/*' -o -path '*/symbolic/*' \) -exec sed -i 's/#363636/#dedede/g' {} +
+            echo "$ws_commit" > "$t/.oblio-version"
+            for v in WhiteSur WhiteSur-dark; do
+                rm -rf "${icons:?}/$v"
+                mv "$ws_tmp/$v" "$icons/$v"
+                gtk-update-icon-cache -qf "$icons/$v" 2>/dev/null || true
+            done
+            icons_changed=1
+        else
+            printf 'warning: could not download the WhiteSur icons, the desktop uses Papirus instead\n' >&2
+        fi
+        rm -rf "${ws_tmp:?}"
     fi
-    rm -rf "${ws_tmp:?}"
-fi
 
-# Files (Nautilus) gets WhiteSur's blue folder (org.xfce.filemanager, the icon the dock showed for
-# Thunar), not its Finder face
-for v in WhiteSur WhiteSur-dark; do
-    a="$icons/$v/apps/scalable" f=../../preferences/32/org.xfce.filemanager.svg
-    [[ -e $a/$f ]] || continue
-    if [[ $(readlink "$a/org.gnome.Nautilus.svg") != "$f" ]]; then
-        ln -sfn "$f" "$a/org.gnome.Nautilus.svg"
-        ln -sfn "$f" "$a/org.gnome.nautilus.svg"
-        gtk-update-icon-cache -qf "$icons/$v" 2>/dev/null || true
-        icons_changed=1
-    fi
-done
-msg "Installing the login screen"
-# sudo only for what differs
-for f in "$here"/greeter/*.qml; do
-    cmp -s "$f" "/usr/share/oblio/greeter/${f##*/}" || sudo install -Dm644 "$f" "/usr/share/oblio/greeter/${f##*/}"
-done
-# and what an older Oblio installed there that this one no longer has (Oblio's program, like the shell)
-for f in /usr/share/oblio/greeter/*.qml; do
-    [[ ! -e $f || -e $here/greeter/${f##*/} ]] || sudo rm -f "$f"
-done
-cmp -s "$here/greeter/hyprland.lua" /etc/greetd/oblio-hyprland.lua \
-    || sudo install -Dm644 "$here/greeter/hyprland.lua" /etc/greetd/oblio-hyprland.lua
+    # Files (Nautilus) gets WhiteSur's blue folder (org.xfce.filemanager, the icon the dock showed for
+    # Thunar), not its Finder face
+    for v in WhiteSur WhiteSur-dark; do
+        a="$icons/$v/apps/scalable" f=../../preferences/32/org.xfce.filemanager.svg
+        [[ -e $a/$f ]] || continue
+        if [[ $(readlink "$a/org.gnome.Nautilus.svg") != "$f" ]]; then
+            ln -sfn "$f" "$a/org.gnome.Nautilus.svg"
+            ln -sfn "$f" "$a/org.gnome.nautilus.svg"
+            gtk-update-icon-cache -qf "$icons/$v" 2>/dev/null || true
+            icons_changed=1
+        fi
+    done
+}
+
 # folder DIR OWNER GROUP: DIR owned by OWNER, mode 755
 folder() {
     [[ $(stat -c %U:%a "$1" 2>/dev/null) == "$2:755" ]] || sudo install -d -o "$2" -g "$3" -m755 "$1"
 }
-folder /var/lib/oblio-greeter greeter greeter
-# your lock screen wallpaper and look, copied there by the shell (the greeter can't read your home)
-folder /var/lib/oblio-greeter/users root root
-folder "/var/lib/oblio-greeter/users/$USER" "$USER" "$(id -gn)"
-if ! grep -q oblio-hyprland /etc/greetd/config.toml 2>/dev/null; then
-    [[ -e /etc/greetd/config.toml ]] && sudo cp /etc/greetd/config.toml "/etc/greetd/config.toml.bak.$stamp"
-    sudo install -Dm644 /dev/stdin /etc/greetd/config.toml <<'EOF'
+step_greeter() {
+    msg "Installing the login screen"
+    # sudo only for what differs
+    for f in "$here"/greeter/*.qml; do
+        cmp -s "$f" "/usr/share/oblio/greeter/${f##*/}" || sudo install -Dm644 "$f" "/usr/share/oblio/greeter/${f##*/}"
+    done
+    # and what an older Oblio installed there that this one no longer has (Oblio's program, like the shell)
+    for f in /usr/share/oblio/greeter/*.qml; do
+        [[ ! -e $f || -e $here/greeter/${f##*/} ]] || sudo rm -f "$f"
+    done
+    cmp -s "$here/greeter/hyprland.lua" /etc/greetd/oblio-hyprland.lua \
+        || sudo install -Dm644 "$here/greeter/hyprland.lua" /etc/greetd/oblio-hyprland.lua
+    folder /var/lib/oblio-greeter greeter greeter
+    # your lock screen wallpaper and look, copied there by the shell (the greeter can't read your home)
+    folder /var/lib/oblio-greeter/users root root
+    folder "/var/lib/oblio-greeter/users/$USER" "$USER" "$(id -gn)"
+    if ! grep -q oblio-hyprland /etc/greetd/config.toml 2>/dev/null; then
+        [[ -e /etc/greetd/config.toml ]] && sudo cp /etc/greetd/config.toml "/etc/greetd/config.toml.bak.$stamp"
+        sudo install -Dm644 /dev/stdin /etc/greetd/config.toml <<'EOF'
 [terminal]
 vt = 1
 
@@ -390,61 +410,99 @@ vt = 1
 command = "start-hyprland -- --config /etc/greetd/oblio-hyprland.lua"
 user = "greeter"
 EOF
-fi
+    fi
+}
 
 # login managers own display-manager.service; don't take it from another one unless asked
-dm="$(readlink /etc/systemd/system/display-manager.service 2>/dev/null || true)"
-dm="${dm##*/}"
-if [[ -z $dm || $dm == greetd.service ]]; then
-    systemctl -q is-enabled greetd.service 2>/dev/null || sudo systemctl enable greetd.service >/dev/null 2>&1
-    login=greetd
-elif ((greeter)); then
-    sudo systemctl disable "$dm" >/dev/null 2>&1
-    sudo systemctl enable greetd.service >/dev/null 2>&1
-    login=greetd
-else
-    login="$dm"
-fi
+step_login() {
+    dm="$(readlink /etc/systemd/system/display-manager.service 2>/dev/null || true)"
+    dm="${dm##*/}"
+    if [[ -z $dm || $dm == greetd.service ]]; then
+        systemctl -q is-enabled greetd.service 2>/dev/null || sudo systemctl enable greetd.service >/dev/null 2>&1
+        login=greetd
+    elif ((greeter)); then
+        sudo systemctl disable "$dm" >/dev/null 2>&1
+        sudo systemctl enable greetd.service >/dev/null 2>&1
+        login=greetd
+    else
+        login="$dm"
+    fi
+}
 
 # the desktop portal finds its backends only when it starts: one started before
 # xdg-desktop-portal-gtk was installed never tells apps about light/dark
-if systemctl --user -q is-active xdg-desktop-portal.service 2>/dev/null \
-    && ! busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop 2>/dev/null \
-        | grep -q org.freedesktop.portal.Settings; then
-    systemctl --user restart xdg-desktop-portal.service || true
-fi
+step_portal() {
+    if systemctl --user -q is-active xdg-desktop-portal.service 2>/dev/null \
+        && ! busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop 2>/dev/null \
+            | grep -q org.freedesktop.portal.Settings; then
+        systemctl --user restart xdg-desktop-portal.service || true
+    fi
+}
 
 # inside a running Hyprland: swap the running shell for the new one when it, the fonts or the icons
 # changed (last, so it sees the fonts: Qt reads them at start), or start it when it isn't running
-if ((live)); then
-    qs_line="^qs -p '?$cfg/oblio-shell'?$"
-    running=0
-    pgrep -u "$USER" -f "$qs_line" >/dev/null && running=1
-    if ((shell_changed || fonts_changed || icons_changed || !running)); then
-        if ((running)); then
-            pkill -u "$USER" -f "$qs_line" || true
-            for _ in {1..30}; do
-                pgrep -u "$USER" -f "$qs_line" >/dev/null || { running=0; break; }
-                sleep 0.1
-            done
-        fi
-        if ((running)); then
-            printf 'warning: the old shell did not stop, so the new one was not started\n' >&2
-        else
-            # oblio.qs (env.lua): the one place that says how the shell starts
-            hyprctl dispatch 'function() hl.exec_cmd(oblio.qs) end' >/dev/null 2>&1 || true
+step_shell() {
+    if ((live)); then
+        qs_line="^qs -p '?$cfg/oblio-shell'?$"
+        running=0
+        pgrep -u "$USER" -f "$qs_line" >/dev/null && running=1
+        if ((shell_changed || fonts_changed || icons_changed || !running)); then
+            if ((running)); then
+                pkill -u "$USER" -f "$qs_line" || true
+                for _ in {1..30}; do
+                    pgrep -u "$USER" -f "$qs_line" >/dev/null || { running=0; break; }
+                    sleep 0.1
+                done
+            fi
+            if ((running)); then
+                printf 'warning: the old shell did not stop, so the new one was not started\n' >&2
+            else
+                # oblio.qs (env.lua): the one place that says how the shell starts
+                hyprctl dispatch 'function() hl.exec_cmd(oblio.qs) end' >/dev/null 2>&1 || true
+            fi
         fi
     fi
-fi
+}
+
+# the source of what is installed now, for oblio-desktop --rebuild; replaced in one rename
+step_source() {
+    [[ $here -ef $src_copy ]] || place "$here" "$src_copy"
+}
 
 # which version of the desktop this is, for oblio-update: the commit oblio-desktop downloaded,
 # or this clone's (marked when the desktop has uncommitted changes)
-version="${OBLIO_COMMIT:-}"
-if [[ -z $version ]] && git -C "$here" rev-parse HEAD >/dev/null 2>&1; then
-    version="$(git -C "$here" rev-parse HEAD)"
-    [[ -z $(git -C "$here" status --porcelain -- . 2>/dev/null) ]] || version+="-modified"
+step_version() {
+    local version="${OBLIO_COMMIT:-}"
+    if [[ -z $version ]]; then
+        # run from the kept source: still the version installed with it
+        [[ $here -ef $src_copy ]] && return
+        if [[ -e $here/../.git ]] && git -C "$here" rev-parse HEAD >/dev/null 2>&1; then
+            version="$(git -C "$here" rev-parse HEAD)"
+            [[ -z $(git -C "$here" status --porcelain -- . 2>/dev/null) ]] || version+="-modified"
+        fi
+    fi
+    echo "${version:-unknown}" | save "$state/version"
+}
+
+if ((rebuild)); then
+    step_builds
+    step_reload
+    exit "$failed"
 fi
-echo "${version:-unknown}" | save "$state/version"
+# in this order: config after the builds (it finds them), one Hyprland reload, the greeter (sudo only
+# for what differs), the shell restarted last
+step_packages
+step_builds
+step_config
+step_reload
+step_fonts
+step_icons
+step_greeter
+step_login
+step_portal
+step_shell
+step_source
+step_version
 
 msg "Done"
 if [[ $login == greetd ]]; then

@@ -32,6 +32,10 @@ state="${XDG_STATE_HOME:-$HOME/.local/state}/oblio-desktop/version"
 [[ -f $state ]] || exit 0
 installed="$(cat "$state")"
 
+# what the desktop builds for this system (glass, for Hyprland) again when pacman updated what it
+# depends on; a failed build keeps the previous one
+oblio-desktop --rebuild || echo "${red}A rebuild failed${off}, see above."
+
 msg "Checking Oblio's desktop"
 latest="$(oblio-desktop --latest)"
 if [[ -z $latest ]]; then
@@ -47,7 +51,10 @@ fi
 if [[ $installed =~ ^[0-9a-f]{40}$ ]]; then
     echo "New since your version:"
     curl -fsSL --max-time 15 "https://api.github.com/repos/$repo/compare/$installed...$latest" 2>/dev/null \
-        | sed -n 's/^        "message": "\([^"\\]*\).*/\1/p' | tac | head -n 20 | sed "s/^/  ${faint}•${off} /" || true
+        | python3 -I -c '
+import json, sys
+for c in reversed(json.load(sys.stdin).get("commits", [])[-20:]):
+    print(c["commit"]["message"].partition("\n")[0])' 2>/dev/null | sed "s/^/  ${faint}•${off} /" || true
 else
     echo "Installed version: ${installed:-unknown}"
 fi

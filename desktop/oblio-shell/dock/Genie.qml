@@ -157,7 +157,7 @@ Scope {
                         radius: Settings.opts.rounding + Settings.opts.borderSize
                         color: "transparent"
                         border.width: Settings.opts.borderSize
-                        border.color: flight.active ? Theme.accent : Theme.dark ? "#aa595959" : "#aab4b4bc"
+                        border.color: flight.active ? Theme.windowBorderActive : Theme.windowBorderInactive
                     }
 
                     ClippingRectangle {

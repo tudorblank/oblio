@@ -17,17 +17,7 @@ hl.config({
         kb_layout  = console_layout(),
         kb_variant = "",
         kb_options = "",
-
-        -- 1: hovering a window focuses it; 2: click to focus, scrolling still goes to the
-        -- window under the pointer; 0: click to focus, scrolling too (settings: SUPER+I)
-        follow_mouse = 2,
-        -- 1: moving between tiled and floating windows also moves focus (0 with click to focus)
-        float_switch_override_focus = 0,
-        sensitivity  = 0, -- -1.0 to 1.0, 0 = unchanged
-
-        touchpad = {
-            natural_scroll = true,
-        },
+        -- focus, pointer speed, scrolling and key repeat are Settings' (SUPER+I, settings.lua)
     },
 })
 

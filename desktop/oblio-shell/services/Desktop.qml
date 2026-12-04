@@ -37,6 +37,14 @@ Singleton {
     }
 
     function option(key) { return Parts.option("desktop", key) }
+    // a file:// URI's path ("" for any other URI or a malformed one)
+    function pathOf(uri) {
+        const u = String(uri)
+        if (!u.startsWith("file:///")) return ""
+        try { return decodeURIComponent(u.slice(7)) } catch (e) { return "" }
+    }
+    // a file right in the Desktop folder (none while there's no folder)
+    function inFolder(p) { return folder !== "" && p.length > folder.length + 1 && p.lastIndexOf("/") === folder.length && p.startsWith(folder + "/") }
 
     // one cell: a name as wide as one and a half icons, under the icon
     readonly property int iconSize: option("iconSize")
@@ -463,10 +471,13 @@ Singleton {
     }
     function terminalHere() { Quickshell.execDetached(["alacritty", "--working-directory", folder]) }
 
-    function trash(list) { if (list.length) act("Couldn't move to the Trash", ["gio", "trash", "--"].concat(list)) }
-    // for good (after asking), and only what's in the Desktop folder
+    // only what's in the Desktop folder; erase: for good (after asking)
+    function trash(list) {
+        const l = list.filter(inFolder)
+        if (l.length) act("Couldn't move to the Trash", ["gio", "trash", "--"].concat(l))
+    }
     function erase(list) {
-        const l = list.filter(p => p.startsWith(folder + "/"))
+        const l = list.filter(inFolder)
         if (l.length) act("Couldn't delete everything", ["rm", "-rf", "--"].concat(l))
     }
 
@@ -618,7 +629,7 @@ done`, "sh"].concat(root.jobs[0])
     }
     // a drop on a folder's icon: into that folder
     function droppedOn(target, drop) {
-        if (own(drop)) transfer(dragging.paths.filter(p => p !== target), target, dragging.copy)
+        if (own(drop)) transfer(dragging.paths.filter(p => p !== target && inFolder(p)), target, dragging.copy)
         else transfer(dropPaths(drop), target, drop.proposedAction !== Qt.MoveAction)
     }
     // the dragged icons (a drop from our own Wayland drag: another screen) to x, y on a screen
@@ -679,7 +690,7 @@ done`, "sh"].concat(root.jobs[0])
         landedInto = over !== "" && info[over].isDir
         carryStop()
         if (!c) return
-        if (over && info[over].isDir) transfer(c.paths, over, c.copy)
+        if (over && info[over].isDir) transfer(c.paths.filter(inFolder), over, c.copy)
         else if (over) Quickshell.execDetached(["gio", "launch", over].concat(c.paths))
         else if (h) land(c.paths, c.held, c.screen, Math.round(h.x + dx), Math.round(h.y + dy))
     }
@@ -854,8 +865,11 @@ done`, "sh"].concat(root.jobs[0])
                     if (line.startsWith("#listed ")) end = line.split(" ")
                     else if (line.startsWith("uri: ")) {
                         uris++
-                        let path = ""
-                        try { path = decodeURIComponent(line.slice(5).replace(/^file:\/\//, "")) } catch (e) { cur = null; continue }
+                        const path = root.pathOf(line.slice(5))
+                        if (!root.inFolder(path)) {
+                            cur = null
+                            continue
+                        }
                         const name = path.slice(path.lastIndexOf("/") + 1)
                         found[path] = cur = { uri: line.slice(5), name, display: name, hidden: false, exec: false, size: 0, modified: 0, icons: [], type: "", thumb: "" }
                     }

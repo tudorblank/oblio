@@ -12,14 +12,14 @@ void CGlassLayerCompositeElement::drawGlass(Render::CRenderContext& ctx) {
         return;
     if (m_data.layerState->getLayerSurface())
         m_data.layerState->compositeAndRestore(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha, m_data.maskSource);
-    else
-        m_data.layerState->settleRedirect(ctx, ctx.m_data.pMonitor.lock());
+    else if (!m_data.layerState->undoRedirect(ctx, ctx.m_data.pMonitor.lock()))
+        m_data.layerState->dropRedirect();
 }
 
 void CGlassLayerCompositeElement::discard(Render::CRenderContext& ctx) {
     RenderGuards::contain("layer glass composite discard", [&] {
-        if (m_data.layerState)
-            m_data.layerState->settleRedirect(ctx, ctx.m_data.pMonitor.lock());
+        if (m_data.layerState && !m_data.layerState->undoRedirect(ctx, ctx.m_data.pMonitor.lock()))
+            m_data.layerState->dropRedirect();
     });
     IPassElement::discard(ctx);
 }
@@ -29,8 +29,15 @@ static void settleAllRedirects(Render::CRenderContext& ctx) {
         return;
     const auto monitor = ctx.m_data.pMonitor.lock();
     bool       left    = false;
+    // redirects can nest (a later layer redirected from an earlier one's temp FBO): unwind innermost first
+    for (bool undone = true; undone;) {
+        undone = false;
+        for (const auto& [key, state] : g_pGlobalState->layerSurfaces)
+            if (state && state->undoRedirect(ctx, monitor))
+                undone = left = true;
+    }
     for (const auto& [key, state] : g_pGlobalState->layerSurfaces)
-        if (state && state->settleRedirect(ctx, monitor))
+        if (state && state->dropRedirect())
             left = true;
     if (left)
         RenderGuards::reportRenderError("layer glass", "a redirect was still open at the end of the frame");

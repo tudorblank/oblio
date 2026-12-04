@@ -690,18 +690,22 @@ bool CGlassLayerSurface::attachContour(Render::CRenderContext& ctx, PHLMONITOR m
     return true;
 }
 
-bool CGlassLayerSurface::settleRedirect(Render::CRenderContext& ctx, const PHLMONITOR& monitor) {
-    if (!m_savedCurrentFB && !m_redirectedThisFrame)
+bool CGlassLayerSurface::undoRedirect(Render::CRenderContext& ctx, const PHLMONITOR& monitor) {
+    if (!m_savedCurrentFB || !ctx.m_data.currentFB || ctx.m_data.currentFB != tempFramebuffer(monitor))
         return false;
-    // only this frame's own redirect is undone; one left over from another monitor's frame is dropped
-    if (m_savedCurrentFB && ctx.m_data.currentFB && ctx.m_data.currentFB == tempFramebuffer(monitor)) {
-        ctx.m_data.currentFB = m_savedCurrentFB;
-        if (const auto savedId = GlassRenderer::fbId(m_savedCurrentFB))
-            g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *savedId);
-    }
+    ctx.m_data.currentFB = m_savedCurrentFB;
+    if (const auto savedId = GlassRenderer::fbId(m_savedCurrentFB))
+        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *savedId);
     m_savedCurrentFB.reset();
     m_redirectedThisFrame = false;
     return true;
+}
+
+bool CGlassLayerSurface::dropRedirect() {
+    const bool open = m_savedCurrentFB || m_redirectedThisFrame;
+    m_savedCurrentFB.reset();
+    m_redirectedThisFrame = false;
+    return open;
 }
 
 void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, EMaskSource maskSource) {

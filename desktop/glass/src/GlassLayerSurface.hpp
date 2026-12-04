@@ -63,8 +63,10 @@ class CGlassLayerSurface {
 
     // Phase 2 (post-surface): restore currentFB, apply glass masked by temp FBO, blit surface
     void compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, EMaskSource maskSource);
-    // Undoes a redirect no composite undid (a throw, the layer gone in between). True when one was left.
-    bool settleRedirect(Render::CRenderContext& ctx, const PHLMONITOR& monitor);
+    // A redirect no composite undid (a throw, the layer gone in between): undoRedirect() restores currentFB
+    // when it is still this layer's temp FBO, dropRedirect() forgets it. Both true when there was one.
+    bool undoRedirect(Render::CRenderContext& ctx, const PHLMONITOR& monitor);
+    bool dropRedirect();
 
     void damageIfMoved();
 

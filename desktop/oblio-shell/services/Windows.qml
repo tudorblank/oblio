@@ -20,7 +20,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -37,14 +36,14 @@ Singleton {
     function address(t) { return t.address.startsWith("0x") ? t.address : "0x" + t.address }
     function isMinimized(t) { return t.workspace !== null && t.workspace.name === minimizedWorkspace }
 
-    function call(fn, arg) { Hyprland.dispatch(`function() oblio.${fn}(${arg}) end`) }
-    function list(toplevels) { return "{ " + toplevels.map(t => `"${address(t)}"`).join(", ") + " }" }
+    function call(fn: string, args: var): void { Hypr.call("oblio." + fn, args) }
+    function list(toplevels): var { return Array.from(toplevels).map(t => address(t)) }
 
     // the dock's left click on a running app; see windows.lua
-    function toggleApp(toplevels) { call("toggle_app", list(toplevels)) }
-    function focus(t) { call("focus", `"${address(t)}"`) }
-    function restore(t) { call("restore", `"${address(t)}"`) }
-    function close(toplevels) { call("close", list(toplevels)) }
+    function toggleApp(toplevels) { call("toggle_app", [list(toplevels)]) }
+    function focus(t) { call("focus", [address(t)]) }
+    function restore(t) { call("restore", [address(t)]) }
+    function close(toplevels) { call("close", [list(toplevels)]) }
     // whether the desktop (desktop/DesktopWindow.qml) has the keyboard: a click on the active window
     // then gives it back. Desktop.qml says it on every change; sent only when it differs, once at
     // the start (a shell that restarted while the desktop had the keys) and after a reload
@@ -53,15 +52,15 @@ Singleton {
     function desktopKeys(on) {
         if (!!on === desktopHasKeys) return
         desktopHasKeys = !!on
-        call("desktop_keys", desktopHasKeys)
+        call("desktop_keys", [desktopHasKeys])
     }
     Connections {
-        target: Hyprland
-        function onRawEvent(event) { if (event.name === "configreloaded") root.call("desktop_keys", root.desktopHasKeys) }
+        target: Hypr
+        function onConfigReloaded() { root.call("desktop_keys", [root.desktopHasKeys]) }
     }
 
-    function ready(address, way) { call("ready", `"${address}", "${way}"`) }
-    function done(address, way) { call("done", `"${address}", "${way}"`) }
+    function ready(address, way) { call("ready", [address, way]) }
+    function done(address, way) { call("done", [address, way]) }
 
     // the epoch and the last message handled in it; -1 until the file is first read (what's in it
     // then is old); every epoch met so far
@@ -101,7 +100,7 @@ Singleton {
     readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") ?? ""
     Component.onCompleted: {
         if (!runtime) console.warn("Windows: XDG_RUNTIME_DIR is not set, no window animations")
-        call("desktop_keys", false)
+        call("desktop_keys", [false])
     }
 
     FileView {

@@ -31,20 +31,19 @@
 -- Without XDG_RUNTIME_DIR there's no channel and no state file: minimize and restore still work,
 -- without pictures; nothing survives a reload.
 
-oblio = oblio or {}
+require("lib.oblio")
 
-local MINIMIZED = "special:minimized"
+local MINIMIZED = oblio.MINIMIZED
+local HIDDEN, STILL = oblio.TAG_HIDDEN, oblio.TAG_STILL
 
-local RUNTIME = os.getenv("XDG_RUNTIME_DIR")
-if not RUNTIME or RUNTIME == "" then
-    RUNTIME = nil
+if not oblio.paths.runtime then
     print("oblio windows.lua: XDG_RUNTIME_DIR is not set: no window state file, no shell messages")
 end
 
 -- a config reload starts a fresh Lua state: the state is kept in a file too (the runtime dir is
 -- emptied at logout) and read back here, as data only. State of another Hyprland (a restart within
 -- the login) is dropped: window addresses get reused
-local STATE = RUNTIME and RUNTIME .. "/oblio-windows.lua"
+local STATE = oblio.paths.state
 local INSTANCE = os.getenv("HYPRLAND_INSTANCE_SIGNATURE") or ""
 local function load()
     local chunk = STATE and loadfile(STATE, "t", {})
@@ -89,7 +88,7 @@ end
 -- messages to the shell are lines appended to a file it watches: a write, not a process to start
 -- (qs ipc took ~50 ms a message, and nothing may move while one is on its way). Format at the top;
 -- the file starts over once it gets long.
-local CHANNEL = RUNTIME and RUNTIME .. "/oblio-fx"
+local CHANNEL = oblio.paths.channel
 local EPOCH = string.format("%x%04x", os.time() % 0x1000000, math.random(0, 0xffff))
 local seq = 0
 if CHANNEL then local f = io.open(CHANNEL, "a"); if f then f:close() end end
@@ -108,7 +107,8 @@ local function win(address) return hl.get_window(sel(address)) end
 
 -- a short notification from the shell (a temporary one: it doesn't stay in the list)
 local function notify(title, body, icon)
-    hl.dispatch(hl.dsp.exec_cmd(string.format("notify-send -e -t 1500 -a Windows -i '%s' '%s' '%s'", icon, title, body)))
+    local q = oblio.shq
+    hl.dispatch(hl.dsp.exec_cmd("notify-send -e -t 1500 -a Windows -i " .. q(icon) .. " " .. q(title) .. " " .. q(body)))
 end
 
 -- runs fn without Hyprland moving the pointer onto the windows it focuses; the setting comes back
@@ -170,10 +170,10 @@ end
 -- holds "oblio-still" (no animations) for HOLD: without it Hyprland fades the window in, and the
 -- picture over it is gone by then (measured: a see-through flash)
 local function conceal(address, on)
-    if on then return tag(address, "+oblio-hidden") end
-    tag(address, "+oblio-still")
-    tag(address, "-oblio-hidden")
-    hl.timer(function() if win(address) then tag(address, "-oblio-still") end end, { timeout = ms(HOLD), type = "oneshot" })
+    if on then return tag(address, "+" .. HIDDEN) end
+    tag(address, "+" .. STILL)
+    tag(address, "-" .. HIDDEN)
+    hl.timer(function() if win(address) then tag(address, "-" .. STILL) end end, { timeout = ms(HOLD), type = "oneshot" })
 end
 
 
@@ -565,7 +565,7 @@ hl.on("window.move_to_workspace", function(w, ws)
     -- a concealed window that reaches a normal workspace any other way shows again
     if not s.fx[w.address] then
         local tags = type(w.tags) == "table" and table.concat(w.tags, " ") or tostring(w.tags or "")
-        if tags:find("oblio-hidden", 1, true) then conceal(w.address, false) end
+        if tags:find(HIDDEN, 1, true) then conceal(w.address, false) end
     end
     -- once the move is over: this fires while Hyprland is still placing the window (a swallowed
     -- terminal coming back), and resizing it then aborts Hyprland
@@ -604,7 +604,7 @@ end, { non_consuming = true })
 -- a reload drops the timers: anything still animated finishes now
 finish_running()
 -- and nothing on screen stays concealed
-for _, w in ipairs(hl.get_windows({ tag = "oblio-hidden" })) do
+for _, w in ipairs(hl.get_windows({ tag = HIDDEN })) do
     if not is_minimized(w) then conceal(w.address, false) end
 end
 

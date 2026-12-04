@@ -15,14 +15,12 @@
 // and highlightStrength (% of that).
 // Blur and glass are drawn by oblio-glass (services/Glass.qml), each style in its own og.style
 // preset (blur: glass with no bending and no light). Without the plugin Hyprland's blur draws them,
-// in Default's look (hyprBlur). Hyprland gets one named rule per target (blur behind a shell part's
-// layer; an app's opacity and blur; oblio-glass tags for an app), the presets and its blur; all
-// applied live and written to settings.lua: sending a name again replaces that rule.
+// in Default's look. What Hyprland gets from the styles (rules, presets, its blur) is composed by
+// services/HyprConfig.qml.
 pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -154,116 +152,4 @@ Singleton {
         })
     }
     function unassign(target) { assign("default", target) }
-
-    // Hyprland: one rule per target, named after it
-    function esc(s) { return s.replace(/[.*+?^$()[\]{}|\\]/g, "\\$&") }
-    function str(s) { return JSON.stringify(s) }
-    readonly property var rules: {
-        const r = []
-        for (const p of parts) {
-            r.push({ name: "oblio-style-" + p.id, kind: "layer",
-                     body: `match = { namespace = ${str("^(" + p.namespaces.map(esc).join("|") + ")$")} }, blur = ${blurs(styleOf(p.id))}, ignore_alpha = ${p.floor ?? 0.01}, no_anim = true` })
-        }
-        // all apps leaves out the ones with a style of their own, so no two rules meet
-        const own = []
-        for (const s of list) for (const t of s.targets) if (t.startsWith("app:")) own.push(esc(t.slice(4)))
-        // an app oblio-glass draws: its window rule, and two tags that give it oblio-glass in its preset
-        const windows = (target, cls, s) => {
-            const a = (s.opacity / 100).toFixed(2)
-            const match = `match = { class = ${str(cls)} }`
-            const w = [{ name: "oblio-style-" + target, kind: "window", body: `${match}, opacity = "${a} override ${a} override", no_blur = ${s.material === "solid" || engine(s)}` }]
-            if (engine(s)) {
-                w.push({ name: "oblio-glass-" + target, kind: "window", body: `${match}, tag = "+oblio_glass_enabled"` })
-                w.push({ name: "oblio-glass-preset-" + target, kind: "window", body: `${match}, tag = ${str("+oblio_glass_preset_" + appPresetName(s))}` })
-            }
-            return w
-        }
-        for (const s of list) for (const t of s.targets) {
-            if (t === allApps) r.push(...windows("apps", own.length ? `negative:(?i)^(${own.join("|")})$` : ".*", s))
-            else if (t.startsWith("app:")) r.push(...windows(t, `(?i)^(${esc(t.slice(4))})$`, s))
-        }
-        return r
-    }
-    function lua(r) { return r.map(x => `hl.${x.kind}_rule({ name = ${str(x.name)}, ${x.body} })`).join("\n") }
-
-    // each blur and glass style as an oblio-glass preset, on Apple's look ("pomme"). Tint and tone go
-    // in both theme variants (the current mode's), so the preset's own never win. Refraction 100 % =
-    // 4, twice pomme's; the highlight's opacity is the rim line, its strength the glow at the pointer.
-    // Blur is the same glass with no bending, no fringing and no light. A style with apps also gets
-    // its app preset, untinted
-    function hex(t, fallback) { return String(/^#[0-9a-fA-F]{6}$/.test(t) ? t : fallback).slice(1, 7) }
-    function f(v) { return Number(v).toFixed(2) }
-    function preset(s, name, tinted) {
-        const tintHex = Theme.dark ? hex(s.tint, Theme.solidDark) : hex(s.tintLight, Theme.solidLight)
-        const alpha = tinted ? Math.round(s.opacity / 100 * 255) : 0
-        const mode = `tint_color = 0x${tintHex}${alpha.toString(16).padStart(2, "0")}, `
-            + `brightness = ${f(s.brightness / 100)}, saturation = ${f(s.saturation / 100)}, contrast = ${f(s.contrast / 100)}`
-        const fields = [`inherits = "pomme"`, `blur_strength = ${f(s.blur)}`, `noise_strength = ${f(s.noise / 100)}`]
-        if (s.material === "glass") {
-            fields.push(`refraction_strength = ${f(s.refraction / 25)}`, `refraction_mode = ${s.refractionMode === "concave" ? 1 : 0}`,
-                `edge_thickness_px = ${f(s.edge)}`, `refraction_falloff = ${f(s.falloff)}`, `chromatic_aberration = ${f(s.fringing / 100)}`,
-                `bevel_size = ${f(s.highlightSize)}`, `bevel_angle = ${f(s.highlightAngle)}`,
-                `bevel_strength = ${f(s.highlightOpacity / 100)}`, `pointer_glow = ${f(s.highlightFollow ? s.highlightStrength / 100 : 0)}`)
-            if (s.cornerRadius >= 0) fields.push(`refraction_corner_radius = ${f(s.cornerRadius)}`)
-        } else {
-            fields.push("refraction_strength = 0", "chromatic_aberration = 0", "fresnel_strength = 0",
-                "specular_strength = 0", "bevel_strength = 0", "pointer_glow = 0")
-        }
-        return `og.style(${str(name)}, { ${fields.join(", ")}, dark = { ${mode} }, light = { ${mode} } })`
-    }
-    readonly property string glassPresets: list.filter(s => s.material !== "solid").map(s =>
-        preset(s, presetName(s), true) + (s.targets.some(t => isApp(t)) ? "\n" + preset(s, appPresetName(s), false) : "")
-    ).join("\n")
-    readonly property string glassLua: glassPresets ? `do local og = hl.plugin.oblio_glass; if og then\n${glassPresets}\nend end` : ""
-
-    // Hyprland's own blur: the fallback while oblio-glass isn't loaded, and what blurs translucent
-    // apps in no style. Default's look, converted so both draw alike. Measured:
-    // a sharp edge blurs to 14.4 px (10-90 %) per unit of strength in oblio-glass; in Hyprland to
-    // 10.71 px per size + 4.5 at 3 passes, 5.02 + 2.5 at 2, 2.8 + 0.4 at 1. Contrast is the same
-    // curve in both; vibrancy can only add color (1 ~ saturation 150 %); Hyprland's noise lies under
-    // the tint and shows 1.73 times weaker than oblio-glass's, which lies on top
-    readonly property var hyprBlur: {
-        const s = list[0], width = 14.4 * s.blur
-        const fits = [{ passes: 3, a: 10.71, b: 4.5 }, { passes: 2, a: 5.02, b: 2.5 }, { passes: 1, a: 2.8, b: 0.4 }]
-        const fit = fits.find(p => Math.round((width - p.b) / p.a) >= 1) ?? fits[2]
-        return {
-            size: Math.max(1, Math.round((width - fit.b) / fit.a)), passes: fit.passes,
-            brightness: s.brightness / 100, contrast: s.contrast / 100,
-            vibrancy: Math.min(1, Math.max(0, (s.saturation - 100) / 50)),
-            noise: s.noise / 100 * 0.1 * 1.73 / Math.max(0.05, 1 - s.opacity / 100),
-        }
-    }
-    readonly property string blurLua: {
-        const b = hyprBlur
-        return `hl.config({ decoration = { blur = { size = ${b.size}, passes = ${b.passes}, brightness = ${f(b.brightness)}, `
-            + `contrast = ${f(b.contrast)}, vibrancy = ${f(b.vibrancy)}, noise = ${b.noise.toFixed(4)} } } })`
-    }
-
-    // what settings.lua holds
-    readonly property string hyprRules: blurLua + "\n" + lua(rules) + (glassLua ? "\n" + glassLua : "")
-
-    // live: the rules as they are, and the ones gone since switched off; at most once a frame,
-    // never held back by more changes, and again after each reload of Hyprland's config
-    property var applied: []
-    function queue() { if (Settings.ready && !applyTimer.running) applyTimer.start() }
-    onHyprRulesChanged: queue()
-    Connections {
-        target: Settings
-        function onReadyChanged() { root.queue() }
-    }
-    Connections {
-        target: Hyprland
-        function onRawEvent(event) { if (event.name === "configreloaded") root.queue() }
-    }
-    Timer {
-        id: applyTimer
-        interval: 16
-        onTriggered: {
-            const names = root.rules.map(x => x.name)
-            const gone = root.applied.filter(a => !names.includes(a.name)).map(a => ({ name: a.name, kind: a.kind,
-                body: `match = { ${a.kind === "layer" ? "namespace" : "class"} = "^$" }, enabled = false` }))
-            Hyprland.dispatch(`function() ${root.blurLua}\n${root.lua(gone.concat(root.rules))}\n${root.glassLua} end`)
-            root.applied = root.rules.map(x => ({ name: x.name, kind: x.kind }))
-        }
-    }
 }

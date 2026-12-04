@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Oblio's settings, saved in ~/.local/state/quickshell/by-shell/oblio/settings.json.
-// Hyprland choices are applied live and also written to ~/.config/hypr/settings.lua,
-// which hyprland.lua loads last.
+// Oblio's settings, saved in ~/.local/state/quickshell/by-shell/oblio/settings.json: the keys, their
+// defaults and types, reading (a file that doesn't parse is kept aside, never written over) and
+// saving. A store only: services read it and push (HyprConfig to Hyprland, SystemTheme to the system).
 pragma Singleton
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 Singleton {
     id: root
 
-    readonly property string hyprDir: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/hypr"
     readonly property alias opts: adapter
     readonly property string file: Quickshell.statePath("settings.json")
 
@@ -118,11 +116,8 @@ Singleton {
         if (settingsFile.loaded) load(text)
         Quickshell.execDetached(["mkdir", "-p", Quickshell.stateDir])
     }
-    // on quit (a reload runs no destructors: the next shell writes settings.lua at its start)
-    Component.onDestruction: {
-        if (saveQueued) save()
-        if (hyprTimer.running) writeHypr()
-    }
+    // on quit (a reload runs no destructors)
+    Component.onDestruction: if (saveQueued) save()
 
     FileView {
         id: settingsFile
@@ -134,99 +129,6 @@ Singleton {
         onFileChanged: reload()
         onLoaded: root.load(text())
         onLoadFailed: root.ready = true
-    }
-
-    function hyprLua() {
-        const o = adapter
-        return `hl.config({
-    general = {
-        layout = "${o.layout}",
-        gaps_in = ${o.gapsIn},
-        gaps_out = ${o.gapsOut},
-        border_size = ${o.borderSize},
-        col = {
-            active_border = "rgba(${Theme.accentHex.slice(1)}ee)",
-            inactive_border = "${Theme.dark ? "rgba(595959aa)" : "rgba(b4b4bcaa)"}",
-        },
-    },
-    decoration = {
-        rounding = ${o.rounding},
-        -- black only ever darkens what's under it, like a shadow multiplied over the desktop
-        shadow = {
-            enabled = ${o.shadowOpacity > 0},
-            range = ${o.shadowSize},
-            render_power = ${o.shadowSpread},
-            color = 0x${Math.round(o.shadowOpacity / 100 * 255).toString(16).padStart(2, "0")}000000,
-        },
-    },
-    input = {
-        follow_mouse = ${o.focusKeyboard ? 1 : o.focusScroll ? 2 : 0},
-        -- with click to focus, moving between tiled and floating windows mustn't move focus either
-        float_switch_override_focus = ${o.focusKeyboard ? 1 : 0},
-        sensitivity = ${o.sensitivity.toFixed(2)},
-        natural_scroll = ${o.naturalScroll},
-        repeat_rate = ${o.repeatRate},
-        repeat_delay = ${o.repeatDelay},
-        touchpad = { natural_scroll = ${o.touchpadNaturalScroll} },
-    },
-})
--- animations on or off, and their speed (modules/animations.lua)
-if oblio and oblio.animate then oblio.animate(${(100 / Math.max(10, o.animationSpeed)).toFixed(3)}, ${o.animations}) end
-`
-    }
-
-    // Settings > Display: one rule per monitor
-    function displaysLua() {
-        const keys = Object.keys(adapter.displays)
-        if (!keys.length) return ""
-        return "\n" + keys.map(k => Displays.rule(k, adapter.displays[k]) + "\n").join("")
-    }
-
-    // settings.lua is one text: Hyprland's settings, the monitors and the style rules
-    // (services/Styles.qml). Hyprland gets the same settings and rules live (Styles sends its
-    // own), and again after each reload of its config
-    readonly property string hyprConfig: hyprLua()
-    readonly property string hyprText: "-- written by Oblio's settings (SUPER+I), edits here get overwritten\n"
-        + hyprConfig + displaysLua() + "\n" + Styles.hyprRules + "\n"
-    // written once the file is read and oblio-glass was looked for, so the rules are the real ones
-    readonly property bool hyprReady: ready && !readOnly && Glass.probed
-    property string hyprWritten: ""
-    function writeHypr() {
-        hyprTimer.stop()
-        if (!hyprReady || hyprText === hyprWritten) return
-        hyprWritten = hyprText
-        hyprFile.setText(hyprText)
-    }
-    onHyprTextChanged: if (hyprReady) hyprTimer.restart()
-    onHyprReadyChanged: if (hyprReady) { writeHypr(); applyLive() }
-    Timer {
-        id: hyprTimer
-        interval: 400
-        onTriggered: root.writeHypr()
-    }
-
-    // live: at most once a frame, never held back by more changes
-    onHyprConfigChanged: if (hyprReady && !liveTimer.running) liveTimer.start()
-    function applyLive() { Hyprland.dispatch(`function() ${root.hyprConfig} end`) }
-    Timer {
-        id: liveTimer
-        interval: 16
-        onTriggered: root.applyLive()
-    }
-    Connections {
-        target: Hyprland
-        function onRawEvent(event) {
-            if (event.name !== "configreloaded" || !root.hyprReady) return
-            root.writeHypr()
-            root.applyLive()
-        }
-    }
-
-    FileView {
-        id: hyprFile
-        path: root.hyprDir + "/settings.lua"
-        blockLoading: false
-        preload: false
     }
 
     // the keys and their defaults; display: monitor key ("desc:..." or name) -> { resolution, rate, scale, transform, position, mirror, disabled }

@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Connected monitors (hyprctl monitors all), their modes and valid scales, and applying a
+// Connected monitors (Hyprland's monitor list), their modes and valid scales, and applying a
 // change: it takes effect at once and goes back by itself unless kept within 15 seconds.
-// Kept choices are saved through Settings into ~/.config/hypr/settings.lua.
+// Kept choices are saved in Settings; HyprConfig writes them into ~/.config/hypr/settings.lua.
 pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -140,17 +138,9 @@ Singleton {
         }
     }
 
-    function luaString(s) { return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"' }
-
     // every field is written: Hyprland keeps fields a newer rule leaves out (mirror, disabled)
-    function rule(k, c) {
-        return `hl.monitor({ output = ${luaString(k)}, mode = ${luaString(c.resolution + "@" + c.rate)}, ` +
-            `position = ${luaString(c.position)}, scale = ${c.scale}, transform = ${c.transform}, ` +
-            `mirror = ${luaString(c.mirror)}, disabled = ${c.disabled} })`
-    }
-
-    function dispatch(lua) {
-        Hyprland.dispatch(`function() ${lua} end`)
+    function dispatch(k, c) {
+        Hypr.checked("monitor", "oblio.apply_monitors(" + Hypr.lua([HyprConfig.monitor(k, c)]) + ")")
         refresh()
     }
 
@@ -166,7 +156,7 @@ Singleton {
             // monitors are placed around it, and fixed coordinates would shuffle them
             previous = config(m)
         }
-        dispatch(rule(k, c))
+        dispatch(k, c)
         pending = { key: k, config: c, previous: previous, left: confirmSeconds }
         countdown.restart()
     }
@@ -182,7 +172,7 @@ Singleton {
 
     function revert() {
         if (!pending) return
-        dispatch(rule(pending.key, pending.previous))
+        dispatch(pending.key, pending.previous)
         pending = null
         countdown.stop()
     }
@@ -195,10 +185,10 @@ Singleton {
         delete all[k]
         Settings.set("displays", all)
         const res = resolutions(m)[0]?.value ?? `${m.width}x${m.height}`
-        dispatch(rule(k, {
+        dispatch(k, {
             resolution: res, rate: rates(m, res)[0] ?? 60, scale: 1,
             transform: 0, position: "auto", mirror: "", disabled: false,
-        }))
+        })
     }
 
     Timer {
@@ -214,30 +204,28 @@ Singleton {
         }
     }
 
+    // asked again 150 ms after the last change (Hyprland sends several events for one)
+    property bool querying: false
     Timer {
         id: refreshTimer
         interval: 150
         onTriggered: {
-            if (query.running) restart()
-            else query.running = true
-        }
-    }
-
-    Process {
-        id: query
-        command: ["hyprctl", "monitors", "all", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try { root.monitors = JSON.parse(text) } catch (e) {}
+            if (root.querying) {
+                restart()
+                return
             }
+            root.querying = true
+            Hypr.request("j/monitors all", text => {
+                root.querying = false
+                try { root.monitors = JSON.parse(text) } catch (e) { console.warn("Displays: no monitor list from Hyprland") }
+            })
         }
     }
 
     Connections {
-        target: Hyprland
-        function onRawEvent(event) {
-            if (/^(monitoradded|monitorremoved|configreloaded)/.test(event.name)) root.refresh()
-        }
+        target: Hypr
+        function onMonitorsChanged() { root.refresh() }
+        function onConfigReloaded() { root.refresh() }
     }
 
     Component.onCompleted: refresh()

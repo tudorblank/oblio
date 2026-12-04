@@ -1,4 +1,5 @@
 -- Keybinds: https://wiki.hypr.land/configuring/core/binds/
+require("lib.oblio")
 
 -- in a VM the host desktop keeps Super for itself, so the VM uses Alt
 local mod = oblio.vm and "ALT" or "SUPER"
@@ -11,13 +12,13 @@ local settings = oblio.qs .. " ipc call settings toggle"
 
 local function key(k, action, opts) hl.bind(mod .. " + " .. k, action, opts) end
 local function run(cmd) return hl.dsp.exec_cmd(cmd) end
-local function shq(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
+local shq = oblio.shq
 
 -- restarts the shell by hand (a crashed or stuck one): stops only this config's qs, waits for it,
 -- starts it again; also leaves the menu submap a gone shell can't close
 local function restart_shell()
     hl.dispatch(hl.dsp.submap("reset"))
-    hl.exec_cmd("for p in $(pgrep -x qs); do [ \"$(tr '\\0' ' ' < /proc/$p/cmdline)\" = \"qs -p \"" .. shq(oblio.shell)
+    hl.exec_cmd("for p in $(pgrep -x qs); do [ \"$(tr '\\0' ' ' < /proc/$p/cmdline)\" = \"qs -p \"" .. shq(oblio.paths.shell)
         .. "\" \" ] && kill $p && { timeout 2 tail --pid=$p -f /dev/null || kill -9 $p; }; done; exec " .. oblio.qs)
 end
 

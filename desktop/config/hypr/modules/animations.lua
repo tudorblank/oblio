@@ -8,7 +8,7 @@ hl.curve("quick",          { type = "bezier", points = { {0.15, 0},    {0.1, 1} 
 hl.curve("easy",           { type = "spring", mass = 1, stiffness = 238.1191, damping = 24.21279333 })
 
 -- each animation's own pace (speed = tenths of a second); Settings > Appearance > Animations
--- scales them all with oblio.animate (settings.lua calls it)
+-- turns them on or off and scales them all with oblio.animate (modules/apply.lua calls it)
 local base = {
     { "global",         10,   bezier = "default" },
     { "border",         5.39, bezier = "easeOutQuint" },
@@ -33,6 +33,7 @@ local base = {
 
 -- factor: how long animations take against their own pace (0.5 = twice as fast); on: animations at
 -- all. oblio.motion is that for Oblio's own timings (windows.lua), 0 with animations off
+require("lib.oblio")
 function oblio.animate(factor, on)
     oblio.motion = on and factor or 0
     hl.config({ animations = { enabled = on } })
@@ -42,4 +43,3 @@ function oblio.animate(factor, on)
         hl.animation(spec)
     end
 end
-oblio.animate(1, true)

@@ -1,12 +1,8 @@
 -- Tiling layouts and gaps: https://wiki.hypr.land/configuring/layouts/dwindle-layout/
 -- Oblio's per-workspace floating mode (SUPER+T) is in windows.lua.
 
+-- the layout and the gaps are Settings' (SUPER+I): settings.lua applies them (modules/apply.lua)
 hl.config({
-    general = {
-        layout   = "dwindle",
-        gaps_in  = 5,
-        gaps_out = 20,
-    },
     dwindle = {
         preserve_split = true,
     },

@@ -33,7 +33,9 @@ Singleton {
     // motion: how long the shell's moves take at the animation speed set in Settings (0 with
     // animations off): ms(t) for a move that takes t ms at the shell's own pace; controls/Anim.qml
     // uses motionNormal, with one easing
-    readonly property real motion: Settings.opts.animations ? 100 / Math.max(10, Settings.opts.animationSpeed) : 0
+    // speedFactor: how long animations take against their own pace (also Hyprland's, HyprConfig)
+    readonly property real speedFactor: 100 / Math.max(10, Settings.opts.animationSpeed)
+    readonly property real motion: Settings.opts.animations ? speedFactor : 0
     function ms(t) { return Math.round(t * motion) }
     readonly property int motionQuick: ms(150)
     readonly property int motionNormal: ms(220)
@@ -74,6 +76,9 @@ Singleton {
     readonly property color subtext: dark ? "#9b9ba5" : "#6a6a74"
     readonly property color danger: dark ? "#ff8a8d" : "#d23a40"
     readonly property color scrim: dark ? "#4d000000" : "#33000000"
+    // the border Hyprland draws around windows (HyprConfig), also drawn by the dock's flights (Genie)
+    readonly property color windowBorderActive: tint(accent, 0xee / 255)
+    readonly property color windowBorderInactive: dark ? "#aa595959" : "#aab4b4bc"
     // text drawn straight on the wallpaper (the desktop's icon names): light in both modes, over a
     // soft dark shadow, like macOS
     readonly property color onWallpaper: "#ffffff"

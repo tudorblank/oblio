@@ -153,6 +153,8 @@ Singleton {
         id: action
         stdout: StdioCollector { id: actionOut }
         stderr: StdioCollector { id: actionErr }
+        // the command can hold a Wi-Fi passphrase: gone as soon as the process is (also when it never started)
+        onRunningChanged: if (!running) command = []
         onExited: code => {
             const said = (actionErr.text + "\n" + actionOut.text).replace(/\x1b\[[0-9;]*m/g, "").trim()
             if (code !== 0) root.error = said || "That didn't work"

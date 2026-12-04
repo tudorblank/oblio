@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The desktop's files: the Desktop folder (xdg-user-dir DESKTOP), all from GIO, the same as Files
+// The desktop's files: the Desktop folder (XDG, services/Paths.qml), all from GIO, the same as Files
 // sees them: gio monitor reports every change in the folder (a file's contents too), then one gio
 // info reads every file: name, hidden, modified, icon names, kind and the thumbnail Files made, if
 // any. Pictures without one are drawn themselves; videos get one made here (ffmpegthumbnailer,
@@ -51,11 +51,7 @@ Singleton {
 
     function option(key) { return Parts.option("desktop", key) }
     // a file:// URI's path ("" for any other URI or a malformed one)
-    function pathOf(uri) {
-        const u = String(uri)
-        if (!u.startsWith("file:///")) return ""
-        try { return decodeURIComponent(u.slice(7)) } catch (e) { return "" }
-    }
+    function pathOf(uri) { return Paths.fromUrl(String(uri)) }
     // a file right in the Desktop folder (none while there's no folder)
     function inFolder(p) { return folder !== "" && p.length > folder.length + 1 && p.lastIndexOf("/") === folder.length && p.startsWith(folder + "/") }
 
@@ -884,9 +880,9 @@ exit $f`, "sh"].concat(job.args)
     // (with its modification time: a file changed under the same name shows its new picture)
     function picture(path) {
         const i = info[path], v = "?v=" + (i?.modified ?? 0)
-        if (i?.thumb) return Wallpaper.url(i.thumb) + v
-        if (Wallpaper.isImage(path)) return Wallpaper.url(path) + v
-        return made[path] ? Wallpaper.url(made[path]) : ""
+        if (i?.thumb) return Paths.toUrl(i.thumb) + v
+        if (Paths.isImage(path, i?.type ?? "")) return Paths.toUrl(path) + v
+        return made[path] ? Paths.toUrl(made[path]) : ""
     }
     function icon(path) {
         const i = info[path] ?? leaving[path]?.info
@@ -1099,17 +1095,8 @@ for f in "$dir"/*.png "$dir"/*.part; do case " $keep " in *" \${f##*/} "*) ;; *)
     FileView {
         path: (Quickshell.env("XDG_CONFIG_HOME") || root.home + "/.config") + "/user-dirs.dirs"
         watchChanges: true
-        onFileChanged: desktopDir.running = true
+        onFileChanged: root.folder = Paths.desktop()
     }
-    Process {
-        id: desktopDir
-        running: true
-        command: ["xdg-user-dir", "DESKTOP"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const p = text.trim().replace(/\/+$/, "")
-                root.folder = p && p !== root.home ? p : ""
-            }
-        }
-    }
+    // after start, as the process it replaced did: restart() needs everything else in place
+    Component.onCompleted: Qt.callLater(() => root.folder = Paths.desktop())
 }

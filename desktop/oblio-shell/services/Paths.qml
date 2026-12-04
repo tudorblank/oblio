@@ -27,9 +27,9 @@ Singleton {
     function toUrl(path: string): string {
         return path ? "file://" + path.split("/").map(encodeURIComponent).join("/") : ""
     }
-    // a file:// URL's path; "" for any other URL or a malformed one
+    // a local file:// URL's path; "" for any other URL (a host, another scheme) or a malformed one
     function fromUrl(url: string): string {
-        if (!url.startsWith("file://")) return ""
+        if (!url.startsWith("file:///")) return ""
         try { return decodeURIComponent(url.slice(7).replace(/[?#].*$/, "")) } catch (e) { return "" }
     }
     // how a path reads: ~ for home

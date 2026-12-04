@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Who is logged in: name, full name and profile picture. The picture is a copy in ~/.face (where
-// login screens look for one); scripts/apply-theme passes it on to Oblio's login screen.
+// login screens look for one); scripts/apply-theme passes it on to Oblio's login screen. A copy
+// that fails keeps the old picture, sets `error` and says so in a notification.
 pragma Singleton
 
 import QtQuick
-import QtQuick.Dialogs
 import Quickshell
 import Quickshell.Io
 
@@ -14,34 +14,32 @@ Singleton {
     readonly property string name: Quickshell.env("USER")
     property string fullName: ""
     readonly property string display: fullName || name
-    readonly property string face: Quickshell.env("HOME") + "/.face"
+    readonly property string face: Paths.home + "/.face"
     // bumped on every change, so images reload the same path
     property int version: 0
-    readonly property string faceUrl: "file://" + face + "?v=" + version
+    readonly property string faceUrl: Paths.toUrl(face) + "?v=" + version
+    property string error: ""
 
-    property bool picking: false
-    function pick() {
-        picking = true
-        dialog.open()
+    function pick(): void {
+        Picker.file("Profile picture", ["Pictures (*.jpg *.jpeg *.png *.webp *.bmp)"], Paths.pictures, path => root.setFace(path))
     }
-
-    FileDialog {
-        id: dialog
-        title: "Profile picture"
-        currentFolder: "file://" + Quickshell.env("HOME") + "/Pictures"
-        nameFilters: ["Pictures (*.jpg *.jpeg *.png *.webp *.bmp)"]
-        onAccepted: {
-            copy.command = ["sh", "-c", 'cp -f -- "$1" "$2.new" && chmod 644 "$2.new" && mv -f -- "$2.new" "$2"',
-                            "sh", decodeURIComponent(String(selectedFile).replace(/^file:\/\//, "")), root.face]
-            copy.running = true
-            root.picking = false
-        }
-        onRejected: root.picking = false
+    // copied next to ~/.face, then renamed over it: never half a picture
+    function setFace(path: string): void {
+        if (copy.running) return
+        root.error = ""
+        copy.command = ["sh", "-c", 'cp -f -- "$1" "$2.new" && chmod 644 "$2.new" && mv -f -- "$2.new" "$2"', "sh", path, root.face]
+        copy.running = true
     }
 
     Process {
         id: copy
-        onExited: root.version++
+        stderr: StdioCollector { id: copyErr }
+        onExited: code => {
+            if (code === 0) { root.version++; return }
+            root.error = copyErr.text.trim() || `cp exited with ${code}`
+            console.warn(`user: picture not copied: ${root.error}`)
+            Notifications.post({ app: "Settings", icon: "dialog-warning", summary: "Couldn't change the profile picture", body: root.error, transient: true })
+        }
     }
 
     Process {

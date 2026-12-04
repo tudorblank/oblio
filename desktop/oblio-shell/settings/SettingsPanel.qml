@@ -149,7 +149,7 @@ Scope {
         dim: 0.3
         fading: card
         // steps aside while a file picker (a normal window) is open
-        hidden: Wallpaper.picking || User.picking
+        hidden: Picker.picking
 
         Card {
             id: card

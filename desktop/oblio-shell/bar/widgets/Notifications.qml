@@ -16,15 +16,15 @@ BarWidget {
     length: row.length
     popup: panel
     popupWidth: 380
-    onActivated: b => { if (b === Qt.MiddleButton) Settings.set("notifyDnd", !Settings.opts.notifyDnd) }
+    onActivated: b => { if (b === Qt.MiddleButton) Notifications.setDnd(!Notifications.dnd) }
 
     IconValue {
         id: row
         widget: w
-        icon: Settings.opts.notifyDnd ? Icons.bellOff : Notifications.unread > 0 ? Icons.bellUnread : Icons.bell
+        icon: Notifications.dnd ? Icons.bellOff : Notifications.unread > 0 ? Icons.bellUnread : Icons.bell
         value: Notifications.unread > 0 ? String(Notifications.unread) : ""
         showValue: w.opt("count")
-        color: Notifications.unread > 0 && !Settings.opts.notifyDnd ? Theme.accentText : Theme.text
+        color: Notifications.unread > 0 && !Notifications.dnd ? Theme.accentText : Theme.text
     }
 
     Component {
@@ -72,8 +72,8 @@ BarWidget {
                     anchors.right: parent.right
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    checked: Settings.opts.notifyDnd
-                    onToggled: v => Settings.set("notifyDnd", v)
+                    checked: Notifications.dnd
+                    onToggled: v => Notifications.setDnd(v)
                 }
             }
 

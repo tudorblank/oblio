@@ -433,11 +433,25 @@ Singleton {
     signal menuAsked(var where)
     signal asked(string what, var paths)
     function tell(title, body) {
-        Quickshell.execDetached(["notify-send", "-e", "-a", "Desktop", "-i", "dialog-warning", title, body])
+        Notifications.post({ app: "Desktop", icon: "dialog-warning", summary: title, body, transient: true })
     }
     // runs a file action; when it fails, says so (title: what couldn't be done)
     function act(title, cmd) {
-        Quickshell.execDetached(["sh", "-c", '"$@" >/dev/null 2>&1 || notify-send -e -a Desktop -i dialog-warning "$0" "It may be in use, or you can\'t change it there"', title].concat(cmd))
+        const p = job.createObject(root, { failure: title, command: ["sh", "-c", '"$@" >/dev/null 2>&1; exit $?', "sh"].concat(cmd) })
+        p.running = true
+    }
+    // one file action. sh doesn't exec the command (the exit after it), so a shell reload kills only
+    // the sh: the action itself still finishes, only its failure notice is lost
+    Component {
+        id: job
+        Process {
+            id: proc
+            property string failure
+            onExited: code => {
+                if (code !== 0) root.tell(proc.failure, "It may be in use, or you can't change it there")
+                proc.destroy()
+            }
+        }
     }
 
     // folders open in Files, launchers run (an untrusted one asks first), files open in their app

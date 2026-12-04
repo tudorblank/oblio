@@ -9,6 +9,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Services.UPower
+import Quickshell.Services.Notifications
 
 Singleton {
     id: root
@@ -37,8 +38,8 @@ Singleton {
     readonly property string estimate: timeLeft <= 0 ? ""
         : charging ? `full in ${duration(timeLeft)}` : `${duration(timeLeft)} left`
 
-    function notify(title, body, urgency, icon) {
-        Quickshell.execDetached(["notify-send", "-a", "Battery", "-u", urgency, "-i", icon, title, body])
+    function notify(title: string, body: string, urgency: int, icon: string): void {
+        Notifications.post({ app: "Battery", summary: title, body, urgency, icon })
     }
 
     // the levels once settled: a slider being dragged changes the setting many times
@@ -93,9 +94,9 @@ Singleton {
         sent.high = r.highSent
         if (r.fire === "low")
             notify("Battery low", `${percent}% left${timeLeft > 0 ? ", about " + duration(timeLeft) : ""}. Plug in the charger.`,
-                   "critical", "battery-caution")
+                   NotificationUrgency.Critical, "battery-caution")
         else if (r.fire === "high")
-            notify("Battery charged", `It reached ${percent}%. Unplugging now is easier on the battery.`, "normal", "battery-full-charging")
+            notify("Battery charged", `It reached ${percent}%. Unplugging now is easier on the battery.`, NotificationUrgency.Normal, "battery-full-charging")
     }
 
     // what was sent, across shell reloads (a fresh start alerts again if the battery is low)

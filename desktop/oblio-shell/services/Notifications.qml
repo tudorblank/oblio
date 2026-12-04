@@ -4,7 +4,8 @@
 // history the bar's bell lists, saved in the shell's state folder so it outlasts restarts, until
 // removed there. Transient ones (notices like the floating mode's) are only cards.
 // An entry: key, app, icon, summary, body, image, time (ms), critical, transient. While the app
-// keeps its notification, live[key] is it: its actions work.
+// keeps its notification, live[key] is it: its actions work. The shell's own notices (battery,
+// desktop errors) come through post(): an entry at once, no D-Bus round trip, no actions.
 pragma Singleton
 pragma ComponentBehavior: Bound
 
@@ -29,6 +30,7 @@ Singleton {
     property var toasts: []                      // entries shown as cards right now, newest first
     property var live: ({})                      // key -> the server's notification
     readonly property bool dnd: Settings.opts.notifyDnd
+    function setDnd(on: bool): void { Settings.set("notifyDnd", on) }
     // across shell reloads (the server keeps the live ones): id -> { key, time, shown }. First child: kept by position
     PersistentProperties {
         id: memory
@@ -83,7 +85,10 @@ Singleton {
     function save() {
         if (!held) file.setText(JSON.stringify({ items: history, readAt }))
     }
+    property bool loaded: false
     function load() {
+        if (loaded) return
+        loaded = true
         const text = file.text()
         if (!text) return
         try {
@@ -107,10 +112,7 @@ Singleton {
         return true
     }
     function actions(key) { return (live[key]?.actions ?? []).filter(a => a.identifier !== "default") }
-    function ago(e) {
-        const s = (now - e.time) / 1000
-        return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : Qt.formatTime(new Date(e.time), "HH:mm")
-    }
+    function ago(e) { return Format.ago(e.time, now) }
     // the app's icon: what it sent, or its desktop entry's (by id, or found by the app's name)
     function icon(e) { return Apps.icon(e.icon) }
 
@@ -130,6 +132,7 @@ Singleton {
     }
     // newest first in the history; pictures the app sent as data don't outlast the shell: files only
     function record(e) {
+        load()
         const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "", rev: undefined })
         const all = [kept].concat(history.filter(h => h.key !== e.key))
         for (const h of all.slice(keep)) live[h.key]?.expire()
@@ -160,6 +163,21 @@ Singleton {
             else if (!dnd || e.critical) show(e)
             else if (!needed(n)) n.expire()
         }
+    }
+    // a notice from the shell itself: { app, summary, body, urgency (NotificationUrgency), icon (a name
+    // or path), transient }. Shown and kept like any other (not shown under Do Not Disturb unless critical)
+    property int posted: 0
+    function post(n: var): string {
+        const time = Date.now()
+        const e = {
+            key: time.toString(36) + "-shell" + (++posted), time,
+            app: n.app || "Oblio", icon: n.icon ?? "", summary: n.summary ?? "", body: n.body ?? "", image: "",
+            critical: n.urgency === NotificationUrgency.Critical, transient: n.transient === true,
+        }
+        now = time
+        if (!e.transient) record(e)
+        if (!dnd || e.critical) show(e)
+        return e.key
     }
     // after a reload the server hands back what it kept: each goes back to its entry and card, never a new one;
     // one the shell can't place, or nothing needs any more, is released

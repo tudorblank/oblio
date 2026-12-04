@@ -11,8 +11,9 @@ Column {
     SettingGroup {
         title: "NOW"
         SettingRow {
-            title: Battery.present ? Battery.percent + "%  ·  " + Battery.state : "No battery"
-            description: Battery.present ? (Battery.estimate ? Battery.estimate.charAt(0).toUpperCase() + Battery.estimate.slice(1) : "Working out the time left…")
+            readonly property string estimate: Format.batteryEstimate(Battery.charging, Battery.timeLeft, true)
+            title: Battery.present ? Battery.percent + "%  ·  " + Format.batteryState(Battery.state) : "No battery"
+            description: Battery.present ? (estimate || "Working out the time left…")
                                          : "This computer has no battery to watch"
         }
     }

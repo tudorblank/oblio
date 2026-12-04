@@ -23,26 +23,26 @@ Singleton {
     // seconds until full while charging, until empty while discharging; 0 when UPower doesn't know yet
     readonly property real timeLeft: !present ? 0 : charging ? device.timeToFull : discharging ? device.timeToEmpty : 0
 
-    // whole minutes first, so 7170 s is "2 h 0 min", not "1 h 60 min"
-    function duration(s) {
-        const t = Math.round(s / 60), h = Math.floor(t / 60), m = t % 60
-        return h > 0 ? `${h} h ${m} min` : `${m} min`
+    // what the battery is doing (the views word it: Format.batteryState)
+    enum State { None, Full, Charging, Discharging, NotCharging }
+    readonly property int state: !present ? Battery.None : full ? Battery.Full : charging ? Battery.Charging
+        : discharging ? Battery.Discharging : Battery.NotCharging
+
+    // the power profile (power-profiles-daemon through UPower)
+    enum Profile { Saver, Balanced, Performance }
+    readonly property int profile: PowerProfiles.profile === PowerProfile.PowerSaver ? Battery.Saver
+        : PowerProfiles.profile === PowerProfile.Performance ? Battery.Performance : Battery.Balanced
+    readonly property bool hasPerformance: PowerProfiles.hasPerformanceProfile
+    function setProfile(p: int): void {
+        PowerProfiles.profile = p === Battery.Saver ? PowerProfile.PowerSaver
+            : p === Battery.Performance ? PowerProfile.Performance : PowerProfile.Balanced
     }
-    // "1:05": short, for the bar
-    function short(s) {
-        const t = Math.round(s / 60)
-        return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`
-    }
-    readonly property string state: !present ? "" : full ? "Fully charged" : charging ? "Charging"
-        : discharging ? "Discharging" : "Plugged in, not charging"
-    readonly property string estimate: timeLeft <= 0 ? ""
-        : charging ? `full in ${duration(timeLeft)}` : `${duration(timeLeft)} left`
 
     function notify(title: string, body: string, urgency: int, icon: string): void {
         Notifications.post({ app: "Battery", summary: title, body, urgency, icon })
     }
 
-    // the levels once settled: a slider being dragged changes the setting many times
+    // the levels once settled: a slider being dragged changes the setting many times (settle)
     property int lowLevel: 0
     property int highLevel: 0
     function takeLevels() { lowLevel = Settings.opts.batteryLow; highLevel = Settings.opts.batteryHigh }
@@ -60,7 +60,7 @@ Singleton {
 
     readonly property bool low: discharging && percent <= lowLevel
     readonly property bool high: (charging || full) && percent >= highLevel
-    readonly property int rearm: 3
+    readonly property int rearm: 3      // % past the level before the same alert can come again
 
     // pure: what was already sent, and the battery now -> what is sent now and remembered
     // b = { phase: "discharge" | "charge" | "", percent, full, lowLevel, highLevel, lowOn, highOn }
@@ -93,7 +93,7 @@ Singleton {
         sent.low = r.lowSent
         sent.high = r.highSent
         if (r.fire === "low")
-            notify("Battery low", `${percent}% left${timeLeft > 0 ? ", about " + duration(timeLeft) : ""}. Plug in the charger.`,
+            notify("Battery low", `${percent}% left${timeLeft > 0 ? ", about " + Format.duration(timeLeft) : ""}. Plug in the charger.`,
                    NotificationUrgency.Critical, "battery-caution")
         else if (r.fire === "high")
             notify("Battery charged", `It reached ${percent}%. Unplugging now is easier on the battery.`, NotificationUrgency.Normal, "battery-full-charging")

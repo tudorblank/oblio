@@ -36,4 +36,16 @@ Singleton {
         if (d.getFullYear() === today.getFullYear()) return Qt.formatDateTime(d, "d MMM HH:mm")
         return Qt.formatDate(d, "d MMM yyyy")
     }
+
+    // services/Battery.qml's state and time left, worded
+    function batteryState(state: int): string {
+        return state === Battery.Full ? "Fully charged" : state === Battery.Charging ? "Charging"
+            : state === Battery.Discharging ? "Discharging" : state === Battery.NotCharging ? "Plugged in, not charging" : ""
+    }
+    // "full in 1 h 5 min" / "1 h 5 min left" ("" while unknown); sentence: capitalised
+    function batteryEstimate(charging: bool, seconds: real, sentence: bool): string {
+        if (seconds <= 0) return ""
+        const t = charging ? `full in ${duration(seconds)}` : `${duration(seconds)} left`
+        return sentence ? t.charAt(0).toUpperCase() + t.slice(1) : t
+    }
 }

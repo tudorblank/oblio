@@ -73,7 +73,7 @@ Singleton {
         font.weight: Font.Medium
     }
 
-    // by path: name, display (the name as shown), uri, isDir, hidden, exec (can be run), size, modified (seconds), icons (theme
+    // by path: name, display (the name as shown), uri, isDir, hidden, exec (can be run), trusted, size, modified (seconds), icons (theme
     // names, most specific first), type (content type), thumb (a valid thumbnail file)
     property var info: ({})
     // the paths shown, folders first, then by name
@@ -464,14 +464,39 @@ Singleton {
             const f = info[p]
             if (!f) continue
             if (f.isDir) Quickshell.execDetached(["nautilus", "--new-window", p])
-            else if (isLauncher(p) && !f.exec) asked("launch", [p])
             else if (isLauncher(p)) launch(p)
             else Quickshell.execDetached(["gio", "open", p])
         }
     }
-    function launch(path) { Quickshell.execDetached(["gio", "launch", path]) }
-    // a launcher may run once it's executable, as in Files
-    function trust(path, on) { act(`Couldn't change “${label(path)}”`, ["chmod", on ? "+x" : "-x", "--", path]) }
+    // a launcher runs only when trusted (else it asks first)
+    function launch(path) {
+        if (trusted(path)) run(path)
+        else asked("launch", [path])
+    }
+    function run(path) { Quickshell.execDetached(["gio", "launch", path]) }
+    // trusted: executable and marked trusted (metadata::trusted, as GNOME's desktop), set only here
+    // by "Allow Launching"; files from archives or downloads never have the mark. andRun: the user
+    // said "Trust and Run", so it runs once even if the mark can't be set
+    function trusted(path) { return isLauncher(path) && info[path]?.trusted === true }
+    function trust(path, on, andRun) {
+        if (truster.running) return
+        truster.path = path
+        truster.andRun = andRun === true
+        truster.command = on ? ["sh", "-c", 'chmod +x -- "$1" && gio set -- "$1" metadata::trusted true', "sh", path]
+                             : ["gio", "set", "--", path, "metadata::trusted", "false"]
+        truster.running = true
+    }
+    Process {
+        id: truster
+        property string path: ""
+        property bool andRun: false
+        onExited: code => {
+            if (code !== 0) root.tell(`Couldn't change “${root.label(path)}”`, "It may be in use, or you can't change it there")
+            if (andRun) root.run(path)
+            // the mark isn't seen by the folder's watch
+            look.restart()
+        }
+    }
     // with an app, by its desktop entry id (from gio mime)
     function openWith(list, app) {
         Quickshell.execDetached(["sh", "-c", 'app=$1; shift; IFS=:; for d in "${XDG_DATA_HOME:-$HOME/.local/share}" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do [ -f "$d/applications/$app" ] && exec gio launch "$d/applications/$app" "$@"; done', "sh", app].concat(list))
@@ -510,7 +535,7 @@ Singleton {
         const f = info[path]
         name = String(name).replace(/[\r\n]+/g, " ").trim()
         // a launcher keeps its file and gets a new name inside (the one it shows)
-        if (f && name && isLauncher(path) && launchers[path]) {
+        if (f && name && trusted(path) && launchers[path]) {
             if (name !== launchers[path].name) setName(path, launchers[path].nameKey, name)
             return
         }
@@ -695,7 +720,7 @@ done`, "sh"].concat(root.jobs[0])
         carryX = dx
         carryY = dy
         // a folder takes them; a trusted launcher whose app takes files opens them
-        const launches = over && isLauncher(over) && info[over]?.exec && launchers[over]?.takesFiles
+        const launches = over && trusted(over) && launchers[over]?.takesFiles
         carryOver = over && info[over] && (info[over].isDir || launches) && !carryPaths[over] ? over : ""
         const h = placed[carry.held]
         if (placement !== "grid" || keepArranged !== "none" || carryOver || !h) return carryLanding = null
@@ -710,7 +735,7 @@ done`, "sh"].concat(root.jobs[0])
         carryStop()
         if (!c) return
         if (over && info[over].isDir) transfer(c.paths.filter(inFolder), over, c.copy)
-        else if (over) Quickshell.execDetached(["gio", "launch", over].concat(c.paths))
+        else if (over && trusted(over)) Quickshell.execDetached(["gio", "launch", over].concat(c.paths))
         else if (h) land(c.paths, c.held, c.screen, Math.round(h.x + dx), Math.round(h.y + dy))
     }
     // handed over to a real drag (it left the desktop): they go back where they were
@@ -797,7 +822,10 @@ done`, "sh"].concat(root.jobs[0])
     // launchers' own names and icons (by path; their icons read them), and what to call any file
     property var launchers: ({})
     function setLauncher(path, entry) { launchers = Object.assign({}, launchers, { [path]: entry }) }
-    function label(path) { return launchers[path]?.name || (info[path] ?? leaving[path]?.info)?.display || "" }
+    function label(path) {
+        const i = info[path] ?? leaving[path]?.info
+        return (i?.trusted && launchers[path]?.name) || i?.display || ""
+    }
     // the languages launchers are read in, most specific first ("ro_RO.UTF-8": ro_RO, ro)
     readonly property var languages: {
         const l = (Quickshell.env("LC_ALL") || Quickshell.env("LC_MESSAGES") || Quickshell.env("LANG") || "").split(/[.@]/)[0]
@@ -879,7 +907,7 @@ done`, "sh"].concat(root.jobs[0])
         }
         // ends with "#listed N STATUS" (N names, gio's status): only a whole listing lets spots of gone files go
         command: ["setpriv", "--pdeathsig", "TERM", "--", "bash", "-c", 'shopt -s nullglob dotglob; cd -- "$1" || exit 3; a=$2; set -- *; s=0; [ $# -eq 0 ] || printf "%s\\0" "$@" | setpriv --pdeathsig TERM -- xargs -0 gio info -a "$a" -- 2>/dev/null || s=$?; echo "#listed $# $s"', "bash", root.folder,
-                  "standard::display-name,standard::is-hidden,standard::size,access::can-execute,standard::icon,standard::content-type,time::modified,thumbnail::path,thumbnail::is-valid"]
+                  "standard::display-name,standard::is-hidden,standard::size,access::can-execute,standard::icon,standard::content-type,time::modified,thumbnail::path,thumbnail::is-valid,metadata::trusted"]
         stdout: StdioCollector {
             onStreamFinished: {
                 if (reader.generation !== root.generation) return
@@ -909,10 +937,13 @@ done`, "sh"].concat(root.jobs[0])
                     else if (line.startsWith("  standard::size: ")) cur.size = Number(line.slice(18))
                     else if (line.startsWith("  thumbnail::path: ")) cur.thumbPath = line.slice(19)
                     else if (line === "  thumbnail::is-valid: TRUE") cur.valid = true
+                    else if (line === "  metadata::trusted: true") cur.marked = true
                 }
                 for (const p in found) {
                     const f = found[p]
                     f.isDir = f.type === "inode/directory"
+                    f.trusted = f.exec && f.marked === true
+                    delete f.marked
                     if (f.valid) f.thumb = f.thumbPath
                     delete f.thumbPath
                     delete f.valid

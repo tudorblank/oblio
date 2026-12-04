@@ -100,9 +100,11 @@ Item {
     }
 
     readonly property bool launcher: !file.isDir && Desktop.isLauncher(path)
-    readonly property var entry: launcher ? Desktop.launchers[path] ?? null : null
+    // an untrusted launcher shows its file's name and a plain icon (services/Desktop.qml trusted)
+    readonly property bool trusted: launcher && file.trusted === true
+    readonly property var entry: trusted ? Desktop.launchers[path] ?? null : null
     FileView {
-        path: cell.launcher && !cell.leaving ? cell.path : ""
+        path: cell.trusted && !cell.leaving ? cell.path : ""
         watchChanges: true
         onFileChanged: reload()
         onLoaded: Desktop.setLauncher(cell.path, Desktop.launcher(text()))
@@ -255,7 +257,7 @@ Item {
                 onEditingChanged: if (!editing && Desktop.renaming === cell.path) Desktop.renaming = ""
                 Component.onCompleted: {
                     focusInput()
-                    const dot = cell.file.isDir || cell.launcher ? -1 : value.lastIndexOf(".")
+                    const dot = cell.file.isDir || cell.entry ? -1 : value.lastIndexOf(".")
                     select(0, dot > 0 ? dot : value.length)
                 }
             }

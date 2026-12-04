@@ -120,9 +120,9 @@ Scope {
             Divider { visible: root.forFiles }
             Entry {
                 visible: root.oneLauncher
-                icon: root.first?.exec ? Icons.check : ""
+                icon: root.first?.trusted ? Icons.check : ""
                 text: "Allow Launching"
-                onActivated: Desktop.trust(root.files[0], !root.first.exec)
+                onActivated: Desktop.trust(root.files[0], !root.first?.trusted)
             }
             Entry {
                 visible: root.forFiles
@@ -241,10 +241,7 @@ Scope {
                         prompt.close()
                         if (prompt.what === "erase") Desktop.erase(prompt.files)
                         else if (prompt.what === "open") Desktop.open(prompt.files, true)
-                        else {
-                            Desktop.trust(prompt.files[0], true)
-                            Desktop.launch(prompt.files[0])
-                        }
+                        else Desktop.trust(prompt.files[0], true, true)
                     }
                 }
             }

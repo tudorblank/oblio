@@ -457,7 +457,7 @@ Singleton {
         for (const p of list) {
             const f = info[p]
             if (!f) continue
-            if (f.isDir) openWith([p], Settings.opts.fileManager + ".desktop")
+            if (f.isDir) runApp(Settings.opts.fileManager, [p], "", "Couldn't open the folder")
             else if (isLauncher(p)) launch(p)
             else Quickshell.execDetached(["gio", "open", p])
         }
@@ -500,13 +500,14 @@ Singleton {
             "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems",
             "[" + list.map(p => JSON.stringify(info[p]?.uri ?? "file://" + p)).join(", ") + "]", ""])
     }
-    // the terminal chosen in Settings (a desktop entry), started in the Desktop folder
-    function terminalHere() {
-        const e = Apps.entry(Settings.opts.terminal)
-        const command = Array.from(e?.command ?? []).filter(a => !/^%[a-zA-Z]$/.test(a))
-        if (!command.length) return tell("Couldn't open a terminal", `No app “${Settings.opts.terminal}” is installed`)
-        Quickshell.execDetached({ command, workingDirectory: root.folder })
+    // an app chosen in Settings (a desktop entry id: terminal, fileManager) by its own command
+    // (field codes dropped), with args, in a folder ("": the shell's)
+    function runApp(id: string, args: list<string>, dir: string, failure: string): void {
+        const command = Array.from(Apps.entry(id)?.command ?? []).filter(a => !/^%[a-zA-Z]$/.test(a))
+        if (!command.length) return tell(failure, `No app “${id}” is installed`)
+        Quickshell.execDetached(dir ? { command: command.concat(args), workingDirectory: dir } : command.concat(args))
     }
+    function terminalHere() { runApp(Settings.opts.terminal, [], root.folder, "Couldn't open a terminal") }
 
     // only what's in the Desktop folder; erase: for good (after asking)
     function trash(list) {

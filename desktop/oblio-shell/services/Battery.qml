@@ -47,9 +47,10 @@ Singleton {
     property int highLevel: 0
     function takeLevels() { lowLevel = Settings.opts.batteryLow; highLevel = Settings.opts.batteryHigh }
     Component.onCompleted: takeLevels()
+    readonly property int settleMs: 1000   // a slider at rest this long is let go
     Timer {
         id: settle
-        interval: 1000
+        interval: root.settleMs
         onTriggered: root.takeLevels()
     }
     Connections {

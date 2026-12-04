@@ -54,7 +54,8 @@ Singleton {
 
     // ticks while anything is listed, so "5 min ago" moves on
     property real now: Date.now()
-    Timer { running: root.history.length > 0; interval: 30000; repeat: true; onTriggered: root.now = Date.now() }
+    readonly property int tick: 30000            // "N min ago" is in minutes: twice a minute is enough
+    Timer { running: root.history.length > 0; interval: root.tick; repeat: true; onTriggered: root.now = Date.now() }
 
     // how long an entry's card stays
     function timeout(e) {

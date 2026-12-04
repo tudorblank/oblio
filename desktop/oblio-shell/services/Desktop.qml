@@ -568,6 +568,30 @@ Singleton {
         } else if (done) done()
     }
     property var jobs: []
+    // a shell reload stops the running one (said so, its hidden part folder goes) and the queued
+    // ones carry on in the new shell
+    // (as JSON: JS values don't outlive the old shell)
+    onJobsChanged: carried.queued = JSON.stringify(jobs.map(j => j.args))
+    PersistentProperties {
+        id: carried
+        reloadableId: "desktopTransfers"
+        property string queued: "[]"
+        property string running: ""
+        onReloaded: {
+            const stopped = running ? JSON.parse(running) : null, next = JSON.parse(queued)
+            running = ""
+            if (stopped) {
+                const srcs = stopped.filter((a, i) => i % 3 === 1)
+                console.warn(`Desktop: a shell reload stopped a ${stopped[0]} of ${srcs.join(", ")}`)
+                root.tell(`A ${stopped[0]} was stopped`, `${srcs.length} item${srcs.length === 1 ? "" : "s"}: some may not have arrived`)
+                Quickshell.execDetached(["sh", "-c", 'sleep 1; for d; do rm -rf -- "$d"/.oblio-part-*; done', "sh"].concat([...new Set(stopped.filter((a, i) => i % 3 === 2))]))
+            }
+            if (next.length) {
+                root.jobs = next.map(args => ({ args }))
+                mover.next()
+            }
+        }
+    }
     Process {
         id: mover
         // each SRC DIR NAME: NAME (or the source's) made free in DIR the way Files does; prints what
@@ -578,6 +602,7 @@ Singleton {
         function next() {
             if (!root.jobs.length) return
             job = root.jobs[0]
+            carried.running = JSON.stringify(job.args)
             command = ["setpriv", "--pdeathsig", "TERM", "--", "sh", "-c", `op=$1 f=0 part= c=; shift
 tied() { setpriv --pdeathsig TERM -- "$@"; }
 trap '[ -n "$c" ] && kill "$c" 2>/dev/null && wait "$c"; [ -n "$part" ] && rm -rf -- "$part"; exit 143' TERM
@@ -600,11 +625,10 @@ exit $f`, "sh"].concat(job.args)
             running = true
         }
         stdout: SplitParser { onRead: name => root.tell(`Couldn't copy or move “${name}”`, "It may be in use, or you can't write there") }
-        Component.onDestruction: if (job || root.jobs.length)
-            console.warn(`Desktop: copies or moves stopped with the shell (${root.jobs.length + (job ? 1 : 0)} left)`)
         onExited: code => {
             const done = job?.done
             job = null
+            carried.running = ""
             if (done && code === 0) done()
             next()
         }

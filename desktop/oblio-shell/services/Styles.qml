@@ -121,8 +121,7 @@ Singleton {
     function change(fn, preview) {
         const l = JSON.parse(JSON.stringify(list))
         const r = fn(l)
-        if (preview) Settings.preview("styles", l)
-        else Settings.set("styles", l)
+        Settings.set("styles", l, preview)
         return r
     }
     function add() {

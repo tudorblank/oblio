@@ -161,8 +161,7 @@ Singleton {
     function change(fn, preview) {
         const l = JSON.parse(JSON.stringify(islands))
         const r = fn(l)
-        if (preview) Settings.preview("barWidgets", l)
-        else Settings.set("barWidgets", l)
+        Settings.set("barWidgets", l, preview)
         return r
     }
     function add(island, type) {
@@ -189,8 +188,8 @@ Singleton {
             if (e && to) to.widgets.splice(Math.max(0, Math.min(index, to.widgets.length)), 0, e)
         })
     }
-    function setOption(uid, key, value) {
-        change(l => { for (const i of l) for (const e of i.widgets) if (e.uid === uid) e[key] = value })
+    function setOption(uid, key, value, preview) {
+        change(l => { for (const i of l) for (const e of i.widgets) if (e.uid === uid) e[key] = value }, preview)
     }
 
     function addIsland() {

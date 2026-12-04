@@ -16,7 +16,7 @@ Column {
             ValueSlider {
                 from: -1; to: 1; step: 0.05; decimals: 2
                 value: Settings.opts.sensitivity
-                onMoved: v => Settings.set("sensitivity", v)
+                onMoved: (v, done) => Settings.set("sensitivity", v, !done)
             }
         }
         SettingRow {
@@ -45,7 +45,7 @@ Column {
             ValueSlider {
                 from: 10; to: 60; unit: "/s"
                 value: Settings.opts.repeatRate
-                onMoved: v => Settings.set("repeatRate", v)
+                onMoved: (v, done) => Settings.set("repeatRate", v, !done)
             }
         }
         SettingRow {
@@ -54,7 +54,7 @@ Column {
             ValueSlider {
                 from: 150; to: 1000; step: 25; unit: " ms"
                 value: Settings.opts.repeatDelay
-                onMoved: v => Settings.set("repeatDelay", v)
+                onMoved: (v, done) => Settings.set("repeatDelay", v, !done)
             }
         }
     }

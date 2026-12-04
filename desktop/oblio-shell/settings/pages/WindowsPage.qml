@@ -47,7 +47,7 @@ Column {
             ValueSlider {
                 from: 0; to: 30; unit: " px"
                 value: Settings.opts.gapsIn
-                onMoved: v => Settings.set("gapsIn", v)
+                onMoved: (v, done) => Settings.set("gapsIn", v, !done)
             }
         }
         SettingRow {
@@ -55,7 +55,7 @@ Column {
             ValueSlider {
                 from: 0; to: 60; unit: " px"
                 value: Settings.opts.gapsOut
-                onMoved: v => Settings.set("gapsOut", v)
+                onMoved: (v, done) => Settings.set("gapsOut", v, !done)
             }
         }
     }
@@ -68,7 +68,7 @@ Column {
             ValueSlider {
                 from: 0; to: 6; unit: " px"
                 value: Settings.opts.borderSize
-                onMoved: v => Settings.set("borderSize", v)
+                onMoved: (v, done) => Settings.set("borderSize", v, !done)
             }
         }
         SettingRow {
@@ -76,7 +76,7 @@ Column {
             ValueSlider {
                 from: 0; to: 24; unit: " px"
                 value: Settings.opts.rounding
-                onMoved: v => Settings.set("rounding", v)
+                onMoved: (v, done) => Settings.set("rounding", v, !done)
             }
         }
     }

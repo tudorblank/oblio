@@ -12,9 +12,8 @@ Item {
     property int decimals: 0
     property string unit: ""
     property bool muted: false          // drawn grey, still solid and movable
-    signal moved(real value)
-    // the pointer let go after moving it: the value to keep
-    signal committed(real value)
+    // done: the pointer let go (the value to keep; sent again on release after a drag)
+    signal moved(real value, bool done)
 
     readonly property real frac: Math.max(0, Math.min(1, (value - from) / (to - from)))
 
@@ -73,14 +72,14 @@ Item {
                 const v = Number((s.from + Math.round(f * (s.to - s.from) / s.step) * s.step).toFixed(s.decimals))
                 if (v === s.value) return
                 changed = true
-                s.moved(v)
+                s.moved(v, false)
             }
             property bool changed: false
 
             onPressed: m => { changed = false; pick(m.x) }
             onPositionChanged: m => { if (pressed) pick(m.x) }
-            onReleased: if (changed) s.committed(s.value)
-            onCanceled: if (changed) s.committed(s.value)
+            onReleased: if (changed) s.moved(s.value, true)
+            onCanceled: if (changed) s.moved(s.value, true)
         }
     }
 

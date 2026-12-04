@@ -25,25 +25,30 @@ Singleton {
     // texts this shell wrote or read: the file watch brings them back, they aren't news
     property var known: []
 
-    function set(key, value) {
+    // preview: shown at once, saved by the set() that ends it (a slider while it's dragged)
+    function set(key, value, preview) {
         takeDefaults()
         if (!(key in defaults)) return console.warn("Settings: no key", key)
         if (!fits(key, value)) return console.warn("Settings: wrong type for", key, JSON.stringify(value))
+        if (preview) {
+            adapter[key] = value
+            previewed = true
+            return
+        }
         if (adapter[key] === value && !previewed) return
         previewed = false
         adapter[key] = value
         if (key === "barEdge" || key === "dockEdge" || key === "barEnabled") keepEdgesApart(key)
         readOnly = false
-        saveTimer.restart()
+        if (!saveQueued) {
+            saveQueued = true
+            Qt.callLater(save)
+        }
     }
-    // shown at once, saved by the set() that ends it (a slider commits on release)
+    // saved right after the change (once for all the changes of one moment): a reload has no
+    // destruction step to save one that waits
+    property bool saveQueued: false
     property bool previewed: false
-    function preview(key, value) {
-        takeDefaults()
-        if (!(key in defaults) || !fits(key, value)) return
-        adapter[key] = value
-        previewed = true
-    }
 
     // the bar and the dock never share an edge: the one that didn't just move goes to a free one
     function keepEdgesApart(changed) {
@@ -87,19 +92,13 @@ Singleton {
     }
     function remember(text) { known = known.concat([text]).slice(-8) }
     function save() {
-        saveTimer.stop()
+        saveQueued = false
         if (readOnly || !ready) return
         const out = {}
         for (const key of Object.keys(defaults).sort()) out[key] = adapter[key]
         const text = JSON.stringify(out, null, 4) + "\n"
         remember(text)
         settingsFile.setText(text)
-    }
-
-    Timer {
-        id: saveTimer
-        interval: 400
-        onTriggered: root.save()
     }
 
     function takeDefaults() {
@@ -115,9 +114,9 @@ Singleton {
         takeDefaults()
         Quickshell.execDetached(["mkdir", "-p", Quickshell.stateDir])
     }
-    // a change made just before a reload or quit isn't lost
+    // on quit (a reload runs no destructors: the next shell writes settings.lua at its start)
     Component.onDestruction: {
-        if (saveTimer.running) save()
+        if (saveQueued) save()
         if (hyprTimer.running) writeHypr()
     }
 
@@ -202,7 +201,7 @@ if oblio and oblio.animate then oblio.animate(${(100 / Math.max(10, o.animationS
     }
 
     // live: at most once a frame, never held back by more changes
-    onHyprConfigChanged: if (ready && !readOnly && !liveTimer.running) liveTimer.start()
+    onHyprConfigChanged: if (hyprReady && !liveTimer.running) liveTimer.start()
     function applyLive() { Hyprland.dispatch(`function() ${root.hyprConfig} end`) }
     Timer {
         id: liveTimer

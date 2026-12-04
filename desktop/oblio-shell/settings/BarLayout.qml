@@ -397,8 +397,7 @@ Item {
                             to: 32
                             unit: " px"
                             value: laneRow.island?.spacing ?? 0
-                            onMoved: v => BarWidgets.setSpacing(laneRow.modelData, Math.round(v), true)
-                            onCommitted: v => BarWidgets.setSpacing(laneRow.modelData, Math.round(v))
+                            onMoved: (v, done) => BarWidgets.setSpacing(laneRow.modelData, Math.round(v), !done)
                         }
                     }
                 }
@@ -477,7 +476,7 @@ Item {
                             locked: modelData.keepOne !== undefined && value === true
                                 && !ed.selectedInfo.options.some(o => o.key !== modelData.key && o.keepOne === modelData.keepOne
                                                                      && BarWidgets.option(ed.selectedEntry, o.key) === true)
-                            onPicked: v => BarWidgets.setOption(ed.selected, modelData.key, v)
+                            onPicked: (v, preview) => BarWidgets.setOption(ed.selected, modelData.key, v, preview)
                         }
                     }
                 }

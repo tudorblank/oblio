@@ -201,7 +201,7 @@ Column {
             ValueSlider {
                 from: 8; to: 16; unit: " pt"
                 value: Settings.opts.fontSize
-                onMoved: v => Settings.set("fontSize", v)
+                onMoved: (v, done) => Settings.set("fontSize", v, !done)
             }
         }
     }
@@ -215,7 +215,7 @@ Column {
             ValueSlider {
                 from: 0; to: 100; unit: "%"
                 value: Settings.opts.shadowOpacity
-                onMoved: v => Settings.set("shadowOpacity", Math.round(v))
+                onMoved: (v, done) => Settings.set("shadowOpacity", Math.round(v), !done)
             }
         }
         SettingRow {
@@ -224,7 +224,7 @@ Column {
             ValueSlider {
                 from: 1; to: 60; unit: " px"
                 value: Settings.opts.shadowSize
-                onMoved: v => Settings.set("shadowSize", Math.round(v))
+                onMoved: (v, done) => Settings.set("shadowSize", Math.round(v), !done)
             }
         }
         SettingRow {
@@ -256,7 +256,7 @@ Column {
                 enabled: Settings.opts.animations
                 from: 50; to: 200; step: 10; unit: "%"
                 value: Settings.opts.animationSpeed
-                onMoved: v => Settings.set("animationSpeed", Math.round(v))
+                onMoved: (v, done) => Settings.set("animationSpeed", Math.round(v), !done)
             }
         }
     }

@@ -39,7 +39,7 @@ Column {
                 unit: " %"
                 muted: !Settings.opts.batteryAlertLow
                 value: Settings.opts.batteryLow
-                onMoved: v => Settings.set("batteryLow", Math.round(v))
+                onMoved: (v, done) => Settings.set("batteryLow", Math.round(v), !done)
             }
         }
         SettingRow {
@@ -59,7 +59,7 @@ Column {
                 unit: " %"
                 muted: !Settings.opts.batteryAlertHigh
                 value: Settings.opts.batteryHigh
-                onMoved: v => Settings.set("batteryHigh", Math.round(v))
+                onMoved: (v, done) => Settings.set("batteryHigh", Math.round(v), !done)
             }
         }
     }

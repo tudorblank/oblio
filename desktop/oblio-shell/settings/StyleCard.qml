@@ -39,8 +39,7 @@ Rectangle {
         ValueSlider {
             from: row.from; to: row.to; step: row.step; decimals: row.decimals; unit: row.unit
             value: card.style[row.key]
-            onMoved: v => row.put(v, true)
-            onCommitted: v => row.put(v, false)
+            onMoved: (v, done) => row.put(v, !done)
         }
     }
     // preview: shown while a slider moves, saved when it's let go
@@ -259,8 +258,7 @@ Rectangle {
             ValueSlider {
                 from: 0; to: 100; unit: "%"
                 value: card.style.opacity
-                onMoved: v => card.set({ opacity: Math.round(v) }, true)
-                onCommitted: v => card.set({ opacity: Math.round(v) })
+                onMoved: (v, done) => card.set({ opacity: Math.round(v) }, !done)
             }
         }
 

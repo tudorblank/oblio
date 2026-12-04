@@ -44,6 +44,12 @@ PanelWindow {
                 property bool leaving: false
                 property string reason: "expired"
                 function leave(why) { reason = why; leaving = true }
+                // the app replaced it: the new text gets its full time again
+                readonly property int rev: modelData.rev ?? 0
+                onRevChanged: {
+                    leaving = false
+                    if (!critical) countdown.restart()
+                }
                 width: list.width
                 height: leaving ? 0 : card.height
                 clip: leaving
@@ -67,6 +73,7 @@ PanelWindow {
                     onSeen: toast.leave("dismissed")
 
                     NumberAnimation on timeLeft {
+                        id: countdown
                         running: !toast.critical
                         paused: running && card.hovered
                         from: 1; to: 0

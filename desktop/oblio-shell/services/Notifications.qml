@@ -6,6 +6,7 @@
 // An entry: key, app, icon, summary, body, image, time (ms), critical, transient. While the app
 // keeps its notification, live[key] is it: its actions work.
 pragma Singleton
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
@@ -129,7 +130,7 @@ Singleton {
     }
     // newest first in the history; pictures the app sent as data don't outlast the shell: files only
     function record(e) {
-        const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "" })
+        const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "", rev: undefined })
         const all = [kept].concat(history.filter(h => h.key !== e.key))
         for (const h of all.slice(keep)) live[h.key]?.expire()
         history = all.slice(0, keep)
@@ -137,6 +138,29 @@ Singleton {
         save()
     }
     function show(e) { toasts = [e].concat(toasts.filter(t => t.key !== e.key)) }
+    // an app replaced one: the server changed it in place. Its entry follows, newest again; its card shows the new
+    // text with a fresh countdown (rev)
+    property var updated: []
+    function changed(n) {
+        if (!updated.includes(n)) updated.push(n)
+        Qt.callLater(applyUpdates)
+    }
+    function applyUpdates() {
+        const list = updated
+        updated = []
+        for (const n of list) {
+            const key = Object.keys(live).find(k => live[k] === n)
+            if (key === undefined || !n.tracked) continue
+            const old = toasts.find(t => t.key === key)
+            const e = entry(n, key, Date.now())
+            e.rev = (old?.rev ?? 0) + 1
+            now = e.time
+            if (!e.transient) record(e)
+            if (old) toasts = toasts.map(t => t.key === key ? e : t)
+            else if (!dnd || e.critical) show(e)
+            else if (!needed(n)) n.expire()
+        }
+    }
     // after a reload the server hands back what it kept: each goes back to its entry and card, never a new one;
     // one the shell can't place, or nothing needs any more, is released
     function relink(n) {
@@ -167,6 +191,24 @@ Singleton {
             root.now = e.time
             if (!e.transient) root.record(e)
             if (shown) root.show(e)
+        }
+    }
+
+    Instantiator {
+        model: server.trackedNotifications
+        delegate: Connections {
+            id: follow
+            required property var modelData
+            target: follow.modelData
+            function onSummaryChanged() { root.changed(follow.modelData) }
+            function onBodyChanged() { root.changed(follow.modelData) }
+            function onImageChanged() { root.changed(follow.modelData) }
+            function onActionsChanged() { root.changed(follow.modelData) }
+            function onExpireTimeoutChanged() { root.changed(follow.modelData) }
+            function onUrgencyChanged() { root.changed(follow.modelData) }
+            function onAppNameChanged() { root.changed(follow.modelData) }
+            function onAppIconChanged() { root.changed(follow.modelData) }
+            function onTransientChanged() { root.changed(follow.modelData) }
         }
     }
 

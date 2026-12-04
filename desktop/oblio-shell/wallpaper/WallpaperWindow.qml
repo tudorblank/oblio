@@ -14,7 +14,7 @@ PanelWindow {
     WlrLayershell.namespace: "oblio-wallpaper"
     color: Theme.background
 
-    readonly property string source: Wallpaper.url(Wallpaper.desktop)
+    readonly property string source: Paths.toUrl(Wallpaper.desktop)
     onSourceChanged: {
         fade.stop()
         next.opacity = 0

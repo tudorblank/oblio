@@ -14,57 +14,34 @@ Column {
     spacing: 22
 
     // a small picture of a window in that mode, with the current accent
-    component ModeTile: Item {
+    component ModeTile: PreviewTile {
         id: tile
         property string mode
-        property string label
         readonly property bool dark: mode === "dark"
-        readonly property bool selected: Settings.opts.themeMode === mode
+        selected: Settings.opts.themeMode === mode
         width: 148
         height: 112
+        frameHeight: 86
+        frameRadius: 12
+        frameColor: tile.dark ? "#141417" : "#f4f4f6"
+        onClicked: Settings.set("themeMode", tile.mode)
 
         Rectangle {
-            id: frame
-            width: parent.width
-            height: 86
-            radius: 12
-            color: tile.dark ? "#141417" : "#f4f4f6"
-            border.width: tile.selected ? 2 : 1
-            border.color: tile.selected ? Theme.accent : Theme.hairline
+            x: 14; y: 14
+            width: tile.width - 28
+            height: tile.frameHeight - 28
+            radius: 7
+            color: tile.dark ? "#1f1f24" : "#ffffff"
+            border.width: 1
+            border.color: tile.dark ? "#2c2c33" : "#e2e2e7"
 
-            Rectangle {
-                x: 14; y: 14
-                width: parent.width - 28
-                height: parent.height - 28
-                radius: 7
-                color: tile.dark ? "#1f1f24" : "#ffffff"
-                border.width: 1
-                border.color: tile.dark ? "#2c2c33" : "#e2e2e7"
-
-                Column {
-                    x: 10; y: 10
-                    spacing: 6
-                    Rectangle { width: 56; height: 6; radius: 3; color: tile.dark ? "#5a5a64" : "#c4c4cc" }
-                    Rectangle { width: 80; height: 6; radius: 3; color: tile.dark ? "#3c3c44" : "#dcdce2" }
-                    Rectangle { width: 34; height: 10; radius: 5; color: Theme.accent }
-                }
+            Column {
+                x: 10; y: 10
+                spacing: 6
+                Rectangle { width: 56; height: 6; radius: 3; color: tile.dark ? "#5a5a64" : "#c4c4cc" }
+                Rectangle { width: 80; height: 6; radius: 3; color: tile.dark ? "#3c3c44" : "#dcdce2" }
+                Rectangle { width: 34; height: 10; radius: 5; color: Theme.accent }
             }
-        }
-
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            text: tile.label
-            color: tile.selected ? Theme.text : Theme.subtext
-            font.family: Theme.fontUi
-            font.pixelSize: Theme.textLabel
-            font.weight: tile.selected ? Font.DemiBold : Font.Normal
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: Settings.set("themeMode", tile.mode)
         }
     }
 
@@ -144,33 +121,9 @@ Column {
             }
         }
         // a new style, applied to nothing yet
-        Rectangle {
-            width: parent.width
-            height: Theme.controlHeight + 16
-            radius: Theme.groupRadius
-            color: newArea.containsMouse ? Theme.hover : "transparent"
-            border.width: 1
-            border.color: Theme.hairline
-            Row {
-                x: 16
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 10
-                PlusMark { anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; color: Theme.subtext }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "New style"
-                    color: Theme.text
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.textTitle
-                }
-            }
-            MouseArea {
-                id: newArea
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: Styles.add()
-            }
+        AddRow {
+            text: "New style"
+            onClicked: Styles.add()
         }
     }
 

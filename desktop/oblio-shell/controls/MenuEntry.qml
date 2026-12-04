@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A menu row: optional icon, text. `inset` is how far the menu's edge is, for the corners. A
-// heading is a small caption over the rows after it, lined up with their text, not clickable.
+// heading is a small caption over the rows after it, lined up with their text, not clickable. In a
+// Popover, `popover` closes it before clicked() runs.
 import QtQuick
 import qs.services
 
@@ -15,6 +16,7 @@ Rectangle {
     property bool iconColumn: false
     property bool heading: false
     property real inset: 8
+    property Popover popover: null
     signal clicked()
 
     width: parent ? parent.width : 0
@@ -57,6 +59,9 @@ Rectangle {
         enabled: !e.heading
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: e.clicked()
+        onClicked: {
+            if (e.popover) e.popover.close()
+            e.clicked()
+        }
     }
 }

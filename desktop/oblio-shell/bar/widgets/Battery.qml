@@ -2,8 +2,9 @@
 // Battery charge (services/Battery.qml): the charging glyph while it charges, the time left if
 // asked; the popup says charging or discharging and until when, and has the power profile.
 // Hidden without a battery.
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import Quickshell.Services.UPower
 import qs.services
 import qs.controls
 import qs.bar
@@ -22,7 +23,7 @@ BarWidget {
         widget: w
         icon: w.glyph
         value: [w.opt("value") ? Battery.percent + "%" : "",
-                w.opt("time") && Battery.timeLeft > 0 ? Battery.short(Battery.timeLeft) : ""].filter(s => s).join("  ")
+                w.opt("time") && Battery.timeLeft > 0 ? Format.short(Battery.timeLeft) : ""].filter(s => s).join("  ")
         color: w.tone
     }
 
@@ -55,7 +56,8 @@ BarWidget {
                     }
                     Text {
                         textFormat: Text.PlainText
-                        text: Battery.state + (Battery.estimate ? " · " + Battery.estimate : "")
+                        readonly property string estimate: Format.batteryEstimate(Battery.charging, Battery.timeLeft, false)
+                        text: Format.batteryState(Battery.state) + (estimate ? " · " + estimate : "")
                         color: Theme.subtext
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.textLabel
@@ -76,12 +78,12 @@ BarWidget {
                 }
                 Segmented {
                     options: [
-                        { value: PowerProfile.PowerSaver, label: "Saver" },
-                        { value: PowerProfile.Balanced, label: "Balanced" },
-                        { value: PowerProfile.Performance, label: "Performance", disabled: !PowerProfiles.hasPerformanceProfile },
+                        { value: Battery.Saver, label: "Saver" },
+                        { value: Battery.Balanced, label: "Balanced" },
+                        { value: Battery.Performance, label: "Performance", disabled: !Battery.hasPerformance },
                     ]
-                    value: PowerProfiles.profile
-                    onPicked: v => PowerProfiles.profile = v
+                    value: Battery.profile
+                    onPicked: v => Battery.setProfile(v)
                 }
             }
         }

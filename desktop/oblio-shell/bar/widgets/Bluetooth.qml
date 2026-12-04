@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Bluetooth (BlueZ): on or off, connected devices. The popup lists paired devices (click to
-// connect or disconnect) and, while it's open, looks for new ones (click to pair).
+// connect or disconnect) and, while it's open, looks for new ones (click to pair). All through
+// services/Bt.qml.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
-import Quickshell.Bluetooth
 import qs.services
 import qs.controls
 import qs.bar
@@ -11,23 +13,15 @@ import qs.bar
 BarWidget {
     id: w
 
-    readonly property var adapter: Bluetooth.defaultAdapter
-    readonly property bool on: adapter !== null && adapter.enabled
-    readonly property var devices: adapter ? adapter.devices.values : []
-    readonly property var connected: devices.filter(d => d.connected)
-    function device(address) { return devices.find(d => d.address === address) ?? null }
-    // the name other devices see this computer by (BlueZ's alias; Quickshell only reads it)
-    function rename(name) {
-        name = name.trim()
-        if (adapter && name) Quickshell.execDetached(["busctl", "set-property", "org.bluez", adapter.dbusPath, "org.bluez.Adapter1", "Alias", "s", name])
-    }
+    readonly property bool on: Bt.on
+    readonly property var devices: Bt.devices
+    readonly property var connected: Bt.connected
 
-    // looks for devices while the list is open; BlueZ only takes that once the adapter is on
-    readonly property bool looking: on && popupOpen
-    onLookingChanged: if (adapter) adapter.discovering = looking
-    Component.onDestruction: if (looking) adapter.discovering = false
+    // looks for devices while the list is open
+    onPopupOpenChanged: Bt.discover(w, popupOpen)
+    Component.onDestruction: Bt.discover(w, false)
 
-    length: adapter ? row.length : 0
+    length: Bt.present ? row.length : 0
     popup: panel
     popupWidth: 320
 
@@ -44,29 +38,27 @@ BarWidget {
 
     // one device, looked up by address so the row survives the list changing
     component Device: ListRow {
+        id: dev
         required property string modelData
-        readonly property var d: w.device(modelData)
+        readonly property var d: Bt.device(modelData)
+        readonly property int status: d ? Bt.status(d) : Bt.New
         visible: d !== null
         icon: d ? Icons.device(d.icon) : Icons.bluetooth
         title: d ? (d.name || d.address) : ""
         active: d !== null && d.connected
         subtitle: !d ? ""
-            : d.pairing ? "Pairing…"
-            : d.state === BluetoothDeviceState.Connecting ? "Connecting…"
-            : d.state === BluetoothDeviceState.Disconnecting ? "Disconnecting…"
-            : d.connected ? "Connected" + (d.batteryAvailable ? ` · ${Math.round(d.battery * 100)}%` : "")
-            : d.paired ? "" : "Click to pair"
-        onClicked: {
-            if (d.connected) d.disconnect()
-            else if (d.paired) d.connect()
-            else { d.trusted = true; d.pair() }
-        }
+            : status === Bt.Pairing ? "Pairing…"
+            : status === Bt.Connecting ? "Connecting…"
+            : status === Bt.Disconnecting ? "Disconnecting…"
+            : status === Bt.Connected ? "Connected" + (d.batteryAvailable ? ` · ${Math.round(d.battery * 100)}%` : "")
+            : status === Bt.Paired ? "" : "Click to pair"
+        onClicked: Bt.activate(dev.modelData)
 
         IconButton {
-            visible: d !== null && d.paired
+            visible: dev.d !== null && dev.d.paired
             size: 26
             icon: Icons.forget
-            onClicked: d.forget()
+            onClicked: Bt.forget(dev.modelData)
         }
     }
 
@@ -80,13 +72,13 @@ BarWidget {
 
             PopupHeader {
                 title: "Bluetooth"
-                subtitle: !w.adapter ? "No Bluetooth adapter" : !w.on ? "Off"
+                subtitle: !Bt.present ? "No Bluetooth adapter" : !w.on ? "Off"
                     : w.connected.length ? `Connected to ${w.connected.map(d => d.name).join(", ")}`
-                    : w.adapter.discovering ? "Looking for devices…" : "On"
+                    : Bt.discovering ? "Looking for devices…" : "On"
                 Toggle {
-                    visible: w.adapter !== null
+                    visible: Bt.present
                     checked: w.on
-                    onToggled: v => w.adapter.enabled = v
+                    onToggled: v => Bt.setOn(v)
                 }
             }
 
@@ -98,42 +90,18 @@ BarWidget {
                 spacing: 6
                 bottomPadding: 6
 
-                Item {
-                    width: parent.width
-                    height: Theme.controlHeight
-                    Text {
-                        id: nameLabel
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Name"
-                        color: Theme.text
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.textLabel
-                    }
-                    TextBox {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - nameLabel.width - 16
-                        value: w.adapter ? w.adapter.name : ""
-                        placeholder: "This computer's name"
-                        onEdited: v => w.rename(v)
-                    }
+                FieldRow {
+                    text: "Name"
+                    value: Bt.name
+                    placeholder: "This computer's name"
+                    onEdited: v => Bt.rename(v)
                 }
-                Item {
-                    width: parent.width
+                ToggleRow {
                     height: 28
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Visible to nearby devices"
-                        color: Theme.text
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.textLabel
-                    }
-                    Toggle {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        checked: w.adapter !== null && w.adapter.discoverable
-                        onToggled: v => w.adapter.discoverable = v
-                    }
+                    role: Label.Small
+                    text: "Visible to nearby devices"
+                    checked: Bt.discoverable
+                    onToggled: v => Bt.setDiscoverable(v)
                 }
             }
 

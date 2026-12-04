@@ -4,6 +4,7 @@
 // which never moves the pointer. Left click: open, focus, minimize when focused, or bring back.
 // Middle click: new window. Right click: menu (its windows, new window, pin to dock, quit).
 // Gone when it has no apps. Works on any edge.
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
@@ -30,7 +31,6 @@ EdgePanel {
     // out while a window flies to or from it, so it flies into the icon
     forceShown: menuOpen || dragging || previewKey !== "" || genie.flying
 
-    readonly property var pinned: Settings.opts.dockPinned
     readonly property bool menuOpen: menu.shown
     DockMenu { id: menu; dock: root }
     DockPreviews { dock: root }
@@ -40,7 +40,7 @@ EdgePanel {
     // app without an icon here uses the middle of the dock
     function iconRect(address) {
         const t = Hyprland.toplevels.values.find(t => "0x" + t.address === address)
-        const key = t ? appIdOf(t).toLowerCase() : ""
+        const key = t ? DockApps.keyOf(t) : ""
         for (const c of list.children)
             if (c.modelData === key) return shownRect(c)
         const r = shownRect(list)
@@ -110,36 +110,12 @@ EdgePanel {
         onTriggered: { root.previewHeld = false; root.syncPreview() }
     }
 
-    function appIdOf(t) {
-        if (t.wayland && t.wayland.appId) return t.wayland.appId
-        const ipc = t.lastIpcObject
-        return ipc && ipc.class ? ipc.class : ""
-    }
-
-    // apps by key: pinned first, then everything else that has a window
-    readonly property var apps: {
-        const groups = {}
-        for (const id of pinned)
-            groups[id.toLowerCase()] = { id: id, pinned: true, windows: [] }
-        for (const t of Hyprland.toplevels.values) {
-            const id = appIdOf(t)
-            if (!id) continue
-            const key = id.toLowerCase()
-            if (!groups[key]) groups[key] = { id: id, pinned: false, windows: [] }
-            groups[key].windows.push(t)
-        }
-        return groups
-    }
+    // the apps (services/DockApps.qml), by key: pinned first, then everything else that has a window
+    readonly property var apps: DockApps.apps
     // the icons are keyed by app, so a window opening elsewhere doesn't rebuild them
-    readonly property var appKeys: Object.keys(apps)
-    readonly property var pinnedKeys: appKeys.filter(k => apps[k].pinned)
-    // unpinned apps in the order they were dragged to this session, new ones at the end
-    // the order of apps that aren't pinned: shared with the docks on other screens
-    readonly property var otherKeys: {
-        const rank = k => { const i = DockState.otherOrder.indexOf(k); return i < 0 ? 1e6 : i }
-        return appKeys.filter(k => !apps[k].pinned)
-            .map((k, i) => [k, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(p => p[0])
-    }
+    readonly property var appKeys: DockApps.keys
+    readonly property var pinnedKeys: DockApps.pinnedKeys
+    readonly property var otherKeys: DockApps.otherKeys
 
     // Dragging an icon rearranges it; dropping it before or after the divider pins or unpins
     // it. With nothing pinned there is no divider: the first pin comes from the right-click menu.
@@ -180,26 +156,9 @@ EdgePanel {
     }
 
     function endDrag(cancel) {
-        if (!cancel && dragging) {
-            // the dragged app can be gone by now (its last window closed)
-            const list = shownList.filter(k => k === "|" || k in apps)
-            const cut = list.indexOf("|")
-            if (cut >= 0) {
-                const ids = list.slice(0, cut).map(k => apps[k].id)
-                if (JSON.stringify(ids) !== JSON.stringify(pinned)) Settings.set("dockPinned", ids)
-            }
-            DockState.otherOrder = cut >= 0 ? list.slice(cut + 1) : list
-        }
+        if (!cancel && dragging) DockApps.commitOrder(shownList)
         dragKey = ""
         dropIndex = -1
-    }
-
-    function click(app, entry) {
-        if (app.windows.length === 0) {
-            if (entry) entry.execute()
-        } else {
-            Windows.toggleApp(app.windows)
-        }
     }
 
     // a minimized window's preview: brings that one back; the previews step aside for its flight
@@ -212,14 +171,6 @@ EdgePanel {
     function closeWindow(t) {
         holdPreview()
         Windows.close([t])
-    }
-
-    function togglePin(app) {
-        const list = pinned.slice()
-        const i = list.findIndex(id => id.toLowerCase() === app.id.toLowerCase())
-        if (i >= 0) list.splice(i, 1)
-        else list.push(app.id)
-        Settings.set("dockPinned", list)
     }
 
     function openMenu(item) {

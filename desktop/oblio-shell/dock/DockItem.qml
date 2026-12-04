@@ -147,11 +147,11 @@ Item {
         onClicked: event => {
             if (dragged) return
             if (event.button === Qt.MiddleButton) {
-                if (item.entry) item.entry.execute()
+                Apps.launch(item.entry)
             } else if (event.button === Qt.RightButton) {
                 item.dock.openMenu(item)
             } else {
-                item.dock.click(item.app, item.entry)
+                DockApps.activate(item.key)
             }
         }
     }

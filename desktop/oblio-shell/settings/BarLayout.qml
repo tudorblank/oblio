@@ -70,27 +70,6 @@ Item {
         }
     }
 
-    // a chip's face: the widget's icon and name
-    component ChipLabel: Row {
-        property var info
-        property bool lit: false
-        spacing: 7
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: parent.info ? parent.info.icon : ""
-            color: parent.lit ? Theme.accentText : Theme.subtext
-            font.family: Theme.iconFont
-            font.pixelSize: 13
-        }
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: parent.info ? parent.info.name : ""
-            color: Theme.text
-            font.family: Theme.fontUi
-            font.pixelSize: Theme.textLabel
-            font.weight: Font.Medium
-        }
-    }
     // where a dragged chip would go: a bar just before the item it's on
     component DropMark: Rectangle {
         property bool on: false
@@ -212,28 +191,26 @@ Item {
                         Repeater {
                             model: ScriptModel { values: BarWidgets.uids(laneRow.modelData) }
 
-                            Rectangle {
+                            Chip {
                                 id: chip
                                 required property string modelData
                                 readonly property string uid: modelData
                                 readonly property var info: BarWidgets.info(BarWidgets.entry(modelData)?.type ?? "")
                                 readonly property bool isSelected: ed.selected === uid
-                                width: label.x + label.implicitWidth + 6 + removeButton.width + removeButton.anchors.rightMargin
-                                height: Theme.controlHeight
-                                radius: height / 2
+                                glyph: chip.info ? chip.info.icon : ""
+                                text: chip.info ? chip.info.name : ""
+                                lit: chip.isSelected
+                                removable: true
                                 opacity: ed.dragging === uid ? 0.35 : 1
                                 color: isSelected ? Theme.tint(Theme.accent, 0.16) : drag.containsMouse ? Theme.hover : Theme.card
-                                border.width: 1
                                 border.color: isSelected ? Theme.tint(Theme.accent, 0.6) : Theme.hairline
+                                onRemoved: {
+                                    const uid = chip.uid
+                                    if (ed.selected === uid) ed.selected = ""
+                                    BarWidgets.remove(uid)
+                                }
 
                                 DropMark { on: laneRow.dropHere && ed.dropIndex === laneRow.chips().indexOf(chip) }
-                                ChipLabel {
-                                    id: label
-                                    x: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    info: chip.info
-                                    lit: chip.isSelected
-                                }
 
                                 DragArea {
                                     id: drag
@@ -255,59 +232,16 @@ Item {
                                     onDragCanceled: ed.endDrag()
                                     onClicked: if (!dragged) ed.selected = ed.selected === chip.uid ? "" : chip.uid
                                 }
-
-                                // remove, above the chip's own click area
-                                Rectangle {
-                                    id: removeButton
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 5
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.height - 10
-                                    height: width
-                                    radius: width / 2
-                                    color: removeArea.containsMouse ? Theme.tint(Theme.danger, 0.18) : "transparent"
-                                    Behavior on color { ColorAnimation { duration: Theme.ms(120) } }
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: Icons.close
-                                        color: removeArea.containsMouse ? Theme.danger : Theme.subtext
-                                        font.family: Theme.iconFont
-                                        font.pixelSize: 12
-                                    }
-                                    MouseArea {
-                                        id: removeArea
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            const uid = chip.uid
-                                            if (ed.selected === uid) ed.selected = ""
-                                            BarWidgets.remove(uid)
-                                        }
-                                    }
-                                }
                             }
                         }
 
                         // add a widget to this island
-                        Rectangle {
+                        AddChip {
                             id: addChip
-                            width: Theme.controlHeight
-                            height: width
-                            radius: width / 2
-                            color: addArea.containsMouse || picker.opened ? Theme.hover : "transparent"
-                            border.width: 1
-                            border.color: Theme.hairline
+                            open: picker.opened
+                            onClicked: picker.opened ? picker.close() : picker.open()
 
                             DropMark { on: laneRow.dropHere && ed.dropIndex === laneRow.chips().length }
-                            PlusMark { anchors.centerIn: parent; width: 12; height: 12; color: Theme.subtext }
-                            MouseArea {
-                                id: addArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: picker.opened ? picker.close() : picker.open()
-                            }
 
                             PopupList {
                                 id: picker
@@ -403,38 +337,13 @@ Item {
                 }
             }
             // a new, empty island at the end of the bar
-            Item {
-                width: parent.width
-                height: Theme.controlHeight + 16
+            AddRow {
+                framed: false
+                text: "Add island"
+                onClicked: BarWidgets.addIsland()
 
                 Divider { inset: 16; space: 1 }
                 IslandMark { on: ed.movingIsland !== "" && ed.islandTo === BarWidgets.islandUids.length }
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    radius: Theme.groupRadius - 4
-                    color: addIslandArea.containsMouse ? Theme.hover : "transparent"
-                }
-                Row {
-                    x: 16
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 10
-                    PlusMark { anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; color: Theme.subtext }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Add island"
-                        color: Theme.text
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.textTitle
-                    }
-                }
-                MouseArea {
-                    id: addIslandArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: BarWidgets.addIsland()
-                }
             }
         }
 
@@ -485,23 +394,17 @@ Item {
     }
 
     // the chip being dragged
-    Rectangle {
+    Chip {
+        readonly property var info: ed.dragging ? BarWidgets.info(BarWidgets.entry(ed.dragging)?.type ?? "") : null
         visible: ed.dragging !== ""
         x: ed.dragPos.x - width / 2
         y: ed.dragPos.y - height / 2
         z: 100
-        width: ghost.implicitWidth + 20
-        height: Theme.controlHeight
-        radius: height / 2
+        trailing: 10
+        glyph: info ? info.icon : ""
+        text: info ? info.name : ""
+        lit: true
         color: Theme.popup
-        border.width: 1
         border.color: Theme.tint(Theme.accent, 0.6)
-        ChipLabel {
-            id: ghost
-            x: 10
-            anchors.verticalCenter: parent.verticalCenter
-            info: ed.dragging ? BarWidgets.info(BarWidgets.entry(ed.dragging)?.type ?? "") : null
-            lit: true
-        }
     }
 }

@@ -80,14 +80,11 @@ Scope {
         padding: 6
 
         // a menu row that closes the menu first
+        // rows of this menu: they close it first
         component Entry: MenuEntry {
-            signal activated()
+            popover: menu
             inset: menu.padding
             iconColumn: true
-            onClicked: {
-                menu.close()
-                activated()
-            }
         }
 
         Column {
@@ -97,64 +94,64 @@ Scope {
             Entry {
                 visible: root.forFiles
                 text: "Open"
-                onActivated: Desktop.open(root.files)
+                onClicked: Desktop.open(root.files)
             }
             Repeater {
                 model: root.forFiles ? apps.list : []
                 Entry {
                     required property var modelData
                     text: "Open with " + modelData.name
-                    onActivated: Desktop.openWith(root.files, modelData.id)
+                    onClicked: Desktop.openWith(root.files, modelData.id)
                 }
             }
             Entry {
                 visible: root.files.length === 1
                 text: "Rename…"
-                onActivated: Desktop.renaming = root.files[0]
+                onClicked: Desktop.renaming = root.files[0]
             }
             Divider { visible: root.forFiles }
             Entry {
                 visible: root.forFiles
                 text: "Copy"
-                onActivated: Desktop.copy(root.files, false)
+                onClicked: Desktop.copy(root.files, false)
             }
             Entry {
                 visible: root.forFiles
                 text: "Cut"
-                onActivated: Desktop.copy(root.files, true)
+                onClicked: Desktop.copy(root.files, true)
             }
             Entry {
                 visible: root.forFiles
                 icon: Icons.trash
                 text: "Move to Trash"
                 danger: true
-                onActivated: Desktop.trash(root.files)
+                onClicked: Desktop.trash(root.files)
             }
             Divider { visible: root.forFiles }
             Entry {
                 visible: root.oneLauncher
                 icon: root.first?.trusted ? Icons.check : ""
                 text: "Allow Launching"
-                onActivated: Desktop.trust(root.files[0], !root.first?.trusted)
+                onClicked: Desktop.trust(root.files[0], !root.first?.trusted)
             }
             Entry {
                 visible: root.forFiles
                 icon: Icons.folder
                 text: "Show in Files"
-                onActivated: Desktop.showInFiles(root.files)
+                onClicked: Desktop.showInFiles(root.files)
             }
 
             // the desktop
             Entry {
                 visible: !root.forFiles
                 text: "New Folder"
-                onActivated: Desktop.newFolder(root.at)
+                onClicked: Desktop.newFolder(root.at)
             }
             Entry {
                 visible: !root.forFiles
                 text: "Paste"
                 dim: !Desktop.canPaste
-                onActivated: if (Desktop.canPaste) Desktop.paste(root.at)
+                onClicked: if (Desktop.canPaste) Desktop.paste(root.at)
             }
             Divider { visible: !root.forFiles }
             Entry {
@@ -170,7 +167,7 @@ Scope {
                     required property var modelData
                     icon: root.keep === modelData.key ? Icons.check : ""
                     text: modelData.label
-                    onActivated: {
+                    onClicked: {
                         root.sortBy = modelData.key
                         if (root.keep !== "none") Parts.set("desktop", "arrange", modelData.key)
                         else Desktop.arrange(modelData.key)
@@ -181,25 +178,25 @@ Scope {
                 visible: !root.forFiles
                 icon: root.keep !== "none" ? Icons.check : ""
                 text: "Keep Arranged"
-                onActivated: Parts.set("desktop", "arrange", root.keep !== "none" ? "none" : root.sortBy)
+                onClicked: Parts.set("desktop", "arrange", root.keep !== "none" ? "none" : root.sortBy)
             }
             Divider { visible: !root.forFiles }
             Entry {
                 visible: !root.forFiles
                 text: "Open Terminal Here"
-                onActivated: Desktop.terminalHere()
+                onClicked: Desktop.terminalHere()
             }
             Entry {
                 visible: !root.forFiles
                 icon: Icons.wallpaper
                 text: "Change Wallpaper…"
-                onActivated: Menus.openSettings("Wallpaper")
+                onClicked: Menus.openSettings("Wallpaper")
             }
             Entry {
                 visible: !root.forFiles
                 icon: Icons.settings
                 text: "Desktop Settings…"
-                onActivated: Menus.openSettings("Desktop")
+                onClicked: Menus.openSettings("Desktop")
             }
         }
     }

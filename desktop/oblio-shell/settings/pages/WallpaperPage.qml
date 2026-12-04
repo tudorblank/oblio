@@ -19,7 +19,7 @@ Column {
     // the picture a drop carries: one from the folder below, or a file from a file manager
     function dropped(drop) {
         if (drop.source && drop.source.path) return drop.source.path
-        const file = (drop.urls ?? []).map(u => Wallpaper.path(u)).find(p => Wallpaper.isImage(p))
+        const file = (drop.urls ?? []).map(u => Paths.fromUrl(String(u))).find(p => Paths.isImage(p, ""))
         return file ?? ""
     }
 
@@ -31,7 +31,7 @@ Column {
         color: Theme.card
         Image {
             anchors.fill: parent
-            source: Wallpaper.url(thumb.path)
+            source: Paths.toUrl(thumb.path)
             fillMode: Image.PreserveAspectCrop
             // decoded small; 0 would mean full size, so never below 64
             sourceSize: Qt.size(Math.max(64, thumb.decode), Math.max(36, Math.round(thumb.decode * 9 / 16)))
@@ -48,7 +48,7 @@ Column {
         property string target
         property string label
         property string path
-        readonly property bool pending: path !== (target === "lock" && Wallpaper.applied.same ? Wallpaper.applied.desktop : Wallpaper.applied[target])
+        readonly property bool pending: Wallpaper.pendingFor(target, path)
         spacing: 10
         opacity: enabled ? 1 : Theme.disabledOpacity
 
@@ -139,34 +139,19 @@ Column {
             }
 
             // delete: a red circle in the corner, on hover
-            Rectangle {
+            IconButton {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.margins: 10
-                width: 32
-                height: 32
-                radius: 16
-                color: trashArea.containsMouse ? Qt.lighter("#e5484d", 1.12) : "#e5484d"
+                size: 32
+                icon: Icons.trash
+                primary: true
+                danger: true
                 visible: opacity > 0
                 opacity: slot.path !== "" && slot.enabled && hover.hovered && !frame.over ? 1 : 0
                 scale: opacity * 0.15 + 0.85
                 Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
-                Behavior on color { ColorAnimation { duration: Theme.ms(120) } }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: Icons.trash
-                    color: "white"
-                    font.family: Theme.iconFont
-                    font.pixelSize: 16
-                }
-                MouseArea {
-                    id: trashArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Wallpaper.edit({ [slot.target]: "" })
-                }
+                onClicked: Wallpaper.edit({ [slot.target]: "" })
             }
 
             DropArea {
@@ -195,7 +180,7 @@ Column {
             }
             Text {
                 width: parent.width
-                text: slot.path ? Wallpaper.name(slot.path) : "None"
+                text: slot.path ? Paths.name(slot.path) : "None"
                 color: Theme.subtext
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.textLabel
@@ -249,7 +234,7 @@ Column {
 
         SettingRow {
             title: "Folder"
-            description: Wallpaper.pretty(Wallpaper.folder)
+            description: Paths.pretty(Wallpaper.folder)
             Button { text: "Choose…"; onClicked: Wallpaper.pick("folder") }
         }
 
@@ -265,8 +250,8 @@ Column {
 
             FolderListModel {
                 id: pictures
-                folder: Wallpaper.url(Wallpaper.folder)
-                nameFilters: Wallpaper.extensions.map(e => "*." + e)
+                folder: Paths.toUrl(Wallpaper.folder)
+                nameFilters: Paths.imageExtensions.map(e => "*." + e)
                 caseSensitive: false
                 showDirs: false
                 showHidden: false
@@ -279,7 +264,7 @@ Column {
                 width: parent.width - 32
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: `No pictures in ${Wallpaper.pretty(Wallpaper.folder)} yet. Put some there or choose another folder.`
+                text: `No pictures in ${Paths.pretty(Wallpaper.folder)} yet. Put some there or choose another folder.`
                 color: Theme.subtext
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.textBody
@@ -300,8 +285,7 @@ Column {
                         id: tile
                         required property string filePath
                         required property string fileName
-                        readonly property bool used: filePath === page.edited.desktop
-                            || filePath === (page.edited.same ? "" : page.edited.lock)
+                        readonly property bool used: Wallpaper.used(filePath)
                         width: gallery.tile
                         height: Math.round(width * 9 / 16)
 

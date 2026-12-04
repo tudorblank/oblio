@@ -40,9 +40,7 @@ Scope {
     function toggle() { overlay.shown ? close() : open() }
     function move(by) { selected = Math.max(0, Math.min(selected + by, results.values.length - 1)) }
     function launch(entry) {
-        if (!entry) return
-        entry.execute()
-        close()
+        if (Apps.launch(entry)) close()
     }
 
     IpcHandler {

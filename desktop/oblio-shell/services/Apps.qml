@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Apps and their icons: the one way the shell finds a desktop entry or an icon to draw.
-// Desktop entries load in the background after start; bindings calling these re-run once they do.
+// Apps and their icons: the one way the shell finds a desktop entry or an icon to draw, and the one
+// way it starts an app (launch). Desktop entries load in the background after start; bindings
+// calling these re-run once they do. Files on the desktop open through GIO (services/Desktop.qml).
 pragma Singleton
 
 import QtQuick
@@ -10,7 +11,8 @@ import Quickshell.Hyprland
 Singleton {
     // the desktop entry for an id, or the best guess from an app id or name
     function entry(id) {
-        DesktopEntries.applications.values
+        // read for its change signal: entries load after start and byId() isn't reactive
+        void DesktopEntries.applications.values
         if (!id) return null
         return DesktopEntries.byId(id) ?? DesktopEntries.heuristicLookup(id)
     }
@@ -35,6 +37,19 @@ Singleton {
         }
         return fallback ? Quickshell.iconPath(fallback, true) : ""
     }
+    // starts an app: a desktop entry, or an app id to find one for. false when there's none
+    function launch(entryOrId: var): bool {
+        const e = typeof entryOrId === "string" ? entry(entryOrId) : entryOrId
+        if (!e) {
+            console.warn(`apps: nothing to launch for "${entryOrId}"`)
+            return false
+        }
+        e.execute()
+        return true
+    }
+    // the one rule that says two app ids are the same app (window classes and desktop ids differ in case)
+    function key(appId: string): string { return appId.toLowerCase() }
+
     // an app's own icon, by its desktop entry first
     function appIcon(id, fallback) {
         const e = entry(id)
@@ -69,8 +84,8 @@ Singleton {
     readonly property var installed: {
         const seen = new Set(), l = []
         const add = (cls, name) => {
-            if (!cls || seen.has(cls.toLowerCase())) return
-            seen.add(cls.toLowerCase())
+            if (!cls || seen.has(key(cls))) return
+            seen.add(key(cls))
             l.push({ cls, name })
         }
         for (const e of DesktopEntries.applications.values) if (!e.noDisplay) add(e.startupClass || e.id, e.name)

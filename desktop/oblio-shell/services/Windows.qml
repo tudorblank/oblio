@@ -17,6 +17,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -34,6 +35,21 @@ Singleton {
     // a toplevel's address as Lua takes it
     function address(t) { return t.address.startsWith("0x") ? t.address : "0x" + t.address }
     function isMinimized(t) { return t.workspace !== null && t.workspace.name === minimizedWorkspace }
+    // the toplevel with an address (0x... or bare), null when there's none
+    function toplevel(addr: string): var {
+        const a = addr.startsWith("0x") ? addr.slice(2) : addr
+        return Hyprland.toplevels.values.find(t => t.address === a) ?? null
+    }
+    // a window's app id: Wayland's, else what Hyprland calls its class (XWayland); "" when unknown
+    function appId(t: var): string {
+        if (!t) return ""
+        if (t.wayland && t.wayland.appId) return t.wayland.appId
+        const ipc = t.lastIpcObject
+        return ipc && ipc.class ? ipc.class : ""
+    }
+    // the focused window. Hyprland's own focus state is empty until focus first changes; the
+    // Wayland side knows it
+    readonly property var active: Hyprland.toplevels.values.find(t => t.wayland ? t.wayland.activated : t.activated) ?? null
 
     readonly property int version: 1
     function call(verb: string, args: var): void { Hypr.call("oblio.call", [root.version, verb].concat(Array.from(args))) }

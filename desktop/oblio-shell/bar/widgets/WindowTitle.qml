@@ -10,13 +10,12 @@ import qs.bar
 BarWidget {
     id: w
 
-    // Hyprland's own focus state is empty until focus first changes; the Wayland side knows it
-    readonly property var window: Hyprland.toplevels.values.find(t => t.wayland && t.wayland.activated) ?? null
+    readonly property var window: Windows.active
     readonly property var monitor: bar ? Hyprland.monitorFor(bar.screen) : null
     readonly property bool here: window !== null && window.workspace !== null && monitor !== null
                                  && window.workspace === monitor.activeWorkspace
     readonly property string title: here ? window.title : ""
-    readonly property string appId: here && window.wayland ? window.wayland.appId : ""
+    readonly property string appId: here ? Windows.appId(window) : ""
     readonly property string iconSource: appId ? Apps.appIcon(appId, "application-x-executable") : ""
     readonly property bool showIcon: opt("icon") || vertical
     readonly property bool showTitle: opt("title") && !vertical

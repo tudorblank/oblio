@@ -23,12 +23,13 @@ Singleton {
     readonly property var current: monitors.find(m => key(m) === selectedKey) ?? monitors[0] ?? null
     readonly property string currentKey: current ? key(current) : ""
     readonly property var base: current ? config(current) : null
-    property var draft: ({})
-    readonly property var edited: base ? Object.assign({}, base, draft) : null
-    readonly property bool dirty: edited !== null && JSON.stringify(edited) !== JSON.stringify(base)
+    // the page's changes: config values are all strings, numbers and booleans (Draft compares shallowly)
+    readonly property Draft changes: Draft { applied: root.base ?? ({}) }
+    readonly property var edited: base ? changes.edited : null
+    readonly property bool dirty: base !== null && changes.dirty
 
-    function edit(changes) { draft = Object.assign({}, draft, changes) }
-    function discard() { draft = ({}) }
+    function edit(c: var): void { changes.edit(c) }
+    function discard(): void { changes.discard() }
     onSelectedChanged: if (monitors[selected]) selectedKey = key(monitors[selected])
     onCurrentKeyChanged: {
         discard()

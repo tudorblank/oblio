@@ -2,6 +2,8 @@
 // One app in the dock: icon, name on hover, and a dot per window on the edge side.
 // Follows the dock's edge: grows away from it, names appear on the windows' side.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.services
 import qs.controls
@@ -16,7 +18,7 @@ Item {
 
     readonly property var entry: Apps.entry(app.id)
     readonly property bool running: app.windows.length > 0
-    readonly property bool active: app.windows.some(t => t.wayland ? t.wayland.activated : t.activated)
+    readonly property bool active: Windows.active !== null && app.windows.includes(Windows.active)
     readonly property bool allMinimized: running && app.windows.every(t => Windows.isMinimized(t))
 
     width: dock.iconSize

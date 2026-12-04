@@ -8,7 +8,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -25,8 +24,7 @@ Singleton {
         [Session.Logout]: ["hyprshutdown"],
     })
     // Hyprland's own exit, when hyprshutdown isn't there or fails
-    // TODO(2.2): through Hypr.dispatch once services/Hypr.qml lands
-    function exitHyprland(): void { Hyprland.dispatch("hl.dsp.exit()") }
+    function exitHyprland(): void { Hypr.dsp("exit") }
 
     function suspend(): void { run(Session.Suspend) }
     function logout(): void { run(Session.Logout) }

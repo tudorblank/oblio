@@ -9,7 +9,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
-import Quickshell.Hyprland
 import qs.services
 
 Scope {
@@ -80,7 +79,7 @@ Scope {
                 required property real iw
                 required property real ih
 
-                readonly property var toplevel: Hyprland.toplevels.values.find(t => "0x" + t.address === address) ?? null
+                readonly property var toplevel: Windows.toplevel(address)
                 // the picture is on screen, at full size (or there won't be one)
                 readonly property bool shown: (shot.hasContent || noPicture.fired) && win.ready
                 property bool reported: false
@@ -102,7 +101,7 @@ Scope {
                 height: Math.max(1, Math.round(h))
                 // as see-through as the window (its style); fades as it reaches the icon, so it ends
                 // inside it, not on top of it
-                opacity: Styles.appOpacity(toplevel?.wayland?.appId) * (p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3)
+                opacity: Styles.appOpacity(Windows.appId(toplevel)) * (p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3)
 
                 // once the picture is up, the next frame on screen has it: then tell Lua; it answers with go.
                 // A frame is asked for, in case nothing else changes (no picture)

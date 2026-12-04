@@ -34,7 +34,6 @@ key("J",         hl.dsp.layout("togglesplit")) -- dwindle
 key("X",         hl.dsp.layout("togglesplit"))
 key("SHIFT + J", hl.dsp.window.pseudo())       -- dwindle
 key("Escape",    run("hyprctl kill"))          -- then click a frozen window to kill it
-key("M",         run("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"))
 
 -- focus and move with the arrows
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
@@ -75,8 +74,9 @@ key("mouse:273", hl.dsp.window.resize(), { mouse = true })
 
 -- zoom
 local function zoom(step)
-    local z = hl.get_config("cursor:zoom_factor") + step
-    hl.config({ cursor = { zoom_factor = math.max(1.0, math.min(3.0, z)) } })
+    local z = hl.get_config("cursor:zoom_factor")
+    if type(z) ~= "number" then return end
+    hl.config({ cursor = { zoom_factor = math.max(1.0, math.min(3.0, z + step)) } })
 end
 key("equal",   function() zoom(0.3) end,  { repeating = true })
 key("minus",   function() zoom(-0.3) end, { repeating = true })

@@ -109,7 +109,7 @@ void registerConfig(HANDLE handle) {
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE, true);
     addConfigValue<Config::Values::Int>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE_FPS, Config::INTEGER{30});
 
-    addConfigValue<Config::Values::Bool>(handle, ConfigKeys::EVENTS_GEOMETRY, true);
+    addConfigValue<Config::Values::Bool>(handle, ConfigKeys::EVENTS_GEOMETRY, false);
 
     // Global level — real defaults for effect settings,
     // sentinel for theme-sensitive settings (fallback to hardcoded theme defaults)

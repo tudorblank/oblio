@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What's playing (MPRIS): the playing player, or else the first one. Middle click plays or pauses; the
 // popup has the art, where it plays from, seeking and the controls. A side bar shows the art only.
+// Everything comes from services/Media.qml.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell.Widgets
-import Quickshell.Services.Mpris
 import qs.services
 import qs.controls
 import qs.bar
@@ -11,12 +13,11 @@ import qs.bar
 BarWidget {
     id: w
 
-    readonly property var players: Mpris.players.values
-    readonly property var player: players.find(p => p.isPlaying) ?? players[0] ?? null
-    readonly property bool playing: player !== null && player.isPlaying
-    readonly property string title: player ? (player.trackTitle || player.identity || "") : ""
-    readonly property string artist: player ? (player.trackArtist || "") : ""
-    readonly property string art: player ? (player.trackArtUrl || "") : ""
+    readonly property var player: Media.player
+    readonly property bool playing: Media.playing
+    readonly property string title: Media.title
+    readonly property string artist: Media.artist
+    readonly property string art: Media.art
     readonly property bool hidden: player === null || (opt("hideIdle") && !playing)
     // it lingers a moment after it would hide (skipping and seeking pause the player for an
     // instant), and slides open and shut; meanwhile it shows what it showed last
@@ -31,19 +32,16 @@ BarWidget {
     Binding { target: w; property: "keptArtist"; value: w.artist; when: w.player !== null; restoreMode: Binding.RestoreNone }
     Binding { target: w; property: "keptArt"; value: w.art; when: w.player !== null; restoreMode: Binding.RestoreNone }
 
-    function clock(s) {
-        s = Math.max(0, Math.floor(s))
-        const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, "0")
-        return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`
-    }
-
     reveal: shown ? 1 : 0
     Behavior on reveal { Anim {} }
     length: (vertical ? m.picture : row.implicitWidth) * reveal
     clip: true
     popup: panel
     popupWidth: 340
-    onActivated: b => { if (b === Qt.MiddleButton && player) player.togglePlaying() }
+    onActivated: b => { if (b === Qt.MiddleButton) Media.toggle() }
+    // the position moves only while the popup shows it
+    onPopupOpenChanged: if (popupOpen) Media.hold(w); else Media.release(w)
+    Component.onDestruction: Media.release(w)
 
     Row {
         id: row
@@ -95,19 +93,9 @@ BarWidget {
 
         Column {
             id: card
-            readonly property var p: w.player
             spacing: 12
             topPadding: 8
             bottomPadding: 8
-
-            // MPRIS doesn't announce the position as it moves
-            Timer {
-                running: w.popupOpen && w.playing
-                interval: 500
-                repeat: true
-                triggeredOnStart: true
-                onTriggered: if (card.p) card.p.positionChanged()
-            }
 
             Row {
                 x: 8
@@ -167,7 +155,7 @@ BarWidget {
                     Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: card.p ? `from ${card.p.identity}` : ""
+                        text: Media.player ? `from ${Media.source}` : ""
                         elide: Text.ElideRight
                         color: Theme.subtext
                         font.family: Theme.fontUi
@@ -178,7 +166,7 @@ BarWidget {
 
             // seeking: drag or click on the line
             Column {
-                visible: card.p !== null && card.p.lengthSupported && card.p.length > 0
+                visible: Media.length > 0
                 x: 8
                 width: parent.width - 16
                 spacing: 4
@@ -189,7 +177,7 @@ BarWidget {
                     height: 16
                     property real dragFrac: -1
                     readonly property real frac: dragFrac >= 0 ? dragFrac
-                        : card.p && card.p.length > 0 ? Math.max(0, Math.min(1, card.p.position / card.p.length)) : 0
+                        : Media.length > 0 ? Math.max(0, Math.min(1, Media.position / Media.length)) : 0
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
@@ -205,7 +193,7 @@ BarWidget {
                         }
                     }
                     Rectangle {
-                        visible: card.p !== null && card.p.canSeek
+                        visible: Media.canSeek
                         x: seek.width * seek.frac - width / 2
                         anchors.verticalCenter: parent.verticalCenter
                         width: seekArea.containsMouse || seekArea.pressed ? 14 : 10
@@ -217,7 +205,7 @@ BarWidget {
                     MouseArea {
                         id: seekArea
                         anchors.fill: parent
-                        enabled: card.p !== null && card.p.canSeek
+                        enabled: Media.canSeek
                         hoverEnabled: true
                         preventStealing: true
                         cursorShape: Qt.PointingHandCursor
@@ -225,7 +213,7 @@ BarWidget {
                         onPressed: m => seek.dragFrac = at(m.x)
                         onPositionChanged: m => { if (pressed) seek.dragFrac = at(m.x) }
                         onReleased: {
-                            if (card.p) card.p.position = seek.dragFrac * card.p.length
+                            Media.seek(seek.dragFrac * Media.length)
                             seek.dragFrac = -1
                         }
                         onCanceled: seek.dragFrac = -1
@@ -237,7 +225,7 @@ BarWidget {
                     height: 14
                     Text {
                         textFormat: Text.PlainText
-                        text: card.p ? w.clock(seek.frac * card.p.length) : ""
+                        text: Media.player ? Format.clock(seek.frac * Media.length) : ""
                         color: Theme.subtext
                         font.family: Theme.fontMono
                         font.pixelSize: Theme.textCaption
@@ -245,7 +233,7 @@ BarWidget {
                     Text {
                         anchors.right: parent.right
                         textFormat: Text.PlainText
-                        text: card.p ? w.clock(card.p.length) : ""
+                        text: Media.player ? Format.clock(Media.length) : ""
                         color: Theme.subtext
                         font.family: Theme.fontMono
                         font.pixelSize: Theme.textCaption
@@ -259,22 +247,22 @@ BarWidget {
                 IconButton {
                     anchors.verticalCenter: parent.verticalCenter
                     icon: Icons.previous
-                    enabled: card.p !== null && card.p.canGoPrevious
-                    onClicked: card.p.previous()
+                    enabled: Media.canPrevious
+                    onClicked: Media.previous()
                 }
                 IconButton {
                     anchors.verticalCenter: parent.verticalCenter
                     size: 46
                     primary: true
                     icon: w.playing ? Icons.pause : Icons.play
-                    enabled: card.p !== null && card.p.canTogglePlaying
-                    onClicked: card.p.togglePlaying()
+                    enabled: Media.canToggle
+                    onClicked: Media.toggle()
                 }
                 IconButton {
                     anchors.verticalCenter: parent.verticalCenter
                     icon: Icons.next
-                    enabled: card.p !== null && card.p.canGoNext
-                    onClicked: card.p.next()
+                    enabled: Media.canNext
+                    onClicked: Media.next()
                 }
             }
         }

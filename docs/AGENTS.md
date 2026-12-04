@@ -114,7 +114,20 @@ desktop/setup              (since 2026-12-04: step_* functions, build_component 
                            restarts the portal if it lacks
                            Settings, records the desktop version, restarts the shell LAST. The theme itself is
                            applied by the shell (SystemTheme/apply-theme), not by setup.
-desktop/config/hypr/       (since 2026-12-04: lib/oblio.lua first = paths, oblio.shq, constants; modules/apply.lua
+desktop/config/hypr/       (since 2026-12-04 late: modules/windows.lua is gone: windows/{focus,mode,fx,api}.lua +
+                           lib/state.lua + lib/channel.lua; channel v1 = "oblio1 EPOCH SEQ VERB ARGS" (spec in
+                           lib/channel.lua, verbs leave/arrive carry a deadline ms, epoch lines on rotation, the shell
+                           reads from an offset); the shell enters Lua ONLY through oblio.call(1, verb, ...) (verbs listed
+                           in windows/api.lua: toggle_app focus restore close ready done desktop_keys display_try/keep/
+                           revert); menu keys = Quickshell GlobalShortcuts via hl.dsp.global("quickshell:oblio-search|
+                           -settings|-close") (`qs ipc call menus request search toggle` still works); display tries
+                           live in modules/display.lua (deadline survives shell crashes and reloads); binds.lua is one
+                           table {keys, action, desc, opts} (duplicates reported; mouse:272 hook lives there); env.lua
+                           reads sysfs/cpuinfo, no processes. Settings: services/SettingsSchema.qml = every key's
+                           default/range/label, settings.json version 2 (focusMode hover|clickScroll|click, lockWallpaper
+                           same|own, terminal, fileManager), `qs ipc call settings set K V` answers ok or the error;
+                           pages registered by id in services/SettingsPages.qml, most rows generated from the schema)
+                           (since 2026-12-04: lib/oblio.lua first = paths, oblio.shq, constants; modules/apply.lua
                            applies settings.lua, which is DATA `return { version = 1, settings, monitors, styles }`
                            loaded with an empty env (old code format still runs once); the modules keep only what
                            Settings doesn't manage; shell side: services/Hypr.qml = the only Lua encoder/dispatcher +

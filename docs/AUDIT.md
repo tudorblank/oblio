@@ -418,7 +418,7 @@ formats before splitting.
   - `Hypr.request(cmd)` over Quickshell.Io Socket on `Hyprland.requestSocketPath` (0.4): status queries without a
     process, and dispatch replies read so Lua errors surface.
   - (ST-M1, ST-M10, ST-m1, ST-m5, ST-m8, ST-m14, IO-M6, IO-m18, HY-M18, HY-M19, DK-M13, ST-M6)
-- [ ] **2.3 Channel v1 and Lua-owned deadlines.**
+- [x] **2.3 Channel v1 and Lua-owned deadlines.**
   - Spec in one place (the windows.lua header + Windows.qml header): `oblio1 EPOCH SEQ VERB args`, fixed arity,
     address pattern, unknown verbs logged; rotation writes a new epoch header; the shell reads from an offset.
   - Shell -> Lua: one `oblio.call(1, "verb", ...)` entry with validation, then save.
@@ -429,7 +429,7 @@ formats before splitting.
   - Display try/keep/revert moves into Lua (`oblio.display_try/keep/revert` with a deadline); the shell only shows the
     countdown; `reset()` goes through the same confirm; no implicit keep; `secondsLeft` int.
   - (ST-M5, ST-M13, ST-m10, HY-M2, HY-M8, DK-M4, DK-M5, DK-m15, IO-M4, IO-m14, IO-m15, IO-m17)
-- [ ] **2.4 Settings schema.** One schema (key -> type, default, range/step/unit or choices, label, about,
+- [x] **2.4 Settings schema.** One schema (key -> type, default, range/step/unit or choices, label, about,
   visibleWhen/enabledWhen) used for defaults, validation on load and IPC, migrations (a `version` key) and generated
   rows. Typed groups (EdgeConfig x2, Input, Windows, Look, Battery); `focusMode` and `lockWallpaper` enums with
   migration; `Settings.loaded` gates every push to Hyprland and the system; IPC `set` lives in Settings and validates;
@@ -462,17 +462,24 @@ formats before splitting.
   - Exit status checked and errors exposed where processes remain (User face copy); log categories per service.
   - (IO-M12, IO-M15, IO-M17, IO-M18, IO-M19, IO-m1, IO-m2, ST-m3, ST-m7, ST-m11, DT-M13, DT-M18, BAR-M2, BAR-M8,
     BAR-M9, BAR-M13, DK-M9, DK-M10, DK-M11, DK-M12, SET-13, SET-14, SET-24, SET-26)
-- [ ] **2.6b Hand-offs left from 2.6** (they touch files 2C didn't own): `Windows.toplevel(address)`, `Windows.appId(t)`
+- [x] **2.6b Hand-offs left from 2.6** (they touch files 2C didn't own): `Windows.toplevel(address)`, `Windows.appId(t)`
   (move DockApps.idOf there), `Windows.active` (WindowTitle, DockItem); Dock.iconRect and Genie use them; Genie and
   Styles' `app:CLASS` match through `Apps.key(Windows.appId(t))`; Displays uses `Draft`; Session.exitHyprland through
   Hypr; spacing / popup-row / popup-width Theme tokens; one configured terminal and file manager as settings data shared
   with binds.lua (DT-M13); replace the remaining plain Text with Label in 2.5.
-- [ ] **2.7 Hyprland config split.** `lib/channel.lua`, `lib/state.lua`, `windows/{fx,mode,focus,api}.lua`, contract
+- [x] **2.7 Hyprland config split.** `lib/channel.lua`, `lib/state.lua`, `windows/{fx,mode,focus,api}.lua`, contract
   rules next to fx; env.lua with no `io.popen` (sysfs and cpuinfo reads), machine facts shared with the greeter;
   binds as one table of `{keys, action, desc}` with no duplicates; `shq()` for every value in `exec_cmd`;
   `hl.dsp.exit()` directly; autostart with an explicit variable list; XDG Pictures for screenshots; magic numbers named.
   (HY-M5, HY-M7, HY minor: windows.lua structure, magic numbers, binds duplicates, autostart, screenshots,
   persistent_size owner, 3-finger close)
+- [ ] **2.10 Leftovers from 2.3/2.4/2.6b/2.7**: binds.lua reads the terminal (and file manager) from settings data
+  (HyprConfig adds `apps = { terminal, fileManager }` commands; binds read `oblio.settings.apps` at key press, fallback
+  alacritty); HyprConfig reads `focusMode` directly and Wallpaper reads `lockWallpaper`, then the compatibility keys
+  focusKeyboard/focusScroll/wallpaperLockSame go; Styles falls back to `Settings.defaultOf("styles")[0]`; Menus
+  openSettings comment says id; DisplayPage `Theme.groupSpacing` + DraftBanner; bar popup widths on tokens (Power 230
+  and the bar menu 220 would change 10-20 px: ask the user); DesktopWindow comments still name windows.lua; Fonts service
+  (fc-list in AppearancePage) goes with 2.5.
 - [x] **2.8 setup and updates.**
   - `build_component NAME SRC STAMP_PKGS DEST`: build in mktemp, install with `mv --exchange`; glass and (later) core.
   - Idempotent: `cmp -s` before every sudo; restart qs only when shell files or fonts changed; atomic manifest and
@@ -3961,3 +3968,8 @@ desktop/glass/
 - 2026-12-04: 2.6 and 2.9 done (Paths, Format, Demand, Draft, Picker, ConfirmAction, Notifications.post/setDnd, Audio,
   Media, Session, Bt, DockApps, Apps.launch/key, Battery/Network enums, new controls), merged and synced (configerrors
   empty, log clean, screenshot fine). Lint baseline lowered to 361 qmllint (from 472). Hand-offs in 2.6b.
+- 2026-12-04 late: 2.3, 2.4, 2.6b, 2.7 done, merged, synced: settings.json migrated to version 2 (focusMode clickScroll,
+  follow_mouse still 2), windows.lua split into windows/*.lua + lib/, channel "oblio1 EPOCH SEQ VERB" live (minimize/
+  restore through oblio.call checked live), menu keys are global shortcuts, display try/keep/revert in Lua, env.lua
+  without processes (5.7 -> 0.2 ms per load), binds one table (SUPER+X and SUPER+ALT+Space removed as duplicates).
+  Left in Phase 2: 2.5 (folder split + typing sweep) and 2.10.

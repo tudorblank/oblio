@@ -33,6 +33,10 @@ Singleton {
     onSelectedChanged: if (monitors[selected]) selectedKey = key(monitors[selected])
     onCurrentKeyChanged: {
         discard()
+        Qt.callLater(adopt)
+    }
+    // a fallback monitor (the selected one went) becomes the selected one; later, not inside current's own update
+    function adopt() {
         selectedKey = currentKey
         follow()
     }

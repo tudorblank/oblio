@@ -361,6 +361,10 @@ static void onRenderStage(const Event::SRenderStageEvent event) {
         // defensive: both stages are past the last renderWindow of the frame, so
         // a leaked guard is released and the sink drops its buffer references
         case RENDER_POST_WINDOWS: g_pGlobalState->dedupe.resetEpoch(); break;
+        case RENDER_LAST_MOMENT:
+            if (event.context && !g_pGlobalState->layerSurfaces.empty())
+                g_pHyprRenderer->currentPass(event.context->get()).add(makeUnique<CGlassLayerRedirectGuard>());
+            break;
         case RENDER_POST: g_pGlobalState->dedupe.reset(); break;
         default: break;
     }
@@ -1173,6 +1177,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     pass.removeAllOfType("CGlassPassElement");
     pass.removeAllOfType("CGlassLayerPassElement");
     pass.removeAllOfType("CGlassLayerCompositeElement");
+    pass.removeAllOfType("CGlassLayerRedirectGuard");
     pass.removeAllOfType("CGlassSubsurfacePassElement");
     pass.removeAllOfType("CGlassSubsurfaceCompositeElement");
     pass.removeAllOfType("CGlassSnapshotElement");

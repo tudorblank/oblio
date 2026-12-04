@@ -203,9 +203,15 @@ Singleton {
         function onFailed(what: string, reply: string): void { root.failed(what, reply) }
         function onConfigReloaded(): void {
             if (root.ready) {
-                // the file may have been changed by hand meanwhile: it is the shell's again
-                root.written = ""
-                root.write()
+                // the file may have been changed meanwhile (by hand, broken): it is the shell's again.
+                // Read again by setting the path anew: reload() keeps what this FileView last wrote,
+                // and setText() of that same text writes nothing
+                hyprFile.path = ""
+                hyprFile.path = root.file
+                if (hyprFile.text() !== root.text) {
+                    root.written = ""
+                    root.write()
+                }
                 root.applySettings()
             }
             root.queueStyles()

@@ -11,12 +11,30 @@ end
 local runtime = dir("XDG_RUNTIME_DIR", nil)
 local config = dir("XDG_CONFIG_HOME", home .. "/.config")
 
+-- a folder xdg-user-dirs names (user-dirs.dirs: NAME="$HOME/..."), as the variable or the file says
+local function user_dir(name, fallback)
+    local v = os.getenv(name)
+    if not v or v == "" then
+        local f = io.open(config .. "/user-dirs.dirs")
+        if f then
+            for line in f:lines() do
+                local x = line:match("^" .. name .. '="(.*)"%s*$')
+                if x then v = x:gsub("^%$HOME", function() return home end) end
+            end
+            f:close()
+        end
+    end
+    return (v and v ~= "") and v or fallback
+end
+
 oblio.paths = {
     config = config,
     -- written by the shell (services/HyprConfig.qml), applied by modules/apply.lua
     settings = config .. "/hypr/settings.lua",
     -- the shell, copied here by desktop/setup
     shell = config .. "/oblio-shell",
+    -- screenshots go into its Screenshots folder
+    pictures = user_dir("XDG_PICTURES_DIR", home .. "/Pictures"),
     glass = dir("XDG_DATA_HOME", home .. "/.local/share") .. "/oblio-glass/oblio-glass.so",
     -- nil without XDG_RUNTIME_DIR: no channel to the shell, no window state across reloads
     runtime = runtime,

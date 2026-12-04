@@ -842,9 +842,7 @@ done`, "sh"].concat(root.jobs[0])
             running = true
         }
         // ends with "#listed N STATUS" (N names, gio's status): only a whole listing lets spots of gone files go
-        command: ["setpriv", "--pdeathsig", "TERM", "--", "bash", "-c", 'shopt -s nullglob dotglob; cd -- "$1" || exit 3; a=$2; set -- *; s=0
-[ $# -eq 0 ] || printf "%s\\0" "$@" | setpriv --pdeathsig TERM -- xargs -0 gio info -a "$a" -- 2>/dev/null || s=$?
-echo "#listed $# $s"', "bash", root.folder,
+        command: ["setpriv", "--pdeathsig", "TERM", "--", "bash", "-c", 'shopt -s nullglob dotglob; cd -- "$1" || exit 3; a=$2; set -- *; s=0; [ $# -eq 0 ] || printf "%s\\0" "$@" | setpriv --pdeathsig TERM -- xargs -0 gio info -a "$a" -- 2>/dev/null || s=$?; echo "#listed $# $s"', "bash", root.folder,
                   "standard::display-name,standard::is-hidden,standard::size,access::can-execute,standard::icon,standard::content-type,time::modified,thumbnail::path,thumbnail::is-valid"]
         stdout: StdioCollector {
             onStreamFinished: {

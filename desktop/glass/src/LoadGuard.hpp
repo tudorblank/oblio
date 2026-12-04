@@ -15,7 +15,7 @@ namespace LoadGuard {
 
 enum class EPauseReason {
     None,
-    HyprlandVersion, // built for another Hyprland release line or commit
+    HyprlandVersion, // built for another Hyprland commit or tag, or no way to tell
     Dependencies,    // same Hyprland, other aquamarine/hyprutils/... versions
     Duplicate,       // another oblio_glass copy is already active
 };
@@ -23,7 +23,7 @@ enum class EPauseReason {
 struct SVerdict {
     EPauseReason               reason   = EPauseReason::None;
     HyprlandIdentity::EVerdict identity = HyprlandIdentity::EVerdict::Unknown;
-    std::string                message; // "built for Hyprland 0.56, running 0.57"
+    std::string                message; // "built for Hyprland v0.57.2 (11cbc6c577b8), running v0.57.3 (...)"
 };
 
 // Calls only getHyprlandVersion() and __hyprland_api_get_hash(): both

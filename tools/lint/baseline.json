@@ -3,7 +3,7 @@
   "qmllint": {
    "available": true,
    "version": "qmllint 6.12.0",
-   "total": 472
+   "total": 361
   },
   "qs-rules": {
    "available": true,
@@ -49,13 +49,11 @@
  "categories": {
   "g++:-Wmissing-field-initializers": 12,
   "g++:-Wunused-parameter": 4,
-  "qmllint:confusing-expression-statement": 1,
   "qmllint:id-shadows-member": 3,
   "qmllint:incompatible-type": 2,
-  "qmllint:missing-property": 63,
-  "qmllint:property-override": 1,
+  "qmllint:missing-property": 62,
   "qmllint:redundant-optional-chaining": 1,
-  "qmllint:unqualified": 398,
+  "qmllint:unqualified": 290,
   "qmllint:unused-imports": 3
  },
  "files": {
@@ -82,35 +80,13 @@
    "qmllint:unqualified": 15
   },
   "desktop/oblio-shell/bar/Bar.qml": {
-   "qmllint:missing-property": 1,
    "qmllint:unqualified": 41
-  },
-  "desktop/oblio-shell/bar/widgets/Battery.qml": {
-   "qmllint:unqualified": 2
-  },
-  "desktop/oblio-shell/bar/widgets/Bluetooth.qml": {
-   "qmllint:unqualified": 26
-  },
-  "desktop/oblio-shell/bar/widgets/Brightness.qml": {
-   "qmllint:unqualified": 1
   },
   "desktop/oblio-shell/bar/widgets/Clock.qml": {
    "qmllint:unqualified": 9
   },
-  "desktop/oblio-shell/bar/widgets/Media.qml": {
-   "qmllint:unqualified": 10
-  },
-  "desktop/oblio-shell/bar/widgets/Network.qml": {
-   "qmllint:unqualified": 9
-  },
-  "desktop/oblio-shell/bar/widgets/Power.qml": {
-   "qmllint:unqualified": 4
-  },
   "desktop/oblio-shell/bar/widgets/Tray.qml": {
    "qmllint:unqualified": 7
-  },
-  "desktop/oblio-shell/bar/widgets/Volume.qml": {
-   "qmllint:unqualified": 29
   },
   "desktop/oblio-shell/bar/widgets/Workspaces.qml": {
    "qmllint:unqualified": 16
@@ -123,9 +99,6 @@
   },
   "desktop/oblio-shell/controls/GlassShape.qml": {
    "qmllint:missing-property": 1
-  },
-  "desktop/oblio-shell/controls/Glyph.qml": {
-   "qmllint:property-override": 1
   },
   "desktop/oblio-shell/controls/PopupList.qml": {
    "qmllint:id-shadows-member": 1,
@@ -162,9 +135,6 @@
   "desktop/oblio-shell/edges/EdgePanel.qml": {
    "qmllint:unqualified": 6
   },
-  "desktop/oblio-shell/notifications/NotificationCard.qml": {
-   "qmllint:unqualified": 1
-  },
   "desktop/oblio-shell/notifications/Toasts.qml": {
    "qmllint:missing-property": 3,
    "qmllint:unqualified": 1
@@ -172,15 +142,8 @@
   "desktop/oblio-shell/search/Search.qml": {
    "qmllint:unqualified": 6
   },
-  "desktop/oblio-shell/services/Apps.qml": {
-   "qmllint:confusing-expression-statement": 1
-  },
   "desktop/oblio-shell/services/Notifications.qml": {
-   "qmllint:incompatible-type": 1,
-   "qmllint:unqualified": 6
-  },
-  "desktop/oblio-shell/services/Settings.qml": {
-   "qmllint:unqualified": 6
+   "qmllint:incompatible-type": 1
   },
   "desktop/oblio-shell/settings/BarLayout.qml": {
    "qmllint:id-shadows-member": 1,
@@ -198,18 +161,15 @@
    "qmllint:unqualified": 27,
    "qmllint:unused-imports": 2
   },
-  "desktop/oblio-shell/settings/ShapePicker.qml": {
-   "qmllint:unqualified": 11
-  },
   "desktop/oblio-shell/settings/StyleCard.qml": {
    "qmllint:unqualified": 3
   },
   "desktop/oblio-shell/settings/pages/WallpaperPage.qml": {
-   "qmllint:unqualified": 21
+   "qmllint:unqualified": 18
   },
   "desktop/oblio-shell/wallpaper/WallpaperWindow.qml": {
    "qmllint:unqualified": 2
   }
  },
- "total": 488
+ "total": 377
 }

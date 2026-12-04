@@ -75,6 +75,9 @@ Singleton {
     readonly property color text: dark ? "#f2f2f5" : "#1c1c21"
     readonly property color subtext: dark ? "#9b9ba5" : "#6a6a74"
     readonly property color danger: dark ? "#ff8a8d" : "#d23a40"
+    // filled danger buttons (close on a preview tile, trash): the same in both modes
+    readonly property color dangerFill: "#e5484d"
+    readonly property color dangerText: "#ffffff"
     readonly property color scrim: dark ? "#4d000000" : "#33000000"
     // the border Hyprland draws around windows (HyprConfig), also drawn by the dock's flights (Genie)
     readonly property color windowBorderActive: tint(accent, 0xee / 255)

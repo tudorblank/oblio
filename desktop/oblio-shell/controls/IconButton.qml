@@ -18,16 +18,14 @@ Rectangle {
     property real reach: 0
     signal clicked()
 
-    // TODO(Theme): dangerFill and onDanger tokens
-    readonly property color dangerFill: "#e5484d"
     readonly property bool hovered: area.containsMouse
 
     width: size
     height: size
     radius: size / 2
     opacity: enabled ? 1 : Theme.disabledOpacity
-    color: b.primary ? (b.danger ? (b.hovered ? Qt.lighter(b.dangerFill, 1.12) : b.dangerFill) : b.hovered ? Theme.accentHover : Theme.accent)
-         : b.danger && b.hovered ? b.dangerFill
+    color: b.primary ? (b.danger ? (b.hovered ? Qt.lighter(Theme.dangerFill, 1.12) : Theme.dangerFill) : b.hovered ? Theme.accentHover : Theme.accent)
+         : b.danger && b.hovered ? Theme.dangerFill
          : b.hovered || b.highlight ? Theme.hover : "transparent"
 
     Behavior on color { ColorAnimation { duration: Theme.ms(120) } }
@@ -35,7 +33,7 @@ Rectangle {
     Text {
         anchors.centerIn: parent
         text: b.icon
-        color: b.danger && (b.primary || b.hovered) ? "white" : b.primary ? Theme.accentFg : b.iconColor
+        color: b.danger && (b.primary || b.hovered) ? Theme.dangerText : b.primary ? Theme.accentFg : b.iconColor
         font.family: Theme.iconFont
         font.pixelSize: b.iconSize
     }

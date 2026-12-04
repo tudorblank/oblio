@@ -42,7 +42,8 @@ PanelWindow {
                 required property var modelData
                 readonly property bool critical: modelData.critical
                 property bool leaving: false
-                function leave() { leaving = true }
+                property string reason: "expired"
+                function leave(why) { reason = why; leaving = true }
                 width: list.width
                 height: leaving ? 0 : card.height
                 clip: leaving
@@ -54,7 +55,7 @@ PanelWindow {
                 Timer {
                     running: toast.leaving
                     interval: Theme.motionNormal
-                    onTriggered: { const key = toast.modelData.key; Notifications.hideToast(key) }
+                    onTriggered: { const key = toast.modelData.key, why = toast.reason; Notifications.hideToast(key, why) }
                 }
 
                 NotificationCard {
@@ -62,15 +63,15 @@ PanelWindow {
                     entry: toast.modelData
                     remaining: toast.critical ? -1 : timeLeft
                     property real timeLeft: 1
-                    onClosed: toast.leave()
-                    onSeen: toast.leave()
+                    onClosed: toast.leave("dismissed")
+                    onSeen: toast.leave("dismissed")
 
                     NumberAnimation on timeLeft {
                         running: !toast.critical
                         paused: running && card.hovered
                         from: 1; to: 0
                         duration: Notifications.timeout(toast.modelData)
-                        onFinished: toast.leave()
+                        onFinished: toast.leave("expired")
                     }
                     NumberAnimation on opacity { from: 0; to: 1; duration: Theme.ms(180); easing.type: Easing.OutCubic }
                 }

@@ -34,11 +34,14 @@ Singleton {
         const t = live[e.key]?.expireTimeout ?? -1
         return t > 0 ? Math.max(t, shortestTimeout) : defaultTimeout
     }
-    // its card is done: the app's notification goes too, unless its actions are still wanted
-    function hideToast(key) {
+    // nothing needs the app's notification once its card is gone, unless the history can still run its actions
+    function needed(n) { return !n.transient && n.actions.length > 0 }
+    // its card is done (reason "expired": its time ran out; "dismissed": the user closed it): the app's
+    // notification goes too, unless its actions are still wanted
+    function hideToast(key, reason) {
         toasts = toasts.filter(e => e.key !== key)
         const n = live[key]
-        if (n && (n.transient || n.actions.length === 0)) n.dismiss()
+        if (n && !needed(n)) reason === "expired" ? n.expire() : n.dismiss()
     }
     function remove(key) {
         live[key]?.dismiss()
@@ -54,7 +57,7 @@ Singleton {
         const a = live[key]?.actions.find(a => a.identifier === id)
         if (!a) return false
         a.invoke()
-        hideToast(key)
+        hideToast(key, "dismissed")
         return true
     }
     function actions(key) { return (live[key]?.actions ?? []).filter(a => a.identifier !== "default") }
@@ -76,10 +79,7 @@ Singleton {
         imageSupported: true
 
         onNotification: n => {
-            n.tracked = true
-            // one the app replaces takes its entry's place
-            const old = Object.keys(root.live).find(k => root.live[k] === n)
-            const key = old ?? Date.now().toString(36) + "-" + n.id
+            const key = Date.now().toString(36) + "-" + n.id
             const e = {
                 key, time: Date.now(),
                 app: n.appName || "Notification",
@@ -88,15 +88,22 @@ Singleton {
                 critical: n.urgency === NotificationUrgency.Critical,
                 transient: n.transient,
             }
-            root.live = Object.assign({}, root.live, { [key]: n })
+            const shown = !root.dnd || e.critical
+            // never shown and nothing to run later: released at once (untracked = closed as expired)
+            if (!shown && !root.needed(n)) n.expire()
+            else {
+                n.tracked = true
+                root.live = Object.assign({}, root.live, { [key]: n })
+            }
             root.now = e.time
             // pictures the app sent as data don't outlast the shell: the history keeps files only
             if (!e.transient) {
                 const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "" })
-                store.items = [kept].concat(root.history.filter(h => h.key !== key)).slice(0, root.keep)
+                const all = [kept].concat(root.history.filter(h => h.key !== key))
+                for (const h of all.slice(root.keep)) root.live[h.key]?.expire()
+                store.items = all.slice(0, root.keep)
             }
-            if (!root.dnd || e.critical)
-                root.toasts = [e].concat(root.toasts.filter(t => t.key !== key))
+            if (shown) root.toasts = [e].concat(root.toasts.filter(t => t.key !== key))
         }
     }
 
@@ -104,9 +111,8 @@ Singleton {
     Connections {
         target: server.trackedNotifications
         function onValuesChanged() {
-            const tracked = server.trackedNotifications.values
             const l = {}
-            for (const k in root.live) if (tracked.includes(root.live[k])) l[k] = root.live[k]
+            for (const k in root.live) if (root.live[k]?.tracked) l[k] = root.live[k]
             root.live = l
             const kept = root.toasts.filter(e => l[e.key] !== undefined)
             if (kept.length !== root.toasts.length) root.toasts = kept

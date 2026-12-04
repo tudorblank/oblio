@@ -5,19 +5,53 @@
 #   oblio-desktop                 then reboot to get the login screen
 #   oblio-desktop --greeter       also replace another login manager (SDDM, GDM, ...)
 #   oblio-desktop --update [SHA]  no questions, the given commit or the newest (oblio-update)
-#   oblio-desktop --latest        prints the newest commit (empty when GitHub can't be reached)
+#   oblio-desktop --latest        prints the newest commit (empty when it can't be had)
 #   oblio-desktop --rebuild       builds again what the installed desktop builds for this system,
 #                                 when what it depends on changed (oblio-update, after pacman)
-# OBLIO_SOURCE=<tarball url> installs from somewhere else (tests).
+# The desktop comes from the "desktop" release: oblio-desktop-COMMIT.tar.gz, its signature (.sig)
+# and latest.asc (the newest commit, signed), all signed with the key that signs Oblio's packages
+# (oblio-keyring). Nothing is unpacked or run unless its signature checks out.
+# OBLIO_SOURCE=<url of such a folder> and OBLIO_KEYRING=<key file> stand in for both (tests).
 
 set -euo pipefail
 
 repo=tudorblank/oblio
+base="${OBLIO_SOURCE:-https://github.com/$repo/releases/download/desktop}"
+keyring="${OBLIO_KEYRING:-/usr/share/pacman/keyrings/oblio.gpg}"
 red=$'\e[1;31m' bold=$'\e[1m' off=$'\e[0m'
 
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# verified SIG FILE | verified FILE.asc OUT: true only when the signature is good and made by the key in
+# $keyring (OUT: the signed text, written only then)
+verified() {
+    local home="$work/gnupg"
+    if [[ ! -e $work/key.gpg ]]; then
+        mkdir -p -m700 "$home"
+        if [[ $(head -c 10 "$keyring" 2>/dev/null) == -----BEGIN ]]; then
+            gpg --homedir "$home" --batch --dearmor < "$keyring" > "$work/key.gpg" 2>/dev/null || return 1
+        else
+            cp "$keyring" "$work/key.gpg" 2>/dev/null || return 1
+        fi
+    fi
+    if [[ $1 == *.asc ]]; then
+        rm -f "$2.new"
+        gpgv --homedir "$home" --keyring "$work/key.gpg" --output "$2.new" "$1" 2>/dev/null || return 1
+        mv -f "$2.new" "$2"
+    else
+        gpgv --homedir "$home" --keyring "$work/key.gpg" "$1" "$2" 2>/dev/null
+    fi
+}
+
 latest() {
-    curl -fsS --max-time 15 -H 'Accept: application/vnd.github.sha' \
-        "https://api.github.com/repos/$repo/commits/main" 2>/dev/null | grep -xE '[0-9a-f]{40}' || true
+    rm -f "$work/latest.asc" "$work/latest"
+    curl -fsSL --max-time 15 -o "$work/latest.asc" "$base/latest.asc" 2>/dev/null || return 0
+    if ! verified "$work/latest.asc" "$work/latest"; then
+        echo "${red}warning:${off} the newest desktop version is not signed by Oblio's key; ignored" >&2
+        return 0
+    fi
+    grep -xE '[0-9a-f]{40}' "$work/latest" | head -n1 || true
 }
 
 # the installed desktop's own source, kept by its setup
@@ -59,7 +93,7 @@ sessions() {
     done | sort -u | paste -sd, - | sed 's/,/, /g'
 }
 
-if ! curl -fsI --max-time 10 "https://github.com" >/dev/null 2>&1; then
+if [[ -z ${OBLIO_SOURCE:-} ]] && ! curl -fsI --max-time 10 "https://github.com" >/dev/null 2>&1; then
     wifi=wlan0
     for d in /sys/class/net/*; do
         if [[ -e $d/phy80211 ]]; then wifi="${d##*/}"; break; fi
@@ -76,15 +110,10 @@ if ! curl -fsI --max-time 10 "https://github.com" >/dev/null 2>&1; then
 fi
 
 # the exact commit, so the installed desktop knows its version (oblio-update compares it)
-if [[ -z $commit && -z ${OBLIO_SOURCE:-} ]]; then
-    commit="$(latest)"
-fi
-if [[ -n ${OBLIO_SOURCE:-} ]]; then
-    source=$OBLIO_SOURCE
-elif [[ -n $commit ]]; then
-    source="https://github.com/$repo/archive/$commit.tar.gz"
-else
-    source="https://github.com/$repo/archive/refs/heads/main.tar.gz"
+[[ -n $commit ]] || commit="$(latest)"
+if [[ -z $commit ]]; then
+    echo "${red}error:${off} couldn't find the newest desktop, nothing was changed. Try again later." >&2
+    exit 1
 fi
 
 if (( ! update )); then
@@ -98,12 +127,23 @@ if (( ! update )); then
     [[ -z $answer || $answer == [yY]* ]] || { echo "Nothing was changed."; exit 0; }
 fi
 
-dir="$(mktemp -d)"
-trap 'rm -rf "$dir"' EXIT
+name="oblio-desktop-$commit"
 echo "Downloading Oblio's desktop..."
-if ! curl -fL --progress-bar -o "$dir/oblio.tar.gz" "$source"; then
-    echo "${red}error:${off} the download failed, nothing was changed. Check the connection and try again." >&2
+if ! curl -fL --progress-bar -o "$work/$name.tar.gz" "$base/$name.tar.gz" \
+    || ! curl -fsSL --max-time 60 -o "$work/$name.tar.gz.sig" "$base/$name.tar.gz.sig"; then
+    echo "${red}error:${off} the download failed, nothing was changed. Check the connection and try again" \
+        "(only the newest few versions can be downloaded)." >&2
     exit 1
 fi
-tar xzf "$dir/oblio.tar.gz" -C "$dir" --strip-components=1
-OBLIO_COMMIT="$commit" "$dir/desktop/setup" "${args[@]}"
+if ! verified "$work/$name.tar.gz.sig" "$work/$name.tar.gz"; then
+    echo "${red}error:${off} the download is not signed by Oblio's key. It was not installed, nothing was changed." >&2
+    exit 1
+fi
+# only that commit's desktop, all inside its own folder
+if ! tar -tzf "$work/$name.tar.gz" > "$work/list" 2>/dev/null || grep -qvE "^$name/" "$work/list" \
+    || grep -qE '(^|/)\.\.(/|$)' "$work/list"; then
+    echo "${red}error:${off} the download holds something other than desktop $commit; nothing was changed." >&2
+    exit 1
+fi
+tar -xzf "$work/$name.tar.gz" -C "$work" --no-same-owner
+OBLIO_COMMIT="$commit" "$work/$name/setup" "${args[@]}"

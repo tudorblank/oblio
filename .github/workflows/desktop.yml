@@ -1,0 +1,65 @@
+name: Desktop
+# Packs desktop/ after every change to it as oblio-desktop-COMMIT.tar.gz, signs it with the key that signs
+# the packages (oblio-keyring) and publishes it in the "desktop" release, with latest.asc (the newest
+# commit, signed). oblio-desktop installs only what checks out against that key.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Pack and sign
+        env:
+          SIGNING_KEY: ${{ secrets.OBLIO_SIGNING_KEY }}
+        run: |
+          export GNUPGHOME="$(mktemp -d)"
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          key="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')"
+          name="oblio-desktop-$GITHUB_SHA"
+          mkdir out
+          git archive --format=tar.gz --prefix="$name/" -o "out/$name.tar.gz" "$GITHUB_SHA:desktop"
+          gpg --batch --local-user "$key" --detach-sign -o "out/$name.tar.gz.sig" "out/$name.tar.gz"
+          echo "$GITHUB_SHA" > out/latest
+          gpg --batch --local-user "$key" --clearsign -o out/latest.asc out/latest
+          rm out/latest
+          # the check oblio-desktop makes, against the key installed systems have
+          gpg --batch --dearmor < base/packages/oblio-keyring/oblio.gpg > "$RUNNER_TEMP/oblio.gpg"
+          gpgv --keyring "$RUNNER_TEMP/oblio.gpg" "out/$name.tar.gz.sig" "out/$name.tar.gz"
+          gpgv --keyring "$RUNNER_TEMP/oblio.gpg" out/latest.asc
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd out
+          name="oblio-desktop-$GITHUB_SHA"
+          gh release view desktop >/dev/null 2>&1 || gh release create desktop --latest=false \
+            --title "Desktop" \
+            --notes "Oblio's desktop, signed with the package key; installed by oblio-desktop. Built automatically from desktop/."
+          # the tarball first, the pointer last: latest.asc never names a missing tarball
+          gh release upload desktop "$name.tar.gz" "$name.tar.gz.sig" --clobber
+          gh release upload desktop latest.asc --clobber
+          # the newest 5 stay (oblio-desktop --update COMMIT), older ones go
+          keep="$(gh release view desktop --json assets --jq '[.assets[]
+            | select(.name | test("^oblio-desktop-[0-9a-f]{40}\\.tar\\.gz$"))]
+            | sort_by(.createdAt) | reverse | .[:5][] | .name')"
+          gh release view desktop --json assets --jq '.assets[].name' | while read -r asset; do
+            [[ $asset == latest.asc ]] && continue
+            grep -qxF "${asset%.sig}" <<< "$keep" || gh release delete-asset desktop "$asset" --yes
+          done

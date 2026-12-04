@@ -39,7 +39,7 @@ oblio-desktop --rebuild || echo "${red}A rebuild failed${off}, see above."
 msg "Checking Oblio's desktop"
 latest="$(oblio-desktop --latest)"
 if [[ -z $latest ]]; then
-    echo "Couldn't reach GitHub; the desktop wasn't checked."
+    echo "Couldn't get the newest desktop version; the desktop wasn't checked."
     exit 0
 fi
 if [[ $installed == "$latest" ]]; then

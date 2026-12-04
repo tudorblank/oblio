@@ -731,12 +731,15 @@ done`, "sh"].concat(root.jobs[0])
     }
     // let go where it's been carried to
     function carryEnd() {
+        // (what it's over may be gone by now: then it lands)
         const c = carry, over = carryOver, dx = carryX, dy = carryY, h = c ? placed[c.held] : null
-        landedInto = over !== "" && info[over].isDir
+        const into = over !== "" && info[over]?.isDir === true
+        const runs = over !== "" && !into && trusted(over) && launchers[over]?.takesFiles === true
+        landedInto = into
         carryStop()
         if (!c) return
-        if (over && info[over].isDir) transfer(c.paths.filter(inFolder), over, c.copy)
-        else if (over && trusted(over)) Quickshell.execDetached(["gio", "launch", over].concat(c.paths))
+        if (into) transfer(c.paths.filter(inFolder), over, c.copy)
+        else if (runs) Quickshell.execDetached(["gio", "launch", over].concat(c.paths))
         else if (h) land(c.paths, c.held, c.screen, Math.round(h.x + dx), Math.round(h.y + dy))
     }
     // handed over to a real drag (it left the desktop): they go back where they were

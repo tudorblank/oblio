@@ -19,9 +19,12 @@ Singleton {
     readonly property int defaultTimeout: 7000   // how long a card stays when the app doesn't say
     readonly property int shortestTimeout: 3000
 
-    // newest first
-    readonly property var history: Array.from(store.items ?? [])
-    readonly property int unread: history.filter(e => e.time > store.readAt).length
+    // newest first; this is the history, the file is only written from it (read once, at start)
+    property var history: []
+    property real readAt: 0
+    readonly property int unread: history.filter(e => e.time > readAt).length
+    // the file didn't parse: it was copied to .bak and isn't written over until a new entry comes
+    property bool held: false
     property var toasts: []                      // entries shown as cards right now, newest first
     property var live: ({})                      // key -> the server's notification
     readonly property bool dnd: Settings.opts.notifyDnd
@@ -45,13 +48,34 @@ Singleton {
     }
     function remove(key) {
         live[key]?.dismiss()
-        store.items = history.filter(e => e.key !== key)
+        history = history.filter(e => e.key !== key)
+        save()
     }
     function clear() {
         for (const e of history) live[e.key]?.dismiss()
-        store.items = []
+        history = []
+        save()
     }
-    function markRead() { store.readAt = Date.now() }
+    function markRead() { readAt = Date.now(); save() }
+
+    function save() {
+        if (!held) file.setText(JSON.stringify({ items: history, readAt }))
+    }
+    function load() {
+        const text = file.text()
+        if (!text) return
+        try {
+            const d = JSON.parse(text)
+            if (!Array.isArray(d.items)) throw new Error("no items list")
+            history = d.items.filter(e => e && typeof e.key === "string" && typeof e.time === "number")
+            readAt = Number(d.readAt) || 0
+        } catch (err) {
+            held = true
+            backup.setText(text)
+            console.warn(`notifications: ${file.path} doesn't parse (${err.message}); kept as notifications.json.bak, history starts empty`)
+        }
+    }
+    Component.onCompleted: load()
     // runs an action of a live one (the default one when id is "default"); false when it's gone
     function invoke(key, id) {
         const a = live[key]?.actions.find(a => a.identifier === id)
@@ -101,7 +125,9 @@ Singleton {
                 const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "" })
                 const all = [kept].concat(root.history.filter(h => h.key !== key))
                 for (const h of all.slice(root.keep)) root.live[h.key]?.expire()
-                store.items = all.slice(0, root.keep)
+                root.history = all.slice(0, root.keep)
+                root.held = false
+                root.save()
             }
             if (shown) root.toasts = [e].concat(root.toasts.filter(t => t.key !== key))
         }
@@ -119,16 +145,16 @@ Singleton {
         }
     }
 
+    // nobody else writes it: no watching (own writes came back as changes and reverted newer entries)
     FileView {
+        id: file
         path: Quickshell.statePath("notifications.json")
-        watchChanges: true
-        onFileChanged: reload()
-        onAdapterUpdated: writeAdapter()
-
-        JsonAdapter {
-            id: store
-            property var items: []
-            property real readAt: 0
-        }
+        blockLoading: true
+        printErrors: false
+    }
+    FileView {
+        id: backup
+        path: Quickshell.statePath("notifications.json.bak")
+        preload: false
     }
 }

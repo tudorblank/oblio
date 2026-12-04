@@ -10,6 +10,7 @@
 import argparse
 import collections
 import concurrent.futures as cf
+import fcntl
 import json
 import os
 import re
@@ -32,6 +33,20 @@ SCRIPTS = ["desktop/setup", "desktop/oblio-shell/scripts/*", "base/packages/obli
            "base/packages/oblio-settings/oblio-update", "tools/*", "tools/installer/*"]
 
 QMLLINT = "/usr/lib/qt6/bin/qmllint"
+
+
+def jobs(per_job_mb):
+    # one compiler takes 150-450 MB: never more jobs than free memory allows (a full-width run once ran the 6 GB laptop out of memory)
+    if os.environ.get("OBLIO_LINT_JOBS"):
+        return max(1, int(os.environ["OBLIO_LINT_JOBS"]))
+    avail = 1024
+    try:
+        for ln in open("/proc/meminfo"):
+            if ln.startswith("MemAvailable:"):
+                avail = int(ln.split()[1]) // 1024
+    except OSError:
+        pass
+    return max(1, min(4, os.cpu_count() or 1, (avail - 1024) // per_job_mb))
 
 # Defaults of qmllint 6.12 except where noted.
 QMLLINT_INI = """[General]
@@ -179,7 +194,7 @@ def lint_qml(L, files):
         run(cmd + sorted(copies), cwd=qml_root)
         return json.load(open(out))
 
-    with cf.ThreadPoolExecutor(os.cpu_count() or 4) as ex:
+    with cf.ThreadPoolExecutor(jobs(200)) as ex:
         results = list(ex.map(one, sorted(groups.items())))
     for res in results:
         for f in res.get("files", []):
@@ -371,11 +386,11 @@ def lint_glass(L, files):
     only = set(srcs)
     L.tool("g++", True, first_line(["g++", "--version"]), note=" ".join(GLASS_WARNINGS) + " -fsyntax-only")
 
-    jobs = [(["g++", "-fsyntax-only"] + flags + GLASS_WARNINGS + [s]) for s in tus]
+    cmds = [(["g++", "-fsyntax-only"] + flags + GLASS_WARNINGS + [s]) for s in tus]
     if want_helper:
-        jobs.append(["gcc", "-fsyntax-only"] + helper + GLASS_WARNINGS + [os.path.join(GLASS, "src/item-helper/helper.c")])
-    with cf.ThreadPoolExecutor(os.cpu_count() or 4) as ex:
-        outs = list(ex.map(lambda c: run(c, cwd=REPO).stderr, jobs))
+        cmds.append(["gcc", "-fsyntax-only"] + helper + GLASS_WARNINGS + [os.path.join(GLASS, "src/item-helper/helper.c")])
+    with cf.ThreadPoolExecutor(jobs(500)) as ex:
+        outs = list(ex.map(lambda c: run(["nice", "-n", "10"] + c, cwd=REPO).stderr, cmds))
     seen = set()
     for out in outs:
         for ln in out.splitlines():
@@ -402,8 +417,8 @@ def lint_glass(L, files):
             continue
         L.tool(name, True, first_line([exe, "--version"]))
         dbdir = os.path.join(BUILD, "glass")
-        with cf.ThreadPoolExecutor(os.cpu_count() or 4) as ex:
-            outs = list(ex.map(lambda e: run([exe, "-p", dbdir] + args + [e["file"]], cwd=REPO).stdout, entries))
+        with cf.ThreadPoolExecutor(jobs(500)) as ex:
+            outs = list(ex.map(lambda e: run(["nice", "-n", "10", exe, "-p", dbdir] + args + [e["file"]], cwd=REPO).stdout, entries))
         seen = set()
         for out in outs:
             for ln in out.splitlines():
@@ -502,6 +517,9 @@ def main():
     ap.add_argument("--update-baseline", action="store_true", help="write baseline.json (full run only)")
     ap.add_argument("--top", type=int, default=15, help="files to list (default 15)")
     a = ap.parse_args()
+    os.makedirs(BUILD, exist_ok=True)
+    lock = open(os.path.join(BUILD, ".lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)  # one run at a time: runs share BUILD, and parallel runs exhaust memory
     if a.files and a.update_baseline:
         ap.error("--update-baseline needs a full run")
 

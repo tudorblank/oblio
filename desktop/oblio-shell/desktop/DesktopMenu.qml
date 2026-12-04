@@ -224,6 +224,7 @@ Scope {
                       ? (prompt.files.length === 1 ? `Delete “${prompt.name}” for good?` : `Delete ${prompt.files.length} items for good?`)
                       : prompt.what === "open" ? `Open ${prompt.files.length} items?`
                       : `Run “${prompt.name}”?`
+                textFormat: Text.PlainText
                 color: Theme.text
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.textTitle
@@ -235,6 +236,7 @@ Scope {
                 text: prompt.what === "erase" ? `${prompt.files.length === 1 ? "It" : "They"} won't go to the Trash, and this can't be undone.`
                     : prompt.what === "open" ? "Each one opens in its app, so this may open many windows."
                     : "This launcher isn't marked as trusted. Only run it if you know where it came from."
+                textFormat: Text.PlainText
                 color: Theme.subtext
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.textBody

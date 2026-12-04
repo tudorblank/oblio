@@ -183,6 +183,7 @@ Item {
         maximumLineCount: Desktop.labelLines
         elide: Text.ElideRight
         text: Desktop.label(cell.path)
+        textFormat: Text.PlainText
         font: Desktop.labelFont
         color: Theme.onWallpaper
         // drawn into a texture for the shadow; native text there gets grayscale edges (the default
@@ -210,6 +211,7 @@ Item {
                 maximumLineCount: cell.whole ? 100 : Desktop.labelLines
                 elide: Text.ElideRight
                 text: label.text
+                textFormat: Text.PlainText
                 font: Desktop.labelFont
                 color: Theme.accentFg
             }

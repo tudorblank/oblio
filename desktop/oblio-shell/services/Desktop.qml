@@ -426,24 +426,6 @@ Singleton {
         if (p) select(p, "only")
     }
 
-    // which screens' desktops have the keyboard: windows.lua hears when any does, and once at the
-    // start (a shell that restarted while the desktop had the keys leaves it thinking so)
-    property var keyed: ({})
-    property bool hasKeys: false
-    property bool told: false
-    function keys(screen, on) {
-        const k = Object.assign({}, keyed)
-        if (on) k[screen] = true
-        else delete k[screen]
-        keyed = k
-        const any = Object.keys(k).length > 0
-        if (any !== hasKeys || !told) {
-            told = true
-            hasKeys = any
-            Windows.desktopKeys(any)
-        }
-    }
-
     // the desktop's menus and questions (desktop/DesktopMenu.qml): a menu { screen, x, y (in the
     // screen), paths (none: the desktop's own), at (a spot there: new folder, paste) }; a question:
     // "launch" an untrusted launcher, "erase" files for good

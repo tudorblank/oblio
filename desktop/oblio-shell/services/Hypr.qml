@@ -41,7 +41,12 @@ Singleton {
     function isList(v): bool {
         return Array.isArray(v) || (typeof v === "object" && typeof v.length === "number")
     }
-    // indent: null = one line; a string = one entry per line under it, for tables holding tables
+    // indent: null = one line; a string = one entry per line under it, for a table that holds tables
+    // of tables or doesn't fit a line
+    readonly property int lineLength: 160
+    function deep(v): bool {
+        return v !== null && typeof v === "object" && Object.keys(v).some(k => v[k] !== null && typeof v[k] === "object")
+    }
     function encode(v, indent): string {
         if (v === null || v === undefined) return "nil"
         if (typeof v === "boolean") return v ? "true" : "false"
@@ -55,10 +60,11 @@ Singleton {
         const list = isList(v)
         const items = list ? Array.from(v) : Object.keys(v).filter(k => v[k] !== undefined && typeof v[k] !== "function")
         if (!items.length) return "{}"
-        const nested = indent !== null && items.some(x => { const y = list ? x : v[x]; return y !== null && typeof y === "object" })
-        const inner = nested ? indent + "    " : null
+        const line = "{ " + items.map(x => list ? encode(x, null) : key(x) + " = " + encode(v[x], null)).join(", ") + " }"
+        if (indent === null || (!items.some(x => deep(list ? x : v[x])) && indent.length + line.length <= lineLength)) return line
+        const inner = indent + "    "
         const parts = items.map(x => list ? encode(x, inner) : key(x) + " = " + encode(v[x], inner))
-        return nested ? "{\n" + parts.map(p => inner + p + ",\n").join("") + indent + "}" : "{ " + parts.join(", ") + " }"
+        return "{\n" + parts.map(p => inner + p + ",\n").join("") + indent + "}"
     }
     function lua(v): string { return encode(v, null) }
     function luaPretty(v): string { return encode(v, "") }
@@ -68,34 +74,40 @@ Singleton {
     function call(fn: string, args: var): void { run(expr(fn, args)) }
     function dsp(name: string, arg): void { Hyprland.dispatch("hl.dsp." + name + "(" + lua(arg) + ")") }
     function checked(what: string, code: string): void {
-        request("dispatch function() " + code + " end", reply => {
+        send("dispatch function() " + code + " end", true, reply => {
             if (reply.trim() === "ok") return
             console.warn("Hypr:", what, "failed:", reply.trim() || "no reply")
             root.failed(what, reply.trim())
         })
     }
 
-    function request(command: string, reply): void {
+    function request(command: string, reply): void { send(command, false, reply) }
+    // short: the reply comes in one piece ("ok" or an error), so the socket closes after it
+    // (otherwise it waits for Hyprland to close it, which Quickshell logs as a socket error)
+    function send(command: string, short: bool, reply): void {
         const path = Hyprland.requestSocketPath
         if (!path) {
             reply("")
             return
         }
-        const s = requestSocket.createObject(root, { path: path, command: command, done: reply })
-        if (s) s.connected = true
-        else reply("")
+        if (!requestSocket.createObject(root, { path: path, command: command, short: short, done: reply })) reply("")
     }
     Component {
         id: requestSocket
         Socket {
             id: socket
             required property string command
+            required property bool short
             required property var done
             property string text: ""
             property bool over: false
             parser: SplitParser {
                 splitMarker: ""
-                onRead: data => socket.text += data
+                onRead: data => {
+                    socket.text += data
+                    // not inside the socket's own read: closing it there frees it under Quickshell
+                    if (socket.short) Qt.callLater(socket.close)
+                }
             }
             onConnectionStateChanged: {
                 if (connected) {
@@ -104,6 +116,8 @@ Singleton {
                 } else finish()
             }
             onError: finish()
+            Component.onCompleted: connected = true
+            function close(): void { connected = false }
             function finish(): void {
                 if (over) return
                 over = true

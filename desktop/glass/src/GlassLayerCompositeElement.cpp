@@ -2,14 +2,18 @@
 #include "GlassLayerSurface.hpp"
 #include "GlassRenderer.hpp"
 #include "Globals.hpp"
+#include "RenderGuards.hpp"
 
 CGlassLayerCompositeElement::CGlassLayerCompositeElement(const SGlassLayerCompositeData& data)
     : m_data(data) {}
 
-std::vector<UP<IPassElement>> CGlassLayerCompositeElement::draw(Render::CRenderContext& ctx) {
+void CGlassLayerCompositeElement::drawGlass(Render::CRenderContext& ctx) {
     if (m_data.layerState && m_data.layerState->getLayerSurface())
         m_data.layerState->compositeAndRestore(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha, m_data.maskSource);
+}
 
+std::vector<UP<IPassElement>> CGlassLayerCompositeElement::draw(Render::CRenderContext& ctx) {
+    RenderGuards::contain("layer glass composite", [&] { drawGlass(ctx); });
     return {};
 }
 

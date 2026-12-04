@@ -27,5 +27,6 @@ class CGlassLayerCompositeElement : public IPassElement {
     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
 
   private:
+    void drawGlass(Render::CRenderContext& ctx);
     SGlassLayerCompositeData m_data;
 };

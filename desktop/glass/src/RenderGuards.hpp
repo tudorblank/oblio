@@ -1,5 +1,6 @@
 #pragma once
 
+#include <exception>
 #include <hyprland/src/render/Renderer.hpp>
 
 // Shared by main.cpp's hkRenderLayer and CGlassDecoration::draw() — both need
@@ -32,6 +33,18 @@ namespace RenderGuards {
 
 [[nodiscard]] inline bool shouldSkipGlass(Render::CRenderContext& ctx) {
     return ctx.m_renderingSnapshot || isForeignRender(ctx);
+}
+
+// An exception out of a pass element ends the compositor: the first one is reported (main.cpp), the draw dropped.
+void reportRenderError(const char* where, const char* what) noexcept;
+
+template <typename F>
+void contain(const char* where, F&& body) noexcept {
+    try {
+        body();
+    } catch (const std::exception& error) { reportRenderError(where, error.what()); } catch (...) {
+        reportRenderError(where, "unknown error");
+    }
 }
 
 } // namespace RenderGuards

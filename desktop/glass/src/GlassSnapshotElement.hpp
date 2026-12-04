@@ -18,6 +18,9 @@ class CGlassSnapshotElement : public IPassElement {
 
     [[nodiscard]] const char*      passName() override { return "CGlassSnapshotElement"; }
     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
+
+  private:
+    void drawGlass(Render::CRenderContext& ctx);
 };
 
 // False under render:xp_mode, which draws no wallpaper or bottom layers to show.

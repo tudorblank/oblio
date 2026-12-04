@@ -4,7 +4,9 @@
 
 #include <GLES3/gl32.h>
 #include <hyprland/src/render/Shader.hpp>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 struct SGlassUniforms {
@@ -166,7 +168,7 @@ class CShaderManager {
     bool             m_contourCompiled = false;
     bool             m_contourFailed   = false;
 
-    [[nodiscard]] static std::string loadShaderSource(const char* fileName);
+    [[nodiscard]] static std::optional<std::string_view> shaderSource(const char* fileName);
     [[nodiscard]] static bool compileGlassProgram(SGlassProgram& program, GlassFeatureMask features);
     [[nodiscard]] bool compileBlurShader();
     [[nodiscard]] bool compileContourPrograms();

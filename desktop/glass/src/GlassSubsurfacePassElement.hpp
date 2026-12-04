@@ -34,6 +34,7 @@ class CGlassSubsurfacePassElement : public IPassElement {
     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
 
   private:
+    void drawGlass(Render::CRenderContext& ctx);
     SData m_data;
     // set once draw() redirected currentFB, which then differs from mainFB
     bool m_redirected = false;

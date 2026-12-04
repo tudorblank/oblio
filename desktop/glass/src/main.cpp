@@ -51,6 +51,17 @@
 #include <string_view>
 #include <vector>
 
+void RenderGuards::reportRenderError(const char* where, const char* what) noexcept {
+    static bool reported = false;
+    if (reported || !PHANDLE)
+        return;
+    reported = true;
+    try {
+        HyprlandAPI::addNotification(PHANDLE, std::format("[{}] {} failed: {}; that draw was skipped", PLUGIN_NAME, where, what),
+                                     CHyprColor{1.0, 0.2, 0.2, 1.0}, 10000);
+    } catch (...) {}
+}
+
 static void clearLayerGlassOnClose(PHLLS layerSurface) {
     if (!g_pGlobalState || !layerSurface)
         return;

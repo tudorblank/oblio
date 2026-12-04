@@ -34,6 +34,7 @@ class CGlassPassElement : public IPassElement {
     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
 
   private:
+    void drawGlass(Render::CRenderContext& ctx);
     // Shared by boundingBox() and needsLiveBlur() so they can never disagree
     // about whether a box exists — see needsLiveBlur()'s comment.
     [[nodiscard]] std::optional<CBox> paddedLogicalBox(Render::CRenderContext& ctx) const;

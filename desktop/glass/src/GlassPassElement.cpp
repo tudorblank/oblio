@@ -3,6 +3,7 @@
 #include "GlassDecoration.hpp"
 #include "GlassSnapshotElement.hpp"
 #include "Globals.hpp"
+#include "RenderGuards.hpp"
 #include "PluginConfig.hpp"
 #include "WindowGeometry.hpp"
 
@@ -11,24 +12,27 @@
 CGlassPassElement::CGlassPassElement(const SGlassPassData& data)
     : m_data(data) {}
 
-std::vector<UP<IPassElement>> CGlassPassElement::draw(Render::CRenderContext& ctx) {
+void CGlassPassElement::drawGlass(Render::CRenderContext& ctx) {
     // debug:mode = hints_only: keep every hint below (damage, live blur,
     // simplification bypass) but do none of the GL work, to isolate the
     // render pass's own cost from the glass pipeline's.
     if (currentDebugMode() == EDebugMode::HINTS_ONLY)
-        return {};
+        return;
 
     if (!m_data.decoration.valid())
-        return {};
+        return;
 
     // Hyprland renders a floating window over fullscreen more than once per
     // frame; every copy but the last queued is a no-op, so the glass is applied
     // exactly once and samples the framebuffer as it is under the last copy.
     if (!m_data.decoration->isCurrentGlassPass(m_data.frameSerial, m_data.queueIndex))
-        return {};
+        return;
 
     m_data.decoration->renderPass(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha, m_data.xray);
+}
 
+std::vector<UP<IPassElement>> CGlassPassElement::draw(Render::CRenderContext& ctx) {
+    RenderGuards::contain("window glass", [&] { drawGlass(ctx); });
     return {};
 }
 
@@ -115,8 +119,10 @@ void CGlassPassElement::discard(Render::CRenderContext& ctx) {
     // invisible to every other counter this file records. The only way
     // `hyprctl oblio_glass stats` can show how many glass windows exist versus
     // how many are actually being kept current.
-    if (const auto monitor = ctx.m_data.pMonitor.lock())
-        Diagnostics::recordWindowPassDiscarded(monitor->m_id);
+    RenderGuards::contain("window glass discard", [&] {
+        if (const auto monitor = ctx.m_data.pMonitor.lock())
+            Diagnostics::recordWindowPassDiscarded(monitor->m_id);
+    });
 
     IPassElement::discard(ctx);
 }

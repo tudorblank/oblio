@@ -9,7 +9,7 @@ import Quickshell
 Singleton {
     id: t
 
-    readonly property string defaultAccent: "#e6c784"
+    readonly property string defaultAccent: SettingsSchema.option("accent").default
     readonly property bool dark: Settings.opts.themeMode !== "light"
     readonly property color accent: /^#[0-9a-fA-F]{6}$/.test(Settings.opts.accent) ? Settings.opts.accent : defaultAccent
     readonly property string accentHex: String(accent).slice(0, 7)

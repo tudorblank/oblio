@@ -4,10 +4,9 @@
 // and its options. Styles gives each part a look (services/Styles.qml), and Hyprland a rule for its
 // layers; controls/Overlay.qml and controls/Card.qml draw a part from its id; a part with options
 // gets a Settings page built from them (settings/PartPage.qml).
-// options: key, label, kind (toggle | choice | list | number | text), default, then choices
-// (choice, list) or from/to/step/unit (number); about is shown under the label (the same
-// definitions as the bar's widgets, services/BarWidgets.qml). Values live in Settings.opts.parts,
-// by part then key; option() falls back to the default here.
+// options: in the format of services/Schema.qml (key, label, kind, default, choices or from/to/step/unit,
+// about), like the bar's widgets' and Settings' own. Values live in Settings.opts.parts, by part then
+// key; option() falls back to the default here, set() refuses what doesn't fit.
 // floor: the alpha Hyprland doesn't blur under, so what a surface draws around itself stays clear.
 pragma Singleton
 
@@ -56,17 +55,23 @@ Singleton {
     // a part's own window's layer namespace
     function namespace(id) { return part(id)?.namespaces[0] ?? "" }
 
-    // a part's option: what Settings has, else its default
-    function option(id, key) {
+    function definition(id: string, key: string): var { return (part(id)?.options ?? []).find(o => o.key === key) ?? null }
+    // a part's option: what Settings has (when it fits), else its default
+    function option(id: string, key: string): var {
+        const def = definition(id, key)
         const saved = Settings.opts.parts?.[id]?.[key]
-        if (saved !== undefined) return saved
-        return (part(id)?.options ?? []).find(o => o.key === key)?.default
+        if (saved !== undefined && def && !Schema.check(def, saved)) return saved
+        return def?.default
     }
-    // preview: shown, saved by the set() that follows (a slider's drag)
-    function set(id, key, value, preview) {
-        if (option(id, key) === value && !preview && !Settings.previewed) return
+    // "" when set, else why not. preview: shown, saved by the set() that follows (a slider's drag)
+    function set(id: string, key: string, value: var, preview: bool): string {
+        const def = definition(id, key)
+        value = def ? Schema.normalize(def, value) : value
+        const err = def ? Schema.check(def, value) : "no such option"
+        if (err) return Settings.refuse(`parts.${id}.${key}`, value, err)
+        if (option(id, key) === value && !preview && !Settings.previewed) return ""
         const all = JSON.parse(JSON.stringify(Settings.opts.parts ?? {}))
         all[id] = Object.assign(all[id] ?? {}, { [key]: value })
-        Settings.set("parts", all, preview)
+        return Settings.set("parts", all, preview)
     }
 }

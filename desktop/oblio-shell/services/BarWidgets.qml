@@ -13,9 +13,9 @@ Singleton {
     id: root
 
 
-    // options: key, label, kind (toggle | choice | list | number | text), default, then
-    // choices (choice, list) or from/to/step/unit (number). Optional: section (options are grouped
-    // by it), about (shown under the label), keepOne (toggles sharing it can't all be off).
+    // options: in the format of services/Schema.qml (key, label, kind, default, choices or
+    // from/to/step/unit, about). Also: section (options are grouped by it), keepOne (toggles sharing
+    // it can't all be off).
     readonly property var languages: [
         { value: "en_US", label: "English (US)" }, { value: "en_GB", label: "English (UK)" },
         { value: "ro_RO", label: "Română" }, { value: "de_DE", label: "Deutsch" },
@@ -149,11 +149,13 @@ Singleton {
         for (const i of islands) for (const e of i.widgets) if (e.uid === uid) return e
         return null
     }
-    function option(e, key) {
+    function definition(type: string, key: string): var { return (info(type)?.options ?? []).find(o => o.key === key) ?? null }
+    // a widget's option: its entry's (when it fits), else the default
+    function option(e: var, key: string): var {
         if (!e) return undefined
-        if (e[key] !== undefined) return e[key]
-        const o = (info(e.type)?.options ?? []).find(o => o.key === key)
-        return o ? o.default : undefined
+        const def = definition(e.type, key)
+        if (e[key] !== undefined && (!def || !Schema.check(def, e[key]))) return e[key]
+        return def ? def.default : undefined
     }
 
     // changes: each works on a copy and saves it whole
@@ -188,8 +190,21 @@ Singleton {
             if (e && to) to.widgets.splice(Math.max(0, Math.min(index, to.widgets.length)), 0, e)
         })
     }
-    function setOption(uid, key, value, preview) {
+    // the last toggle on in its keepOne set can't be turned off
+    function locked(uid: string, key: string): bool {
+        const e = entry(uid)
+        const def = definition(e?.type ?? "", key)
+        if (!def || def.keepOne === undefined || option(e, key) !== true) return false
+        return !info(e.type).options.some(o => o.key !== key && o.keepOne === def.keepOne && option(e, o.key) === true)
+    }
+    // "" when set, else why not
+    function setOption(uid: string, key: string, value: var, preview: bool): string {
+        const def = definition(entry(uid)?.type ?? "", key)
+        value = def ? Schema.normalize(def, value) : value
+        const err = !def ? "no such option" : value === false && locked(uid, key) ? "the last one shown" : Schema.check(def, value)
+        if (err) return Settings.refuse(`barWidgets.${uid}.${key}`, value, err)
         change(l => { for (const i of l) for (const e of i.widgets) if (e.uid === uid) e[key] = value }, preview)
+        return ""
     }
 
     function addIsland() {

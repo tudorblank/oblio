@@ -381,10 +381,7 @@ Item {
                             required property var modelData
                             option: modelData
                             value: BarWidgets.option(ed.selectedEntry, modelData.key)
-                            // the last one on in its keepOne set can't be turned off
-                            locked: modelData.keepOne !== undefined && value === true
-                                && !ed.selectedInfo.options.some(o => o.key !== modelData.key && o.keepOne === modelData.keepOne
-                                                                     && BarWidgets.option(ed.selectedEntry, o.key) === true)
+                            locked: BarWidgets.locked(ed.selected, modelData.key)
                             onPicked: (v, preview) => BarWidgets.setOption(ed.selected, modelData.key, v, preview)
                         }
                     }

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Oblio's settings, saved in ~/.local/state/quickshell/by-shell/oblio/settings.json: the keys, their
-// defaults and types, reading (a file that doesn't parse is kept aside, never written over) and
-// saving. A store only: services read it and push (HyprConfig to Hyprland, SystemTheme to the system).
+// Oblio's settings, saved in ~/.local/state/quickshell/by-shell/oblio/settings.json: the store. Keys,
+// kinds, defaults and ranges come from services/SettingsSchema.qml; set() refuses what doesn't fit and
+// says why. Reading: an older file is migrated (and saved at once), a value out of its range is pulled
+// in, a wrong one is skipped; a file that doesn't parse, or comes from a newer Oblio, is kept aside and
+// never written over (readOnly) until something changes. A store only: services read it and push
+// (HyprConfig to Hyprland, SystemTheme to the system). IPC `settings set KEY JSON` answers ok or the error.
 pragma Singleton
 
 import QtQuick
@@ -16,40 +19,83 @@ Singleton {
 
     // the file has been read (or found missing or broken): until then opts are the defaults
     property bool ready: false
-    // the file didn't parse: it was copied aside and nothing is written until something changes
+    // the file couldn't be used: it was copied aside and nothing is written until something changes
     property bool readOnly: false
-    // each key's default and type, taken from opts before anything is read
-    property var defaults: ({})
     // texts this shell wrote or read: the file watch brings them back, they aren't news
     property var known: []
-
-    // preview: shown at once, saved by the set() that ends it (a slider while it's dragged)
-    function set(key, value, preview) {
-        takeDefaults()
-        if (!(key in defaults)) return console.warn("Settings: no key", key)
-        if (!fits(key, value)) return console.warn("Settings: wrong type for", key, JSON.stringify(value))
-        if (preview) {
-            adapter[key] = value
-            previewed = true
-            return
-        }
-        if (adapter[key] === value && !previewed) return
-        previewed = false
-        adapter[key] = value
-        if (key === "barEdge" || key === "dockEdge" || key === "barEnabled") keepEdgesApart(key)
-        readOnly = false
-        if (!saveQueued) {
-            saveQueued = true
-            Qt.callLater(save)
-        }
-    }
     // saved right after the change (once for all the changes of one moment): a reload has no
     // destruction step to save one that waits
     property bool saveQueued: false
     property bool previewed: false
+    property bool filled: false
+
+    // the keys kept in the file (virtual ones only read and write others)
+    readonly property var stored: SettingsSchema.keys.filter(k => !k.virtual).map(k => k.key)
+    function option(key: string): var { return SettingsSchema.option(key) }
+    function copy(v: var): var { return v !== null && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v }
+    function defaultOf(key: string): var {
+        const o = option(key)
+        return o && !o.virtual ? copy(o.default) : undefined
+    }
+
+    // "" when set, else why not. preview: shown at once, saved by the set() that ends it (a slider
+    // while it's dragged)
+    function set(key: string, value: var, preview: bool): string {
+        fill()
+        const opt = option(key)
+        if (!opt) return refuse(key, value, "no such setting")
+        if (opt.virtual) {
+            const err = Schema.check(opt, value)
+            if (err) return refuse(key, value, err)
+            const changes = opt.put(value, adapter)
+            for (const k in changes) {
+                const e = set(k, changes[k], preview)
+                if (e) return e
+            }
+            return ""
+        }
+        value = Schema.normalize(opt, value)
+        const err = Schema.check(opt, value)
+        if (err) return refuse(key, value, err)
+        if (preview) {
+            adapter[key] = value
+            previewed = true
+            return ""
+        }
+        if (adapter[key] === value && !previewed) return ""
+        previewed = false
+        adapter[key] = value
+        if (key === "barEdge" || key === "dockEdge" || key === "barEnabled") keepEdgesApart(key)
+        readOnly = false
+        queueSave()
+        return ""
+    }
+    function queueSave(): void {
+        if (saveQueued) return
+        saveQueued = true
+        Qt.callLater(save)
+    }
+    function refuse(key: string, value: var, why: string): string {
+        const text = `${key} = ${JSON.stringify(value)}: ${why}`
+        console.warn("Settings:", text)
+        return text
+    }
+
+    // the edge panel settings of a prefix ("bar", "dock") as one value
+    function edge(prefix: string): var {
+        const o = adapter
+        return {
+            edge: o[prefix + "Edge"], shape: o[prefix + "Shape"], roundness: o[prefix + "Roundness"],
+            length: o[prefix + "Length"], lengthPercent: o[prefix + "LengthPercent"], mode: o[prefix + "Mode"],
+            size: o[prefix + "Size"],
+        }
+    }
+    function setEdge(prefix: string, name: string, value: var, preview: bool): string {
+        return set(prefix + name, value, preview)
+    }
 
     // the bar and the dock never share an edge: the one that didn't just move goes to a free one
-    function keepEdgesApart(changed) {
+    function keepEdgesApart(changed: string): void {
         const o = adapter
         if (!o.barEnabled || o.barEdge !== o.dockEdge) return
         const moveDock = changed !== "dockEdge"
@@ -58,59 +104,70 @@ Singleton {
         o[moveDock ? "dockEdge" : "barEdge"] = free
     }
 
-    // a value has its default's kind: number, bool, string, list or map
-    function kind(v) { return Array.isArray(v) ? "list" : v === null ? "null" : typeof v }
-    function fits(key, v) {
-        const d = defaults[key]
-        if (v !== null && typeof v === "object" && !Array.isArray(v) && v.length !== undefined) v = Array.from(v)
-        // the bar's layout from before islands is a map
-        return (kind(v) === kind(d) || key === "barWidgets" && kind(v) === "object") && (typeof v !== "number" || isFinite(v))
+    // every key at its default, once, before anything is read
+    function fill(): void {
+        if (filled) return
+        filled = true
+        for (const key of stored) {
+            if (!(key in adapter)) console.error("Settings: no property for", key)
+            else adapter[key] = defaultOf(key)
+        }
     }
 
-    function load(text) {
-        takeDefaults()
+    function load(text: string): void {
+        fill()
         if (known.includes(text)) return
         let data = null
         try { data = JSON.parse(text) } catch (e) {}
-        if (kind(data) !== "object") {
-            const bad = root.file + ".bad-" + Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
-            console.warn("Settings: " + root.file + " doesn't parse; kept as " + bad + (ready ? ", settings unchanged" : ", running on defaults"))
-            Quickshell.execDetached(["cp", "-n", root.file, bad])
+        const version = Schema.kindOf(data) === "map" ? (data.version ?? 1) : 0
+        if (typeof version !== "number" || version < 1 || version > SettingsSchema.version) {
+            const why = version ? `is from a newer Oblio (format ${version})` : "doesn't parse"
+            const aside = root.file + (version ? ".v" + version + "-" : ".bad-") + Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss")
+            console.warn(`Settings: ${root.file} ${why}; kept as ${aside}` + (ready ? ", settings unchanged" : ", running on defaults"))
+            Quickshell.execDetached(["cp", "-n", root.file, aside])
             remember(text)
             readOnly = true
-        } else {
-            for (const key in defaults) {
-                if (!(key in data)) adapter[key] = JSON.parse(JSON.stringify(defaults[key]))
-                else if (fits(key, data[key])) adapter[key] = data[key]
-                else console.warn("Settings: ignored", key, JSON.stringify(data[key]))
-            }
-            remember(text)
-            readOnly = false
+            ready = true
+            return
         }
+        SettingsSchema.migrate(data, version)
+        for (const key of stored) {
+            const opt = option(key)
+            if (!(key in data)) {
+                adapter[key] = defaultOf(key)
+                continue
+            }
+            let v = Schema.normalize(opt, data[key])
+            if (opt.kind === "number" && typeof v === "number" && isFinite(v) && Schema.check(opt, v)) {
+                const fixed = Schema.clamp(opt, opt.decimals > 0 ? v : Math.round(v))
+                console.warn("Settings:", key, v, "out of range, using", fixed)
+                v = fixed
+            }
+            const err = Schema.check(opt, v)
+            if (err) console.warn("Settings: ignored", key, JSON.stringify(data[key]) + ":", err)
+            else adapter[key] = v
+        }
+        remember(text)
+        readOnly = false
         ready = true
+        if (version < SettingsSchema.version) {
+            console.info(`Settings: ${root.file} moved from format ${version} to ${SettingsSchema.version}`)
+            queueSave()
+        }
     }
-    function remember(text) { known = known.concat([text]).slice(-8) }
-    function save() {
+    function remember(text: string): void { known = known.concat([text]).slice(-8) }
+    function save(): void {
         saveQueued = false
         if (readOnly || !ready) return
-        const out = {}
-        for (const key of Object.keys(defaults).sort()) out[key] = adapter[key]
+        const out = { version: SettingsSchema.version }
+        for (const key of stored.slice().sort()) out[key] = adapter[key]
         const text = JSON.stringify(out, null, 4) + "\n"
         remember(text)
         settingsFile.setText(text)
     }
 
-    function takeDefaults() {
-        if (Object.keys(defaults).length) return
-        const d = {}
-        for (const key in adapter) {
-            const v = adapter[key]
-            if (key !== "objectName" && typeof v !== "function") d[key] = JSON.parse(JSON.stringify(v))
-        }
-        defaults = d
-    }
     Component.onCompleted: {
-        takeDefaults()
+        fill()
         // read at once, so what's built next starts from the user's settings, not the defaults
         const text = settingsFile.text()
         if (settingsFile.loaded) load(text)
@@ -128,116 +185,102 @@ Singleton {
         printErrors: false
         onFileChanged: reload()
         onLoaded: root.load(text())
-        onLoadFailed: root.ready = true
+        onLoadFailed: { root.fill(); root.ready = true }
     }
 
-    // the keys and their defaults; display: monitor key ("desc:..." or name) -> { resolution, rate, scale, transform, position, mirror, disabled }
+    // `qs -p ~/.config/oblio-shell ipc call settings set gapsOut 10` (value is JSON: 10, true, '"#5b9cf5"');
+    // toggle, open, page ID and close go to the panel (kept here for binds.lua and scripts)
+    IpcHandler {
+        target: "settings"
+        function set(key: string, value: string): string {
+            let v
+            try { v = JSON.parse(value) } catch (e) { return root.refuse(key, value, "not JSON") }
+            return root.set(key, v) || "ok"
+        }
+        function get(key: string): string {
+            const opt = root.option(key)
+            return opt ? JSON.stringify(root.opts[key]) : "no such setting"
+        }
+        function toggle(): void { Menus.request("settings", "toggle") }
+        function open(): void { Menus.request("settings", "open") }
+        function page(id: string): void { Menus.request("settings", "open", id) }
+        function close(): void { Menus.request("settings", "close") }
+    }
+
+    // one property per stored key, with its type; defaults and ranges are in SettingsSchema.qml.
+    // The virtual keys read the stored ones (older names: HyprConfig, Wallpaper)
     QtObject {
         id: adapter
-        property var displays: ({})
 
-        // edge panels (edges/EdgePanel.qml), the same settings for each prefix:
-        //   Edge top|bottom|left|right, Shape floating|attached|full, Roundness 0..100 (square ..
-        //   round ends), Length fit|fixed, LengthPercent (fixed: 0 just fits the content, 100 spans
-        //   the edge), Mode always|autohide|smart, Size (thickness, px). Their look is a style.
-        property bool barEnabled: true
-        property string barEdge: "top"
-        property string barShape: "floating"
-        property int barRoundness: 100
-        property string barLength: "fixed"
-        property int barLengthPercent: 100
-        property string barMode: "always"
-        property int barSize: 35
-        // floating bar: one surface (bar) or one per island (sections)
-        property string barIslands: "sections"
-        // services/BarWidgets.qml: the bar's islands in order, { uid, style, widgets: [{ uid, type, ...options }] }
-        property var barWidgets: [
-            { uid: "start", style: "continuous", widgets: [{ uid: "settings", type: "settings" }] },
-            { uid: "center", style: "continuous", widgets: [
-                { uid: "brightness", type: "brightness" }, { uid: "volume", type: "volume" },
-                { uid: "spacer-left", type: "spacer", length: 132 },
-                { uid: "clock", type: "clock", format: "d MMM   HH:mm", language: "en_US" },
-                { uid: "workspaces", type: "workspaces" }, { uid: "media", type: "media", hideIdle: true },
-                { uid: "spacer-right", type: "spacer", length: 132 },
-                { uid: "notifications", type: "notifications" }, { uid: "network", type: "network" },
-                { uid: "bluetooth", type: "bluetooth" }, { uid: "battery", type: "battery" }] },
-            { uid: "end", style: "continuous", widgets: [{ uid: "power", type: "power" }] },
-        ]
+        property var displays
 
-        // notifications: Do Not Disturb keeps them in the list without showing cards
-        property bool notifyDnd: false
+        property bool barEnabled
+        property string barEdge
+        property string barShape
+        property int barRoundness
+        property string barLength
+        property int barLengthPercent
+        property string barMode
+        property int barSize
+        property string barIslands
+        property var barWidgets
 
-        // dock: pinned apps are desktop file ids (without .desktop)
-        property var dockPinned: ["org.gnome.Nautilus", "Alacritty"]
-        property string dockEdge: "bottom"
-        property string dockShape: "floating"
-        property int dockRoundness: 100
-        property string dockLength: "fit"
-        property int dockLengthPercent: 40
-        property string dockMode: "always"
-        property int dockSize: 52
-        property bool dockMagnify: true
-        property bool dockDivider: true
-        // where the icons sit along a dock longer than they need (full, or a fixed length):
-        // start (left / top) | center | end (right / bottom)
-        property string dockAlign: "center"
-        // previews of minimized windows in muted colors
-        property bool dockMutedMinimized: true
+        property bool notifyDnd
 
-        // windows
-        property string layout: "dwindle"
-        property int gapsIn: 5
-        property int gapsOut: 20
-        property int borderSize: 2
-        property int rounding: 10
-        // keyboard focus follows the pointer (follow_mouse 1); otherwise click to focus,
-        // with scrolling still going to the window under the pointer (2) or not (0)
-        property bool focusKeyboard: false
-        property bool focusScroll: true
+        property var dockPinned
+        property string dockEdge
+        property string dockShape
+        property int dockRoundness
+        property string dockLength
+        property int dockLengthPercent
+        property string dockMode
+        property int dockSize
+        property string dockAlign
+        property bool dockMagnify
+        property bool dockMutedMinimized
+        property bool dockDivider
 
-        // look (Theme.qml); a font that isn't installed falls back to Inter / monospace
-        property string themeMode: "dark"    // dark | light
-        property string accent: "#e6c784"
-        property string fontUi: "SF Pro"
-        property string fontMono: "JetBrains Mono"
-        property int fontSize: 11            // points, for apps; the shell scales its own text
-        // animations, and their speed (% of their own pace: 200 = twice as fast), for windows,
-        // workspaces and the shell (Theme.ms)
-        property bool animations: true
-        property int animationSpeed: 100
-        // windows' drop shadow: opacity (%, 0 = none), size (px), spread (1 soft .. 4 hard edge)
-        property int shadowOpacity: 93
-        property int shadowSize: 4
-        property int shadowSpread: 3
+        property string focusMode
+        readonly property bool focusKeyboard: SettingsSchema.byKey.focusKeyboard.get(adapter)
+        readonly property bool focusScroll: SettingsSchema.byKey.focusScroll.get(adapter)
+        property string layout
+        property int gapsIn
+        property int gapsOut
+        property int borderSize
+        property int rounding
 
-        // the shell's parts' options (services/Parts.qml), by part then key: only the ones changed
-        property var parts: ({})
+        property string themeMode
+        property string accent
+        property string fontUi
+        property string fontMono
+        property int fontSize
+        property bool animations
+        property int animationSpeed
+        property int shadowOpacity
+        property int shadowSize
+        property int shadowSpread
 
-        // styles (services/Styles.qml): Default first, then the ones made in Settings; targets are
-        // shell parts (services/Parts.qml), "apps" or "app:CLASS"
-        property var styles: [
-            { uid: "default", name: "Default", material: "blur", opacity: 30, tint: "theme", tintLight: "theme",
-              blur: 6, contrast: 89, saturation: 112, noise: 6, targets: [] },
-        ]
+        property var parts
+        property var styles
 
-        // wallpaper (services/Wallpaper.qml): picture paths, "" = none; the lock screen shows
-        // the desktop's while wallpaperLockSame; the folder Settings lists ("" = Pictures/Wallpapers)
-        property string wallpaper: ""
-        property string wallpaperLock: ""
-        property bool wallpaperLockSame: true
-        property string wallpaperFolder: ""
+        property string wallpaper
+        property string lockWallpaper
+        property string wallpaperLock
+        readonly property bool wallpaperLockSame: SettingsSchema.byKey.wallpaperLockSame.get(adapter)
+        property string wallpaperFolder
 
-        // battery alerts (services/Battery.qml): low while discharging, high while charging (%)
-        property bool batteryAlertLow: true
-        property int batteryLow: 20
-        property bool batteryAlertHigh: false
-        property int batteryHigh: 80
+        property bool batteryAlertLow
+        property int batteryLow
+        property bool batteryAlertHigh
+        property int batteryHigh
 
-        // input
-        property real sensitivity: 0
-        property bool naturalScroll: false
-        property bool touchpadNaturalScroll: true
-        property int repeatRate: 25
-        property int repeatDelay: 600
+        property real sensitivity
+        property bool naturalScroll
+        property bool touchpadNaturalScroll
+        property int repeatRate
+        property int repeatDelay
+
+        property string terminal
+        property string fileManager
     }
 }

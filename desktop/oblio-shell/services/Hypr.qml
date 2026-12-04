@@ -3,7 +3,7 @@
 //   lua(v) / luaPretty(v)  a value as a Lua literal: strings with Lua escapes, finite numbers,
 //                          booleans, lists and maps as tables, null as nil
 //   run(code)              dispatches a function body; call(fn, args) runs fn(args...); dsp(name, arg)
-//                          dispatches hl.dsp.name(arg). Fire and forget (Quickshell logs a failed reply)
+//                          dispatches hl.dsp.name(arg), or hl.dsp.name() without one. Fire and forget (Quickshell logs a failed reply)
 //   checked(what, code)    run(), with the reply read: a Lua error is logged and sent as failed()
 //   request(cmd, reply)    one request on Hyprland's socket, like hyprctl ("j/monitors all"); reply(text)
 //                          gets the answer, "" when there is none
@@ -72,7 +72,8 @@ Singleton {
     function expr(fn: string, args: var): string { return fn + "(" + Array.from(args).map(a => lua(a)).join(", ") + ")" }
     function run(code: string): void { Hyprland.dispatch("function() " + code + " end") }
     function call(fn: string, args: var): void { run(expr(fn, args)) }
-    function dsp(name: string, arg): void { Hyprland.dispatch("hl.dsp." + name + "(" + lua(arg) + ")") }
+    // no arg: hl.dsp.name() (hl.dsp.exit takes none)
+    function dsp(name: string, arg): void { Hyprland.dispatch("hl.dsp." + name + "(" + (arg === undefined ? "" : lua(arg)) + ")") }
     function checked(what: string, code: string): void {
         send("dispatch function() " + code + " end", true, reply => {
             if (reply.trim() === "ok") return

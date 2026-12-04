@@ -17,13 +17,8 @@ Singleton {
     // keys of unpinned apps in the order they were dragged to; new ones go last
     property list<string> otherOrder: []
 
-    // a window's app id: Wayland's, else what Hyprland calls its class (XWayland)
-    function idOf(t: var): string {
-        if (t.wayland && t.wayland.appId) return t.wayland.appId
-        const ipc = t.lastIpcObject
-        return ipc && ipc.class ? ipc.class : ""
-    }
-    function keyOf(t: var): string { return Apps.key(idOf(t)) }
+    // a window's app, as the dock groups it
+    function keyOf(t: var): string { return Apps.key(Windows.appId(t)) }
 
     // apps by key: pinned first, then everything else that has a window
     readonly property var groups: {
@@ -31,7 +26,7 @@ Singleton {
         for (const id of root.pinned)
             g[Apps.key(id)] = { id, pinned: true, windows: [] }
         for (const t of Hyprland.toplevels.values) {
-            const id = idOf(t)
+            const id = Windows.appId(t)
             if (!id) continue
             const k = Apps.key(id)
             if (!g[k]) g[k] = { id, pinned: false, windows: [] }

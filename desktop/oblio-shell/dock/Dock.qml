@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The dock, an edge panel (edges/EdgePanel.qml: space, shape, look, showing): pinned apps, a
-// divider, then other running apps. Window actions go through Hyprland (modules/windows.lua),
+// divider, then other running apps. Window actions go through Hyprland (services/Windows.qml),
 // which never moves the pointer. Left click: open, focus, minimize when focused, or bring back.
 // Middle click: new window. Right click: menu (its windows, new window, pin to dock, quit).
 // Gone when it has no apps. Works on any edge.
@@ -8,7 +8,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import qs.services
 import qs.edges
 
@@ -39,7 +38,7 @@ EdgePanel {
     // where a window's app icon is on this screen (minimize and restore fly to and from it); an
     // app without an icon here uses the middle of the dock
     function iconRect(address) {
-        const t = Hyprland.toplevels.values.find(t => "0x" + t.address === address)
+        const t = Windows.toplevel(address)
         const key = t ? DockApps.keyOf(t) : ""
         for (const c of list.children)
             if (c.modelData === key) return shownRect(c)

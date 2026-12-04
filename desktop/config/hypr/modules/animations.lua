@@ -14,7 +14,7 @@ local base = {
     { "border",         5.39, bezier = "easeOutQuint" },
     { "windows",        4.79, spring = "easy" },
     -- opening: quick and without the spring's overshoot (the spring took ~430 ms of a terminal's
-    -- ~640 ms to appear, measured); moving keeps the spring (windows.lua's SETTLE is measured on it)
+    -- ~640 ms to appear, measured); moving keeps the spring (windows/fx.lua's SETTLE is measured on it)
     { "windowsIn",      2.5,  bezier = "easeOutQuint", style = "popin 87%" },
     { "windowsOut",     1.49, bezier = "linear",       style = "popin 87%" },
     { "fadeIn",         1.73, bezier = "almostLinear" },
@@ -32,7 +32,7 @@ local base = {
 }
 
 -- factor: how long animations take against their own pace (0.5 = twice as fast); on: animations at
--- all. oblio.motion is that for Oblio's own timings (windows.lua), 0 with animations off
+-- all. oblio.motion is that for Oblio's own timings (windows/fx.lua), 0 with animations off
 require("lib.oblio")
 function oblio.animate(factor, on)
     oblio.motion = on and factor or 0

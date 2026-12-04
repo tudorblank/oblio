@@ -18,16 +18,48 @@ if vconsole then
     if keymap and exists("/usr/share/X11/xkb/symbols/" .. keymap) then layout = keymap end
 end
 
-local virt = io.popen("systemd-detect-virt --vm")
-local vm = virt and (virt:read("*l") or "none") ~= "none"
-if virt then virt:close() end
+-- machine facts from files only, as desktop/config/hypr/modules/env.lua reads them (no commands:
+-- a process here blocks the compositor)
+local function read(path)
+    local f = io.open(path)
+    if not f then return nil end
+    local text = f:read("a")
+    f:close()
+    return text
+end
+
+local function virtual()
+    local f = io.open("/proc/cpuinfo")
+    local flags = ""
+    if f then
+        for line in f:lines() do
+            if line:match("^flags") then flags = line .. " "; break end
+        end
+        f:close()
+    end
+    if flags:find(" hypervisor ", 1, true) then return true end
+    local maker = (read("/sys/class/dmi/id/sys_vendor") or "") .. " " .. (read("/sys/class/dmi/id/product_name") or "")
+    for _, name in ipairs({ "QEMU", "KVM", "VirtualBox", "innotek", "VMware", "Xen", "Parallels", "Bochs", "Virtual Machine" }) do
+        if maker:find(name, 1, true) then return true end
+    end
+    return false
+end
+local vm = virtual()
 
 -- NVIDIA as the only GPU; on PRIME laptops these would wake it (see env.lua)
-local vendors = io.popen("cat /sys/class/drm/card*/device/vendor 2>/dev/null | sort -u")
-local nvidia_only = vendors and vendors:read("*a"):gsub("%s+$", "") == "0x10de"
-if vendors then vendors:close() end
+local nvidia_only = exists("/proc/driver/nvidia/version")
+local cards = 0
+for n = 0, 15 do
+    local dir = "/sys/class/drm/card" .. n
+    if exists(dir .. "/dev") then
+        cards = cards + 1
+        local vendor = (read(dir .. "/device/vendor") or ""):gsub("%s+$", "")
+        if vendor ~= "" and vendor ~= "0x10de" then nvidia_only = false end
+    end
+end
+if cards == 0 then nvidia_only = false end
 
-if exists("/proc/driver/nvidia/version") and nvidia_only then
+if nvidia_only then
     hl.env("LIBVA_DRIVER_NAME", "nvidia")
     hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
     hl.env("NVD_BACKEND", "direct")

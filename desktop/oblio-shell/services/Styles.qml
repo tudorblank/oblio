@@ -58,8 +58,8 @@ Singleton {
     // how opaque an app's windows are (1: no style has it), as its rule matches them: the class
     // in any case, else all apps. The dock's flying pictures of windows match it
     function appOpacity(cls) {
-        const c = "app:" + String(cls ?? "").toLowerCase()
-        const s = list.find(s => s.targets.some(t => t.toLowerCase() === c)) ?? styleOf(allApps)
+        const c = Apps.key(String(cls ?? ""))
+        const s = list.find(s => s.targets.some(t => t.startsWith("app:") && Apps.key(t.slice(4)) === c)) ?? styleOf(allApps)
         return s ? s.opacity / 100 : 1
     }
     // the shell parts no other style has

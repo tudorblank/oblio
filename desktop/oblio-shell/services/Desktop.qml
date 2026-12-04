@@ -262,7 +262,8 @@ Singleton {
         const now = Date.now(), kept = {}
         for (const n in expected) if (expected[n].until > now && !names.has(n)) kept[n] = expected[n]
         if (Object.keys(kept).length !== Object.keys(expected).length) expected = kept
-        if (listed) for (const s in pos) for (const n in pos[s]) if (!names.has(n) && !kept[n]) {
+        // (keys taken first: deleting while for-in walks the same object skips some)
+        if (listed) for (const s in pos) for (const n of Object.keys(pos[s])) if (!names.has(n) && !kept[n]) {
             delete pos[s][n]
             changed = true
         }

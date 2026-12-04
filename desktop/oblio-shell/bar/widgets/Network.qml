@@ -3,6 +3,8 @@
 // Wi-Fi on or off and lists the networks in range: click one to connect (a new secured one asks
 // for its password). Disconnecting and forgetting have their own buttons and ask for a second
 // click: a stray click never drops the connection.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import qs.services
@@ -12,10 +14,10 @@ import qs.bar
 BarWidget {
     id: w
 
-    readonly property string glyph: Network.wired ? Icons.ethernet
-        : Network.wifiState === "connected" ? Icons.wifi[Network.strength]
-        : Network.device && !Network.wifiPowered ? Icons.wifiOff
-        : Network.cable ? Icons.cableUnplugged : Icons.wifi[0]
+    readonly property string glyph: Network.status === Network.Wired ? Icons.ethernet
+        : Network.status === Network.WifiConnected ? Icons.wifi[Network.strength]
+        : Network.status === Network.WifiOff ? Icons.wifiOff
+        : Network.status === Network.CableDown ? Icons.cableUnplugged : Icons.wifi[0]
 
     Component.onCompleted: Network.hold(w)
     Component.onDestruction: Network.release(w)
@@ -40,16 +42,16 @@ BarWidget {
         Column {
             id: list
             property string asking: ""          // the network whose password is being typed
-            property string armed: ""           // "disconnect:NAME" / "forget:NAME": clicked once
+            ConfirmAction { id: confirm }       // disconnect / forget: clicked once
             spacing: 2
             topPadding: 4
             bottomPadding: 4
 
             PopupHeader {
                 title: "Wi-Fi"
-                subtitle: !Network.device ? "No Wi-Fi device"
-                    : !Network.wifiPowered ? "Off"
-                    : Network.wifiState === "connected" ? `Connected to ${Network.ssid}`
+                subtitle: Network.wifi === Network.NoDevice ? "No Wi-Fi device"
+                    : Network.wifi === Network.Off ? "Off"
+                    : Network.wifi === Network.Connected ? `Connected to ${Network.ssid}`
                     : Network.busy ? `Connecting to ${Network.busy}…`
                     : Network.scanning ? "Looking for networks…" : "Not connected"
                 Toggle {
@@ -100,15 +102,9 @@ BarWidget {
                     required property string modelData
                     readonly property var n: Network.networks.find(x => x.name === modelData) ?? ({ name: modelData })
                     readonly property bool asking: list.asking === modelData
-                    readonly property string armed: list.armed.endsWith(":" + modelData) ? list.armed.split(":")[0] : ""
+                    readonly property string armed: confirm.armedFor(modelData)
+                    readonly property bool open: n.security === Network.Open
                     width: nets.width
-
-                    // asks once, acts on the second click
-                    function twice(what, act) {
-                        if (net.armed !== what) { list.armed = what + ":" + net.modelData; return }
-                        list.armed = ""
-                        act()
-                    }
 
                     ListRow {
                         icon: Icons.wifi[net.n.strength ?? 0]
@@ -121,13 +117,13 @@ BarWidget {
                         active: net.n.connected === true
                         clickable: !net.n.connected
                         onClicked: {
-                            list.armed = ""
-                            if (net.n.known || net.n.security === "open") Network.connect(net.modelData)
+                            confirm.reset()
+                            if (net.n.known || net.open) Network.connect(net.modelData)
                             else list.asking = net.asking ? "" : net.modelData
                         }
 
                         Text {
-                            visible: net.n.security !== "open"
+                            visible: !net.open
                             anchors.verticalCenter: parent.verticalCenter
                             text: Icons.lock
                             color: Theme.subtext
@@ -138,13 +134,13 @@ BarWidget {
                             visible: net.n.connected === true
                             size: 26
                             icon: Icons.disconnect
-                            onClicked: net.twice("disconnect", () => Network.disconnect())
+                            onClicked: if (confirm.ask("disconnect", net.modelData)) Network.disconnect()
                         }
                         IconButton {
                             visible: net.n.known === true
                             size: 26
                             icon: Icons.forget
-                            onClicked: net.twice("forget", () => Network.forget(net.modelData))
+                            onClicked: if (confirm.ask("forget", net.modelData)) Network.forget(net.modelData)
                         }
                     }
 

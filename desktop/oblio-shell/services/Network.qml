@@ -12,15 +12,15 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    // who shows it / has a network list open; adding or removing twice changes nothing
-    property var holders: []
-    property var listers: []
-    function hold(who) { if (!holders.includes(who)) holders = holders.concat([who]) }
-    function release(who) { holders = holders.filter(h => h !== who); listing(who, false) }
-    function listing(who, open) {
-        const has = listers.includes(who)
-        if (open && !has) { listers = listers.concat([who]); error = ""; scan() }
-        else if (!open && has) listers = listers.filter(l => l !== who)
+    // who shows it / has a network list open (services/Demand.qml)
+    Demand { id: shown }
+    Demand { id: lists }
+    function hold(who: QtObject): void { shown.hold(who) }
+    function release(who: QtObject): void { shown.release(who); listing(who, false) }
+    function listing(who: QtObject, open: bool): void {
+        if (open === lists.holds(who)) return
+        lists.need(who, open)
+        if (open) { error = ""; scan() }
     }
 
     // cable: plugged in, and working (an address and a route)
@@ -30,17 +30,30 @@ Singleton {
     property string device: ""          // wlan0
     property string devicePath: ""
     property bool wifiPowered: false
-    property string wifiState: ""       // connected | connecting | disconnected | roaming ...
+    property string stationState: ""    // iwd's Station.State: connected | connecting | disconnected | roaming ...
     property bool scanning: false
     property string ssid: ""
     property int strength: 0            // 0..4
-    // in range, strongest first: { name, path, security (open|psk|8021x), known, connected, strength }
+    // in range, strongest first: { name, path, security (Network.Security), known, connected, strength }
     property var networks: []
     property string busy: ""            // the network being connected to
     property string error: ""
 
-    readonly property bool online: wired || wifiState === "connected"
+    enum Wifi { NoDevice, Off, Disconnected, Connecting, Connected }
+    readonly property int wifi: !device ? Network.NoDevice : !wifiPowered ? Network.Off
+        : stationState === "connected" ? Network.Connected : stationState === "connecting" ? Network.Connecting : Network.Disconnected
+    // what the bar shows: a working cable first, then Wi-Fi
+    enum Status { Wired, WifiConnected, WifiOff, CableDown, Offline }
+    readonly property int status: wired ? Network.Wired : wifi === Network.Connected ? Network.WifiConnected
+        : wifi === Network.Off ? Network.WifiOff : cable ? Network.CableDown : Network.Offline
+    enum Security { Open, Psk, Enterprise }
+    function security(iwdType: string): int { return iwdType === "open" ? Network.Open : iwdType === "8021x" ? Network.Enterprise : Network.Psk }
 
+    readonly property bool online: wired || wifi === Network.Connected
+
+    readonly property int pollShown: 6000      // ms between reads while something shows it
+    readonly property int pollListing: 2500    // while a network list is open
+    // iwd gives the signal in 100ths of a dBm: -60, -67, -75 dBm are the steps between 4 and 1 bars
     function bars(dbm100) { return dbm100 >= -6000 ? 4 : dbm100 >= -6700 ? 3 : dbm100 >= -7500 ? 2 : 1 }
     function prop(v) { return v && v.data !== undefined ? v.data : v }
 
@@ -66,8 +79,8 @@ Singleton {
     function scan() { if (device && wifiPowered) Quickshell.execDetached(["iwctl", "station", device, "scan"]) }
 
     Timer {
-        running: root.holders.length > 0
-        interval: root.listers.length > 0 ? 2500 : 6000
+        running: shown.active
+        interval: lists.active ? root.pollListing : root.pollShown
         repeat: true
         triggeredOnStart: true
         onTriggered: root.refresh()
@@ -106,7 +119,7 @@ Singleton {
                 root.devicePath = dev ? dev.path : ""
                 root.wifiPowered = dev ? root.prop(dev.d.Powered) === true : false
                 station = dev ? dev.s : null
-                root.wifiState = station ? root.prop(station.State) : ""
+                root.stationState = station ? root.prop(station.State) : ""
                 root.scanning = station ? root.prop(station.Scanning) === true : false
                 const connectedPath = station ? root.prop(station.ConnectedNetwork) : ""
                 root.ssid = connectedPath && nets[connectedPath] ? root.prop(nets[connectedPath].Name) : ""
@@ -137,7 +150,7 @@ Singleton {
                     const n = nets[path]
                     if (!n) continue
                     out.push({
-                        name: root.prop(n.Name), path, security: root.prop(n.Type),
+                        name: root.prop(n.Name), path, security: root.security(root.prop(n.Type)),
                         known: n.KnownNetwork !== undefined, connected: root.prop(n.Connected) === true,
                         strength: root.bars(dbm),
                     })

@@ -16,7 +16,7 @@ msg() { printf '%s==>%s %s%s%s\n' "$red" "$off" "$bold" "$*" "$off"; }
 
 # installs from before Oblio's package repository don't list it yet; first, so Oblio's own
 # packages win over same-named ones
-if ! pacman-conf --repo-list | grep -qx oblio; then
+if ! grep -qx oblio < <(pacman-conf --repo-list); then
     msg "Adding Oblio's package repository to /etc/pacman.conf"
     sudo cp /etc/pacman.conf "/etc/pacman.conf.bak.$(date +%Y%m%d-%H%M%S)"
     sudo awk -v server="$server" '
@@ -28,13 +28,20 @@ fi
 msg "Updating packages"
 sudo pacman -Syu
 
+# Quickshell must be built for the installed Qt; distributions sometimes update Qt without
+# rebuilding it. Nothing happens when it matches; the shell restarts below, once.
+oblio-quickshell rebuild --no-restart || echo "${red}Rebuilding Quickshell failed${off}, see above."
+
 state="${XDG_STATE_HOME:-$HOME/.local/state}/oblio-desktop/version"
 [[ -f $state ]] || exit 0
 installed="$(cat "$state")"
 
-# what the desktop builds for this system (glass, for Hyprland) again when pacman updated what it
+# what the desktop builds for this system (glass, core) again when pacman updated what it
 # depends on; a failed build keeps the previous one
 oblio-desktop --rebuild || echo "${red}A rebuild failed${off}, see above."
+# a shell still running a Quickshell replaced above restarts on the new one (not when the
+# rebuild restarted it already)
+oblio-quickshell restart || true
 
 msg "Checking Oblio's desktop"
 latest="$(oblio-desktop --latest)"

@@ -599,6 +599,73 @@ Wallpaper page with 200 pictures (1920x1080 JPEG, 18 MB) in `~/Pictures/Wallpape
 - The baseline's +1 fd per reload (Q-1) did not show here. One difference: the session has its own
   `XDG_RUNTIME_DIR`, so the shell's vfs folder is fresh; whether that is why is NOT TESTED.
 
+### PG. Glass on vs off: what GlassShape costs the shell (nested) — CONFIRMED (new)
+
+`sG.sh`, a second nested session with oblio-glass loaded (the host's build, `modules/glass.lua`); the Default style
+switched between glass and blur, each on a fresh qs, twice each. Settings opened on Appearance, then 20 notches of
+scroll (the panel's GlassShape checks its shape after every frame while glass is on).
+
+| | Glass (2 runs) | Blur (2 runs) |
+|---|---|---|
+| Idle 10 s: qs main-thread time | 4.6-5.1 ms | 4.8-5.3 ms |
+| Settings open: main-thread time over 3 s | 53.7-55.6 ms | 54.6-57.2 ms |
+| Open animation | 16 frames, max 17 ms | 15-16 frames, max 20-21 ms |
+| Scroll 20 notches: main-thread time | 64.7-74.6 ms | 67.9-70.7 ms |
+| Scroll: frames | 175-176 in 2.9 s, max 22-23 ms, none slow | 174, max 19-22 ms, none slow |
+| Scroll: qs CPU / nested Hyprland CPU | 5.8-6.5 % / 3.5-4.0 % | 5.8-6.0 % / 3.7-4.0 % |
+| Settings close: main-thread time | 12.0-13.3 ms | 12.6-13.5 ms |
+
+- No difference beyond run-to-run noise: the per-frame shape checks (a few `mapToItem` + one `JSON.stringify` per
+  shape) don't show at this size. Startup children: the Glass probe and the Displays read now go over Hyprland's
+  socket (`Hypr.request`): a `hyprctl reload` started **0** children of qs (2 on 2026-12-03).
+
+### Not measured, and why
+
+- 3.6 (ThemeExporter / GreeterSync): `apply-theme` writes the user's GTK themes, gsettings and the login screen's look in
+  `/var/lib/oblio-greeter`; it is stubbed in every test copy. It runs only when the theme changes (not on a timer).
+- Brightness writes (`brightnessctl` per scroll step / slider move): they would change the laptop's brightness.
+- Minimize/restore on the real screen with glass and the desktop layer (the GPU side of OBLIO-CORE step 0 item 1):
+  needs the user's go-ahead (a live window minimized, desktop icons on and off).
+- The slow slider drag of P5 (a script error; the fast drags are the case that matters).
+
+### What this says for Phase 3
+
+Per task: the cost measured above that it would remove, and whether it looks worth doing on numbers alone (the
+audit's correctness items are separate reasons and are not weighed here).
+
+- **3.1 Files (DesktopFolder, Thumbnails, FileOps)** — worth doing; the biggest I/O cost. Today every change re-lists the
+  whole folder: a file change takes 305-327 ms to show (about 170 ms of it the `gio info` of all 303 files, 30 ms of
+  JS); a 20 s download makes 26 full listings, 111 child processes (4-5 per listing since the Phase 2 `setpriv` chain)
+  and 1.25 s of main-thread time (48 ms per listing) in 30 s; startup with 302 items costs +210 ms main thread and a
+  300 ms desktop stall. An incremental, threaded reader removes the listings, the children and most of the JS.
+- **3.2 Network** — worth doing for the churn, not the CPU: 30 short processes a minute with the bar alone, 72 with the
+  popup open (live: 15.9 per minute seen, the shell's only steady children), 0.10-0.17 % CPU, 18-36 ms main thread per
+  30 s. Signals instead of polls remove all of them; the CPU gain is about 0.1 point.
+- **3.3 Notifications store** — not worth it for speed: a save of 100 entries is 0.4-0.5 ms, the load 0.3 ms, the file
+  24 KB. Only the robustness items (atomic write, versioning, corrupt file) speak for it.
+- **3.4 Backlight** — small: the 1 Hz read costs about 11 ms of main thread a minute and about 6 wakeups a second, no
+  processes. Events (uevent/POLLPRI, already shown to work) remove that; writes through logind remove one
+  `brightnessctl` per step (not measured). Worth doing as a small lane, not for a visible gain.
+- **3.5 SettingsStore / StyleModel** — the one clear performance problem in the shell's own code, and a regression since
+  2026-12-03: one style preview costs 9.7 ms of synchronous JS (a plain setting 2.4 ms; rebuilding the settings.lua
+  text 2.3 ms on every change), so a fast opacity drag runs at 41-50 frames/s with 14-19 slow frames, 38 % CPU, about
+  830 ms of main thread, and sends 21-22 style rule sets to Hyprland instead of 1. Worth fixing; first find where the
+  9.7 ms goes (the settings.lua text binding rebuilt per preview and the 16 ms non-restarting `stylesTimer` are two
+  QML-side causes that may be enough), then decide whether the C++ store is needed.
+- **3.6 ThemeExporter + GreeterSync** — not measured (see above); it runs only on a theme change, so no speed case.
+- **3.7 WindowFx reader + GlassShape** — not worth it for speed: glass on vs off shows no difference in main-thread time
+  or frames (open 54-56 vs 55-57 ms, scroll 65-75 vs 68-71 ms), and the channel delivers each message within 5-8 ms of
+  the dispatch (minimize `go` +42-54 ms, restore `go` +73-84 ms, both faster than on 2026-12-03).
+- **3.8 Small ones** — `FontList`: two `fc-list` once per run, 36 ms wall, 8 ms JS: not worth it for speed. `UserInfo`:
+  one `getent` at startup, off the main thread: not worth it. Hyprland request client: already done in QML
+  (`Hypr.request` over the socket; 0 children on a reload). `ImageFolderModel`: **worth it** (or a GridView in QML): the
+  Wallpaper page with 200 pictures decodes all of them at once, +127 MiB while open and +72 MiB that stays after
+  closing, about 200 ms of image-thread CPU per open.
+
+Also seen (not Phase 3 tasks): minimize/restore and Settings open/scroll are faster and cheaper than on 2026-12-03
+(qs CPU around a minimize/restore pair 3.0-4.0 % vs 6.7 %; scroll 6.7 % vs 14.7 %); 302 Desktop icons change neither.
+The +1 fd per shell reload (Q-1) did not show in 20 reloads.
+
 ## Other measured facts
 
 - Backlight changes are announced (2026-12-03, `brightnessctl -d amdgpu_bl1 s 1%+`, then back to the exact raw

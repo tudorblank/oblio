@@ -167,10 +167,20 @@ rebuild() {
         ((${#missing[@]} == 0)) || fail "still missing ${missing[*]}; nothing was changed"
     fi
 
-    # makepkg checks the source against the PKGBUILD's sha256sums; two build jobs keep memory low
+    # the system's makepkg settings with two build jobs, and two link-time optimisation jobs instead of
+    # one per CPU thread: memory stays low on small machines
+    cat > "$work/makepkg.conf" <<'CONF'
+for f in /etc/makepkg.conf /etc/makepkg.conf.d/*.conf; do [[ -f $f ]] && source "$f"; done
+f="${XDG_CONFIG_HOME:-$HOME/.config}/pacman/makepkg.conf"
+[[ -r $f ]] || f="$HOME/.makepkg.conf"
+[[ ! -r $f ]] || source "$f"
+MAKEFLAGS=-j2
+LTOFLAGS="${LTOFLAGS//-flto=auto/-flto=2}"
+CONF
+    # makepkg checks the source against the PKGBUILD's sha256sums
     msg "Building (a few minutes; log: $state/build.log)"
-    if ! PKGDEST="$work/out" SRCDEST="$work/src" BUILDDIR="$work/build" LOGDEST="$work/log" \
-        CMAKE_BUILD_PARALLEL_LEVEL=2 MAKEFLAGS=-j2 nice -n 10 makepkg --noconfirm --nocolor > "$state/build.log" 2>&1; then
+    if ! PKGDEST="$work/out" SRCDEST="$work/src" BUILDDIR="$work/build" LOGDEST="$work/log" CMAKE_BUILD_PARALLEL_LEVEL=2 \
+        nice -n 10 makepkg --config "$work/makepkg.conf" --noconfirm --nocolor > "$state/build.log" 2>&1; then
         if grep -q '^==> ERROR: Failure while downloading' "$state/build.log"; then
             fail "Quickshell's source couldn't be downloaded (no connection, or its server is down: try again later); nothing was changed"
         fi

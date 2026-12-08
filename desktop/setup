@@ -8,8 +8,8 @@
 #                            desktop/oblio-shell/ to ~/.config/oblio-shell
 #   desktop/setup --greeter  make Oblio's login screen the login manager even when
 #                            another one (SDDM, GDM, ...) is already set up
-#   desktop/setup --rebuild  only build again what is built for this system (glass), when what it
-#                            depends on changed (oblio-desktop --rebuild, after a system update)
+#   desktop/setup --rebuild  only build again what is built for this system (glass, core), when what
+#                            it depends on changed (oblio-desktop --rebuild, after a system update)
 #
 # Every file in desktop/config/ lands at the same path under ~/.config; one you edited since
 # the last install is kept as NAME.bak.DATE first. Your own changes from the settings panel
@@ -83,6 +83,7 @@ packages=(
     inter-font                   # the login screen's font, and the fallback UI font
     ttf-nerd-fonts-symbols       # icons in the shell
     gcc make pkgconf             # build Oblio's glass (a Hyprland plugin) for this Hyprland
+    cmake ninja                  # build Oblio's core (oblio-core, the shell's C++ part) for this Qt
 )
 
 step_packages() {
@@ -117,7 +118,7 @@ place() {
     # never see the file missing or half written
     if [[ -d $src ]]; then
         rm -rf "$dst.new"
-        cp -r "$src" "$dst.new"
+        cp -R "$src" "$dst.new"
         if [[ -d $dst ]]; then
             mv --exchange -T "$dst.new" "$dst"
             rm -rf "$dst.new"
@@ -137,11 +138,29 @@ save() {
     mv -f "$1.new" "$1"
 }
 
-# build_component NAME SRC PKGS DEST: builds SRC (make) for this system, again only when its sources
-# or what it links against changed since the last build: PKGS are package names (pacman -Q) or files
-# (starting with /, e.g. a header). The .so files it makes and a stamp go into DEST in one rename, so a
-# failed build leaves the previous one working. Marks built[NAME]; returns 1 when the build failed
-# (log: $state/build-NAME.log)
+# build_in SRC TMP: builds SRC in TMP and puts what it installs into TMP/out: with CMake (a
+# CMakeLists.txt) what `cmake --install` installs, with make the .so files it makes. Fails when
+# nothing was built
+build_in() {
+    local src=$1 tmp=$2
+    mkdir -p "$tmp/out" "$tmp/build"
+    if [[ -f $src/CMakeLists.txt ]]; then
+        cmake -S "$src" -B "$tmp/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            && nice -n 10 cmake --build "$tmp/build" -j2 \
+            && cmake --install "$tmp/build" --prefix "$tmp/out"
+    else
+        cp -R "$src/." "$tmp/build/" \
+            && { make -C "$tmp/build" clean >/dev/null 2>&1 || true; } \
+            && nice -n 10 make -C "$tmp/build" -j2 \
+            && install -m755 "$tmp"/build/*.so "$tmp/out/"
+    fi && [[ -n $(find "$tmp/out" -name '*.so' -print -quit) ]]
+}
+
+# build_component NAME SRC PKGS DEST: builds SRC (CMake or make) for this system, again only when its
+# sources or what it links against changed since the last build: PKGS are package names (pacman -Q)
+# or files (starting with /, e.g. a header). What it installs and a stamp go into DEST in one rename,
+# so a failed build leaves the previous one working. Marks built[NAME]; returns 1 when the build
+# failed (log: $state/build-NAME.log)
 declare -A built=()
 build_component() {
     local name=$1 src=$2 pkgs=$3 dest=$4 sum tmp stage p
@@ -154,16 +173,14 @@ build_component() {
     msg "Building Oblio's $name"
     mkdir -p "$state" "${dest%/*}"
     tmp="$(mktemp -d)"
-    cp -r "$src/." "$tmp/"
-    make -C "$tmp" clean >/dev/null 2>&1 || true
-    if ! nice -n 10 make -C "$tmp" -j2 > "$state/build-$name.log" 2>&1 || ! compgen -G "$tmp/*.so" >/dev/null; then
+    if ! build_in "$src" "$tmp" > "$state/build-$name.log" 2>&1; then
         rm -rf "$tmp"
         return 1
     fi
     rm -rf "${dest%/*}/.${dest##*/}".??????
     stage="$(mktemp -d "${dest%/*}/.${dest##*/}.XXXXXX")"
     chmod 755 "$stage"
-    install -m755 "$tmp"/*.so "$stage/"
+    cp -a "$tmp/out/." "$stage/"
     echo "$sum" > "$stage/stamp"
     rm -rf "$tmp"
     if [[ -d $dest ]]; then
@@ -179,11 +196,20 @@ build_component() {
 # installed Hyprland and its libraries exactly. Hyprland loads it when it starts (modules/glass.lua);
 # without it glass styles draw as blur
 glass="$data/oblio-glass"
+# core: oblio-core (desktop/core), the QML module Oblio.Core the shell needs (it doesn't start without
+# it), built here against the installed Qt. The shell finds $core/qml through QML_IMPORT_PATH
+# (oblio.qs in lib/oblio.lua, the same path)
+core="$HOME/.local/lib/oblio-core"
+core_failed=0
 step_builds() {
     build_component glass "$here/glass" \
         "hyprland aquamarine hyprutils hyprlang hyprgraphics hyprcursor /usr/include/hyprland/src/version.h" "$glass" \
         || { failed=1; printf 'Oblio'"'"'s glass did not build (log: %s): %s\n' "$state/build-glass.log" \
             "$( [[ -f $glass/oblio-glass.so ]] && echo 'the previous build stays in use' || echo 'glass styles draw as blur')" >&2; }
+    build_component core "$here/core" "qt6-base qt6-declarative quickshell" "$core" \
+        || { failed=1 core_failed=1; printf 'Oblio'"'"'s core did not build (log: %s): %s\n' "$state/build-core.log" \
+            "$( [[ -f $core/qml/Oblio/Core/qmldir ]] && echo 'the previous build stays in use' \
+                || echo 'there is no build at all, so Oblio'"'"'s shell cannot start until it builds')" >&2; }
 }
 
 step_config() {
@@ -266,7 +292,7 @@ step_reload() {
             if [[ $have == "$want" ]]; then
                 swap=1
                 # loaded explicitly: a reload doesn't retry a plugin path refused at login (an old build)
-                if hyprctl plugin list 2>/dev/null | grep -q '^Plugin oblio-glass'; then
+                if grep -q '^Plugin oblio-glass' < <(hyprctl plugin list 2>/dev/null); then
                     hyprctl plugin unload "$glass/oblio-glass.so" >/dev/null 2>&1 || true
                 fi
                 hyprctl plugin load "$glass/oblio-glass.so" >/dev/null 2>&1 || true
@@ -341,10 +367,10 @@ step_icons() {
             w="$ws_tmp/src" t="$ws_tmp/WhiteSur"
             mkdir -p "$t/status"
             cp "$w/src/index.theme" "$t/"
-            cp -r "$w"/src/{actions,animations,apps,categories,devices,emotes,emblems,mimes,places,preferences} "$t/"
-            cp -r "$w"/src/status/{16,22,24,32,symbolic} "$t/status/"
+            cp -R "$w"/src/{actions,animations,apps,categories,devices,emotes,emblems,mimes,places,preferences} "$t/"
+            cp -R "$w"/src/status/{16,22,24,32,symbolic} "$t/status/"
             rm -f "$t"/places/scalable/user-trash{,-full}-dark.svg
-            cp -r "$w"/links/{actions,apps,categories,devices,emotes,emblems,mimes,places,status,preferences} "$t/"
+            cp -R "$w"/links/{actions,apps,categories,devices,emotes,emblems,mimes,places,status,preferences} "$t/"
             cp -al "$t" "$ws_tmp/WhiteSur-dark"
             d="$ws_tmp/WhiteSur-dark"
             sed -i 's/^Name=.*/Name=WhiteSur-dark/' "$d/index.theme"
@@ -434,8 +460,8 @@ step_login() {
 # xdg-desktop-portal-gtk was installed never tells apps about light/dark
 step_portal() {
     if systemctl --user -q is-active xdg-desktop-portal.service 2>/dev/null \
-        && ! busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop 2>/dev/null \
-            | grep -q org.freedesktop.portal.Settings; then
+        && ! grep -q org.freedesktop.portal.Settings \
+            < <(busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop 2>/dev/null); then
         systemctl --user restart xdg-desktop-portal.service || true
     fi
 }
@@ -447,7 +473,8 @@ step_shell() {
         qs_line="^qs -p '?$cfg/oblio-shell'?$"
         running=0
         pgrep -u "$USER" -f "$qs_line" >/dev/null && running=1
-        if ((shell_changed || fonts_changed || icons_changed || !running)); then
+        # a new core too: the running shell keeps the old one loaded until it restarts
+        if ((shell_changed || fonts_changed || icons_changed || !running)) || [[ -n ${built[core]:-} ]]; then
             if ((running)); then
                 pkill -u "$USER" -f "$qs_line" || true
                 for _ in {1..30}; do
@@ -488,12 +515,15 @@ step_version() {
 if ((rebuild)); then
     step_builds
     step_reload
+    [[ -z ${built[core]:-} ]] || step_shell
     exit "$failed"
 fi
 # in this order: config after the builds (it finds them), one Hyprland reload, the greeter (sudo only
 # for what differs), the shell restarted last
 step_packages
 step_builds
+# the new shell needs the core of the same version: nothing else is installed without one
+((!core_failed)) || die "Oblio's core did not build, so the desktop was not updated (its files and shell stay as they were). Fix what $state/build-core.log shows and run setup again"
 step_config
 step_reload
 step_fonts

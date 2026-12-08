@@ -5,27 +5,29 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import qs.services
+import qs.dock
 import qs.controls
 
 Item {
     id: item
 
-    property string key
-    property var dock
-    // looked up by key, so this icon lives on while the dock's app list is recomputed
-    readonly property var app: dock.apps[key] ?? { id: key, pinned: false, windows: [] }
+    required property string key
+    required property Dock dock
+    // looked up by key, so this icon lives on while the dock's app list is recomputed (var: { id, pinned, windows })
+    readonly property var app: item.dock.apps[item.key] ?? { id: item.key, pinned: false, windows: [] }
 
-    readonly property var entry: Apps.entry(app.id)
-    readonly property bool running: app.windows.length > 0
-    readonly property bool active: Windows.active !== null && app.windows.includes(Windows.active)
-    readonly property bool allMinimized: running && app.windows.every(t => Windows.isMinimized(t))
+    readonly property DesktopEntry entry: Apps.entry(item.app.id)
+    readonly property bool running: item.app.windows.length > 0
+    readonly property bool active: Windows.active !== null && item.app.windows.includes(Windows.active)
+    readonly property bool allMinimized: item.running && item.app.windows.every(t => Windows.isMinimized(t))
 
-    width: dock.iconSize
-    height: dock.iconSize
+    width: item.dock.iconSize
+    height: item.dock.iconSize
 
-    readonly property string edge: dock.edge
-    readonly property bool vertical: dock.vertical
+    readonly property string edge: item.dock.edge
+    readonly property bool vertical: item.dock.vertical
 
     Image {
         id: icon
@@ -52,11 +54,11 @@ Item {
         readonly property color tint: item.active ? Theme.accentText : Theme.tint(Theme.text, 0.75)
         readonly property int d: item.dock.dot
         // the dots' line keeps its place when the (taller) plus shows up
-        readonly property int lineAt: item.dock.dotGap + Math.round(d / 2)
-        x: !item.vertical ? Math.round((item.width - width) / 2)
-           : item.edge === "left" ? -lineAt - Math.round(width / 2) : item.width + lineAt - Math.round(width / 2)
-        y: item.vertical ? Math.round((item.height - height) / 2)
-           : item.edge === "top" ? -lineAt - Math.round(height / 2) : item.height + lineAt - Math.round(height / 2)
+        readonly property int lineAt: item.dock.dotGap + Math.round(dots.d / 2)
+        x: !item.vertical ? Math.round((item.width - dots.width) / 2)
+           : item.edge === "left" ? -dots.lineAt - Math.round(dots.width / 2) : item.width + dots.lineAt - Math.round(dots.width / 2)
+        y: item.vertical ? Math.round((item.height - dots.height) / 2)
+           : item.edge === "top" ? -dots.lineAt - Math.round(dots.height / 2) : item.height + dots.lineAt - Math.round(dots.height / 2)
         rows: item.vertical ? -1 : 1
         columns: item.vertical ? 1 : -1
         flow: item.vertical ? Grid.TopToBottom : Grid.LeftToRight
@@ -95,9 +97,10 @@ Item {
 
     // app name on the windows' side of the icon
     Rectangle {
+        id: nameTag
         readonly property real away: item.dock.pad + (mouse.containsMouse ? 12 : 6)
-        x: item.edge === "left" ? parent.width + away : item.edge === "right" ? -width - away : (parent.width - width) / 2
-        y: item.edge === "bottom" ? -height - away : item.edge === "top" ? parent.height + away : (parent.height - height) / 2
+        x: item.edge === "left" ? parent.width + nameTag.away : item.edge === "right" ? -nameTag.width - nameTag.away : (parent.width - nameTag.width) / 2
+        y: item.edge === "bottom" ? -nameTag.height - nameTag.away : item.edge === "top" ? parent.height + nameTag.away : (parent.height - nameTag.height) / 2
         width: label.implicitWidth + 20
         height: label.implicitHeight + 10
         radius: height / 2
@@ -130,24 +133,24 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         threshold: 8
-        onContainsMouseChanged: item.dock.hoverIcon(item.key, item, containsMouse)
-        onPressedChanged: if (pressed) item.dock.pressIcon(item.key)
+        onContainsMouseChanged: item.dock.hoverIcon(item.key, item, mouse.containsMouse)
+        onPressedChanged: if (mouse.pressed) item.dock.pressIcon(item.key)
         Component.onDestruction: item.dock.hoverIcon(item.key, item, false)
 
         // positions along the dock, and how far into the screen the pointer went past it
-        function along(at) { const p = mapToItem(item.dock.listItem, at.x, at.y); return item.vertical ? p.y : p.x }
-        function inward(at) {
-            const l = item.dock.listItem, p = mapToItem(l, at.x, at.y)
+        function along(at: point): real { const p = mouse.mapToItem(item.dock.listItem, at.x, at.y); return item.vertical ? p.y : p.x }
+        function inward(at: point): real {
+            const l = item.dock.listItem, p = mouse.mapToItem(l, at.x, at.y)
             return item.edge === "bottom" ? -p.y : item.edge === "top" ? p.y - l.height
                  : item.edge === "left" ? p.x - l.width : -p.x
         }
-        onDragStarted: at => item.dock.startDrag(item.key, icon.source, along(at))
-        onDragMoved: at => item.dock.moveDrag(along(at))
+        onDragStarted: at => item.dock.startDrag(item.key, icon.source, mouse.along(at))
+        onDragMoved: at => item.dock.moveDrag(mouse.along(at))
         // let go well away from the dock, into the screen: nothing changes
-        onDropped: at => item.dock.endDrag(inward(at) > item.dock.iconSize * 1.5)
+        onDropped: at => item.dock.endDrag(mouse.inward(at) > item.dock.iconSize * 1.5)
         onDragCanceled: item.dock.endDrag(true)
         onClicked: event => {
-            if (dragged) return
+            if (mouse.dragged) return
             if (event.button === Qt.MiddleButton) {
                 Apps.launch(item.entry)
             } else if (event.button === Qt.RightButton) {

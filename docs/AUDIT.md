@@ -504,7 +504,7 @@ Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications 
   loaded through QML_IMPORT_PATH in the launch line (oblio.qs: the pragma takes no $HOME or ~, tested); D3: no QML fallback, a failed build keeps the last
   good one and stops setup with an error. Tests folder (QtTest, QAbstractItemModelTester), ASan/UBSan debug build,
   clang-tidy + clazy in the lint script; qmllint now resolves Oblio.Core.
-- [ ] **3.1 Files**: `DesktopFolder` (GIO enumerate + monitor with WATCH_MOVES, rows published only after a complete
+- [x] **3.1 Files**: `DesktopFolder` (GIO enumerate + monitor with WATCH_MOVES, rows published only after a complete
   listing, rename keeps the row, launcher info via GDesktopAppInfo, `Gone` role for fades, parent monitor filtered),
   `Thumbnails` (ffmpegthumbnailer queue with PDEATHSIG, `.part` + rename, usec mtime), `FileOps` (job queue, temp +
   rename, cancel/cleanup on shutdown, the one `freeName`, `placed` signal, progress), `Launch` (open, launch with the
@@ -4003,3 +4003,10 @@ desktop/glass/
 - 2026-12-08: Quickshell guard (lane QS, not in the original plan; the user asked): oblio-quickshell check/rebuild/
   restart in oblio-settings, oblio-update rebuilds Quickshell after pacman when it no longer matches Qt, a pacman hook
   warns after a plain -Syu. A rebuilt quickshell 0.3.2-1.1 for Qt 6.12.1 was made for the laptop (322 s build).
+- 2026-12-08: 3.1 done (lane 3A, merged f3c3581, synced): the desktop runs on oblio-core (DesktopFolder, FileOps,
+  Launch, FileClipboard, UserDirs); Desktop.qml 1115 -> 874 lines (layout/selection/carry stay QML until 5.6). Nested:
+  new file -> icon 305-327 ms -> 40-59 ms; a 30 s download 26 re-listings + 111 children -> 0 + 0, main thread 1.25 s
+  -> 0.45 s; startup icons drawn 880 -> 450 ms, the 300 ms stall (Q-5) gone; +25 MiB RSS, +7 threads. Live: shell with
+  no child processes, a new Desktop file appeared, second setup run a no-op. Follow-ups: GLib can't open terminal apps
+  (micro for .txt) without a known terminal: make Launch use the Settings terminal (Phase 5.6 or a small task);
+  Paths.desktop() unused; 5.6: delegates from model roles (each change still ~8.5 ms of JS: every icon re-reads info).

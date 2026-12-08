@@ -458,6 +458,13 @@ Search (2026-11-26)        search/Search.qml + SearchRow.qml (from the user's tu
                            ~37 % strength left = a hard seam + pointed "crystal" facets. Icon colour fringes on the
                            bar are subpixel font AA (same without the plugin), not glass. .local-dev/zoom.py crops and
                            enlarges a grim -t ppm shot into a PNG (no ImageMagick here).
+Desktop files (2026-12-08)  ON oblio-core now (desktop/core/files: DesktopFolder model over GIO, FileOps job queue with
+                           .oblio-part-<pid>-* + rename and a start-up sweep, Launch (D1 trust, Show in Files over
+                           D-Bus), FileClipboard, UserDirs; DESKTOP.md section 9). No gio/sh/awk/wl-copy/ffmpegthumbnailer-
+                           script processes; the gio monitor/gio info/act()/mover notes below are HISTORY. Facts: a core
+                           test's env must be set before QGuiApplication exists (one test reached the host bus); GLib
+                           needs mimeinfo.cache for user apps' types and caches .hidden; GLib's terminal list lacks
+                           Alacritty (terminal apps like micro fail to open: "Unable to find terminal").
 Desktop icons (2026-11-26)  docs/DESKTOP.md = plan, decisions, spike results, Phase 4 status (read it first). services/Desktop.qml: Desktop
                            folder via gio monitor + one gio info (no FolderListModel: it resets on every change);
                            paths keyed through ScriptModel; thumbnails: shared valid ones, pictures themselves,

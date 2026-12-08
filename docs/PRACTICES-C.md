@@ -120,8 +120,9 @@ Qt specifics
 - Public Qt API only (survives Qt patch updates); a rebuild stamp of sources + `pacman -Q qt6-base
   qt6-declarative quickshell` rebuilds after any update; built in a temp dir, installed atomically
   (like oblio-glass). [B 2]
-- Loading: tested here: `//@ pragma Env QML_IMPORT_PATH=<dir>` in shell.qml (one place, travels with the
-  shell) or the env var both make qs find an outside module. Confirm with the real .so in step 0. [B 2]
+- Loading: tested with the real .so (2026-12-08): `QML_IMPORT_PATH` in qs's environment, set by the launch
+  line (`oblio.qs`). `//@ pragma Env QML_IMPORT_PATH=<dir>` works only with an absolute path (it takes `$HOME`
+  and `~` literally), so it is used only in test copies. [B 2, OBLIO-CORE.md]
 - No context properties. No C++ reaching into QML (`findChild`, objectName, setting item properties).
   QML displays what typed C++ exposes. [A 3.5, B 3]
 - Properties: typed, `NOTIFY <name>Changed` emitted only on real change, `CONSTANT` when fixed,

@@ -54,38 +54,66 @@ Desktop numbers from Phase 0 (DESKTOP.md): idle 0 %, hover 4.7 % CPU, frames 3.3
    TODO item: Wi-Fi passwords reach iwctl as an argument).
 3. **Notification history** (services/Notifications.qml): JSON file written from JS; core: load/save off
    the main thread.
-4. Small ones, only if they show up in measurements: User (getent), font lists (fc-list), Displays
-   (hyprctl monitors), Brightness (brightnessctl).
+4. Small ones, only if they show up in measurements: font lists (fc-list), Displays
+   (hyprctl monitors), Brightness (brightnessctl). User (getent) moved in 3.0 as the proof of the whole chain
+   (UserInfo), not for speed.
 
 Not moving: Bluetooth (Quickshell.Bluetooth is already native), PipeWire, Hyprland IPC (Quickshell
 does these in C++ already), windows.lua (Hyprland's side stays Lua).
 
-## How it's built and installed
+## How it's built, installed, loaded and tested (since 2026-12-08, task 3.0)
 
-- Source: `desktop/core/` (CMake + Qt6 `qt_add_qml_module`, URI `Oblio.Core`), GPL-3.0-or-later like
-  the shell.
-- Build deps on top of setup's current ones: cmake, qt6-base, qt6-declarative (already there for
-  Quickshell), glib2 if GIO is used.
-- setup builds it like the glass plugin: a stamp = sha of the sources + `pacman -Q qt6-base
-  qt6-declarative quickshell`; rebuild only when that changes; build in a temp dir; install atomically
-  to `~/.local/lib/oblio-core/qml/Oblio/Core`; restart the shell last (already the case).
-- Quickshell finds it through `QML_IMPORT_PATH` in the qs launch line (oblio.qs in env.lua), or a
-  `//@ pragma` if Quickshell offers one for import paths (check first).
-- Only public Qt API (QAbstractListModel, QML_ELEMENT, QtDBus, QThread/QtConcurrent): survives Qt 6.x
-  updates; the stamp still rebuilds after one.
-- oblio-update: a pacman update of Qt or Quickshell must trigger a rebuild too (setup's stamp check
-  covers it when oblio-update runs setup).
+Source `desktop/core/`, GPL-3.0-or-later:
+```
+CMakeLists.txt        the module: qt_add_qml_module(URI Oblio.Core, VERSION 1.0), one SHARED library that is both
+                      the code and the plugin (liboblio_core.so; the tests link it), C++20, AUTOMOC,
+                      QT_NO_CAST_FROM_ASCII/TO_ASCII, QT_NO_KEYWORDS, -Wall -Wextra -Wpedantic -Wshadow;
+                      options OBLIO_CORE_TESTS, OBLIO_CORE_WERROR (on with the tests), OBLIO_CORE_SANITIZE
+                      (ASan + UBSan); one add_subdirectory per domain
+.clang-tidy           the checks (bugprone, cppcoreguidelines, modernize, performance, clang-analyzer) and why
+                      each turned-off one is off
+user/                 UserInfo (QML singleton): login name, full name (first GECOS field), home, from
+                      getpwuid_r on Qt's thread pool (NSS can block); available + error (NotFound, LookupFailed)
+tests/                QtTest per class (oblio_core_test(tst_x)), ctest
+```
+A static backing library with a separate plugin doesn't work for this: Qt makes the plugin static too and
+refuses a shared plugin around a static library. So one shared library is both.
 
-## Decisions to make with the user before coding
+**Built on each machine** by desktop/setup (`build_component core`): `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release`,
+`nice -n 10 cmake --build -j2`, `cmake --install` into a stage folder, renamed over `~/.local/lib/oblio-core`
+(`qml/Oblio/Core/{liboblio_core.so, qmldir, oblio_core.qmltypes}` + `stamp`). Stamp = the sources +
+`pacman -Q qt6-base qt6-declarative quickshell`: rebuilt after any Qt or Quickshell update
+(`setup --rebuild`, which oblio-update runs after pacman). setup installs `cmake ninja` (gcc is already
+there). A fresh build: about 4 s, peak 700 MB for the whole build (two compilers of about 350 MB) on the laptop.
 
-1. Without the module (build failed, or a system without a compiler): the shell refuses to start the
-   desktop part and says why, or each service keeps its current QML path as a fallback? A fallback means
-   two implementations of everything (the user dislikes duplicates); refusing is simpler.
-2. GIO (what Files/Nautilus use: trash, mounts, MIME types, thumbnails all match) or raw inotify +
-   our own code? Recommendation: GIO.
-3. A prebuilt module in the [oblio] repo (an oblio-core package from CI, like oblio-settings) instead of
-   building on every machine? Faster installs, no compiler needed; but the shell's version and the
-   package's must match.
+**D3, no fallback.** If core doesn't build, the previous build stays (the stage is never renamed in) and setup
+stops with an error before it installs any config or shell file, so a new shell never meets an old or
+missing module; with no build at all it says the shell can't start until it builds. `setup --rebuild` exits
+non-zero and leaves the shell alone. A new build restarts the shell (a running qs keeps the old .so mapped),
+in setup and in `--rebuild` when a session is live. Without the module the shell doesn't start at all: qs
+logs `module "Oblio.Core" is not installed` (the last line of the cause chain, after a list of types it
+couldn't make) and exits; the user sees Hyprland's empty background, no bar, dock or wallpaper.
+
+**Loaded** through `QML_IMPORT_PATH`, set in the launch line `oblio.qs` (lib/oblio.lua:
+`env QML_IMPORT_PATH='<home>/.local/lib/oblio-core/qml' qs -p '<home>/.config/oblio-shell'`, from $HOME; `env`
+so it works after `exec` and qs keeps the command line `qs -p PATH` that setup and the restart key look for).
+Not `//@ pragma Env` in shell.qml: tested with the real .so, the pragma loads an absolute path but takes
+`$HOME`, `${HOME}` and `~` literally ("module not installed"), and a home path can't be written into the
+repo. Apps the shell starts inherit the variable (harmless: one more QML folder). Test copies of the shell
+load a lane's build with an absolute `//@ pragma Env QML_IMPORT_PATH=<build>/qml` in the copy.
+
+**Tested** by `tools/core-check [DIR]`: a Debug build with the tests and -Werror, ctest, then the same with
+ASan + UBSan (leaks are errors). CI (`.github/workflows/desktop.yml`, job `core`) builds and tests on Arch's
+current Qt before the desktop is packed and signed. `tools/lint/run` builds it in its cache for qmllint
+(`Oblio.Core` resolves) and runs clang-tidy and clazy over it. Checklist for a new class:
+docs/CONVENTIONS.md "Add an oblio-core class".
+
+## Decisions (made with the user)
+
+1. Without the module: **no QML fallback** (AUDIT D3). The shell requires oblio-core; see above.
+2. Files: **GIO** (what Files/Nautilus use: trash, mounts, MIME types, thumbnails all match).
+3. **Built on each machine** by setup, not a prebuilt package: the module always matches the installed Qt and
+   the shell's own version; cmake and ninja are the cost.
 
 ## Tests (the same rules as before: tested, not assumed)
 

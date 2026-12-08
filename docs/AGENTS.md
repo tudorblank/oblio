@@ -187,7 +187,7 @@ Wallpaper                  services/Wallpaper.qml (draft/edited/dirty/apply like
                            Background layer "oblio-wallpaper" per screen, crossfade. settings/pages/WallpaperPage.qml:
                            two slots (DropArea keys oblio/wallpaper + text/uri-list), folder grid (FolderListModel,
                            DragArea + a ghost Thumb with Drag.active/drop()). misc force_default_wallpaper 0, no logo.
-                           Settings keys wallpaper, wallpaperLock, wallpaperLockSame, wallpaperFolder.
+                           Settings keys wallpaper, wallpaperLock (the lock picture), lockWallpaper same|own, wallpaperFolder.
 Profile + colors           services/User.qml (name, getent full name, ~/.face copy via FileDialog, version bumps faceUrl
                            "?v=N" so images reload; apply-theme copies ~/.face -> greeter users/NAME/avatar),
                            controls/Avatar.qml, sidebar header in SettingsPanel (hover = Edit). controls/ColorPicker.qml:
@@ -473,7 +473,7 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
 - `hyprctl reload` starts a fresh Lua state: globals and `package.loaded` don't survive, modules re-run.
 - `hl.dsp.window.fullscreen({ mode = "maximized"|"fullscreen", action = "toggle"|"set"|"unset" })`.
 - follow_mouse (tested): 1 = keyboard focus follows hover; 2 = click to focus, wheel still goes to the window under
-  the pointer; 0 = click to focus, wheel doesn't reach unfocused windows. Panel: focusKeyboard/focusScroll.
+  the pointer; 0 = click to focus, wheel doesn't reach unfocused windows. Panel: focusMode hover|clickScroll|click.
 - `hl.dsp.window.resize({ x, y, relative = true })` resizes tiled windows too; resize_on_border drag works.
 - `hyprctl binds -j` shows keycode binds (code:86) with an empty key name.
 - Focusing a window warps the pointer; there's no per-dispatch flag, so windows.lua wraps it in
@@ -645,6 +645,11 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
   ignored); a file that doesn't parse is copied to settings.json.bad-DATE and nothing is written until a change.
   `Settings.ready`, `readOnly`, `set(k, v, preview)`: sliders preview while dragged and save on release. settings.lua is
   one text (config + displays + style rules) written only after the glass probe answered, re-sent on configreloaded.
+  settings.lua also carries `apps = { terminal = {argv}, fileManager = {argv} }` (from the Settings terminal/fileManager
+  desktop ids via Apps.command(id), field codes dropped): binds.lua reads oblio.settings.apps at key press, fallback
+  alacritty / nautilus --new-window. Fonts: services/Fonts.qml (families from Qt.fontFamilies() for installed(); ui/mono
+  lists from one fc-list run on first Fonts.load()). Theme popup widths: popupWidthS/M/L, popupWidthPower, menuWidthBar.
+  Quickshell mis-parses an Exec with a ' inside double quotes (affects Apps.command): known, not fixed.
 - oblio-desktop --latest prints main's newest commit (oblio-update uses it); tools/build-packages base
   builds only base/packages (ISO, old installs).
 - Layer namespace can't change on a live surface (tested). Not needed for blur any more: Hyprland rules

@@ -473,12 +473,12 @@ formats before splitting.
   `hl.dsp.exit()` directly; autostart with an explicit variable list; XDG Pictures for screenshots; magic numbers named.
   (HY-M5, HY-M7, HY minor: windows.lua structure, magic numbers, binds duplicates, autostart, screenshots,
   persistent_size owner, 3-finger close)
-- [ ] **2.10 Leftovers from 2.3/2.4/2.6b/2.7**: binds.lua reads the terminal (and file manager) from settings data
+- [x] **2.10 Leftovers from 2.3/2.4/2.6b/2.7**: binds.lua reads the terminal (and file manager) from settings data
   (HyprConfig adds `apps = { terminal, fileManager }` commands; binds read `oblio.settings.apps` at key press, fallback
   alacritty); HyprConfig reads `focusMode` directly and Wallpaper reads `lockWallpaper`, then the compatibility keys
   focusKeyboard/focusScroll/wallpaperLockSame go; Styles falls back to `Settings.defaultOf("styles")[0]`; Menus
   openSettings comment says id; DisplayPage `Theme.groupSpacing` + DraftBanner; bar popup widths on tokens (Power 230
-  and the bar menu 220 would change 10-20 px: ask the user); DesktopWindow comments still name windows.lua; Fonts service
+  and the bar menu 220 keep their widths through their own tokens); DesktopWindow comments still name windows.lua; Fonts service
   (fc-list in AppearancePage) goes with 2.5.
 - [x] **2.8 setup and updates.**
   - `build_component NAME SRC STAMP_PKGS DEST`: build in mktemp, install with `mv --exchange`; glass and (later) core.
@@ -3973,3 +3973,7 @@ desktop/glass/
   restore through oblio.call checked live), menu keys are global shortcuts, display try/keep/revert in Lua, env.lua
   without processes (5.7 -> 0.2 ms per load), binds one table (SUPER+X and SUPER+ALT+Space removed as duplicates).
   Left in Phase 2: 2.5 (folder split + typing sweep) and 2.10.
+- 2026-12-08: 2.10 done (binds use the chosen terminal/file manager via settings.lua `apps`, focusMode/lockWallpaper read
+  directly and the compatibility keys removed, Windows page focus is one 3-way choice, Fonts service, popup width
+  tokens, Styles default from the schema). docs/RESTRUCTURE.md added: how the restructure is run (lanes, worktrees,
+  saving, resuming, syncing, next phases).

@@ -43,7 +43,8 @@ Singleton {
     readonly property var list: {
         const l = Array.from(Settings.opts.styles ?? []).map(s => Object.assign({}, fresh, s, { targets: Array.from(s.targets ?? []) }))
         const at = l.findIndex(s => s.uid === "default")
-        const d = at < 0 ? Object.assign({}, fresh, { uid: "default", targets: [] }) : l.splice(at, 1)[0]
+        // no Default in the file: the one a new settings file starts with
+        const d = at < 0 ? Object.assign({}, fresh, Settings.defaultOf("styles")[0], { uid: "default", targets: [] }) : l.splice(at, 1)[0]
         d.name = "Default"
         d.targets = []
         return [d].concat(l)

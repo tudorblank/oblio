@@ -9,6 +9,7 @@ import qs.services
 import qs.controls
 import qs.surfaces
 import qs.settings.pages
+import qs.settings.kit
 
 Scope {
     id: root
@@ -547,6 +548,6 @@ Scope {
     Component { id: wallpaperPage; WallpaperPage {} }
     // a part's page, built from its options (services/Parts.qml)
     Component { id: partPage; PartPage { part: root.current.part ?? "" } }
-    // a page of Settings keys (settings/SchemaPage.qml)
+    // a page of Settings keys (settings/kit/SchemaPage.qml)
     Component { id: schemaPage; SchemaPage { groups: root.current.schema } }
 }

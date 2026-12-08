@@ -3,7 +3,7 @@
 import QtQuick
 import qs.services
 import qs.controls
-import qs.settings
+import qs.settings.kit
 
 Column {
     id: dp

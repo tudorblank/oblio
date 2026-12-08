@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The option format: one definition per value, used by Settings (services/SettingsSchema.qml), the
-// shell's parts (Parts.qml) and the bar's widgets (BarWidgets.qml), and drawn by settings/OptionRow.qml.
+// shell's parts (Parts.qml) and the bar's widgets (BarWidgets.qml), and drawn by settings/kit/OptionRow.qml.
 // An option has key, label, kind, default and about (shown under the label); by kind:
 //   toggle   true or false
 //   choice   one of choices (value, label: segments); list: the same in a dropdown; open: true takes

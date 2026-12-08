@@ -3,7 +3,7 @@
 // a name and an icon (Settings, style pickers), its layer namespaces (the first is its own window's)
 // and its options. Styles gives each part a look (services/Styles.qml), and Hyprland a rule for its
 // layers; surfaces/Overlay.qml and surfaces/Card.qml draw a part from its id; a part with options
-// gets a Settings page built from them (settings/PartPage.qml).
+// gets a Settings page built from them (settings/kit/PartPage.qml).
 // options: in the format of services/Schema.qml (key, label, kind, default, choices or from/to/step/unit,
 // about), like the bar's widgets' and Settings' own. Values live in Settings.opts.parts, by part then
 // key; option() falls back to the default here, set() refuses what doesn't fit.

@@ -2,7 +2,7 @@
 // The Settings pages, in the sidebar's order, each with a stable id (Menus.openSettings(id), IPC
 // `settings page ID`): title, icon, subtitle, then what it shows. page: a hand-made page
 // (settings/pages, by name in SettingsPanel); schema: groups of Settings keys, drawn by
-// settings/SchemaPage.qml; part: a shell part's options (services/Parts.qml, settings/PartPage.qml).
+// settings/kit/SchemaPage.qml; part: a shell part's options (services/Parts.qml, settings/kit/PartPage.qml).
 // draft: the service whose edits wait for Apply (dirty, discard, revert); closing Settings drops them.
 pragma Singleton
 

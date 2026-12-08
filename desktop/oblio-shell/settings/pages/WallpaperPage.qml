@@ -7,7 +7,7 @@ import Qt.labs.folderlistmodel
 import Quickshell.Widgets
 import qs.services
 import qs.controls
-import qs.settings
+import qs.settings.kit
 
 Column {
     id: page

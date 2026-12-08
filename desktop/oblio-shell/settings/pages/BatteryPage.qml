@@ -2,7 +2,7 @@
 // Settings > Battery: the alerts (services/Battery.qml).
 import QtQuick
 import qs.services
-import qs.settings
+import qs.settings.kit
 
 Column {
     spacing: Theme.groupSpacing

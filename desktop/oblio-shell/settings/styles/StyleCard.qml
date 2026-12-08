@@ -5,6 +5,7 @@ import QtQuick
 import qs.services
 import qs.controls
 import qs.surfaces
+import qs.settings.kit
 
 Rectangle {
     id: card

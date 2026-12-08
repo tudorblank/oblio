@@ -3,7 +3,7 @@
   "qmllint": {
    "available": true,
    "version": "qmllint 6.12.0",
-   "total": 327
+   "total": 312
   },
   "qs-rules": {
    "available": true,
@@ -49,11 +49,11 @@
  "categories": {
   "g++:-Wmissing-field-initializers": 12,
   "g++:-Wunused-parameter": 4,
-  "qmllint:id-shadows-member": 3,
-  "qmllint:incompatible-type": 2,
-  "qmllint:missing-property": 60,
+  "qmllint:id-shadows-member": 1,
+  "qmllint:incompatible-type": 1,
+  "qmllint:missing-property": 58,
   "qmllint:redundant-optional-chaining": 1,
-  "qmllint:unqualified": 259,
+  "qmllint:unqualified": 249,
   "qmllint:unused-imports": 2
  },
  "files": {
@@ -90,16 +90,6 @@
   },
   "desktop/oblio-shell/bar/widgets/Workspaces.qml": {
    "qmllint:unqualified": 16
-  },
-  "desktop/oblio-shell/controls/Dropdown.qml": {
-   "qmllint:unqualified": 5
-  },
-  "desktop/oblio-shell/controls/PopupList.qml": {
-   "qmllint:id-shadows-member": 1,
-   "qmllint:incompatible-type": 1
-  },
-  "desktop/oblio-shell/controls/Segmented.qml": {
-   "qmllint:unqualified": 3
   },
   "desktop/oblio-shell/desktop/DesktopIcon.qml": {
    "qmllint:missing-property": 3,
@@ -143,19 +133,9 @@
   "desktop/oblio-shell/settings/styles/StyleCard.qml": {
    "qmllint:unqualified": 3
   },
-  "desktop/oblio-shell/surfaces/ColorPicker.qml": {
-   "qmllint:id-shadows-member": 1
-  },
-  "desktop/oblio-shell/surfaces/GlassShape.qml": {
-   "qmllint:missing-property": 1
-  },
-  "desktop/oblio-shell/surfaces/Swatches.qml": {
-   "qmllint:missing-property": 1,
-   "qmllint:unqualified": 2
-  },
   "desktop/oblio-shell/wallpaper/WallpaperWindow.qml": {
    "qmllint:unqualified": 2
   }
  },
- "total": 343
+ "total": 328
 }

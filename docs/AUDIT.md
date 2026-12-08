@@ -499,9 +499,9 @@ formats before splitting.
 Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications + backlight (3.3, 3.4),
 **3D** shell core (3.5-3.8, only where 0.2 measurements justify it).
 
-- [ ] **3.0 Skeleton.** `desktop/core/` with CMake, `qt_add_qml_module(URI Oblio.Core)`, QML_ELEMENT/QML_SINGLETON,
+- [x] **3.0 Skeleton.** `desktop/core/` with CMake, `qt_add_qml_module(URI Oblio.Core)`, QML_ELEMENT/QML_SINGLETON,
   public Qt API only; built by `build_component` (stamp: sources + `pacman -Q qt6-base qt6-declarative quickshell`);
-  loaded with `//@ pragma Env QML_IMPORT_PATH=...` (tested to work); D3: no QML fallback, a failed build keeps the last
+  loaded through QML_IMPORT_PATH in the launch line (oblio.qs: the pragma takes no $HOME or ~, tested); D3: no QML fallback, a failed build keeps the last
   good one and stops setup with an error. Tests folder (QtTest, QAbstractItemModelTester), ASan/UBSan debug build,
   clang-tidy + clazy in the lint script; qmllint now resolves Oblio.Core.
 - [ ] **3.1 Files**: `DesktopFolder` (GIO enumerate + monitor with WATCH_MOVES, rows published only after a complete
@@ -530,7 +530,7 @@ Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications 
   scene rect and effective opacity natively, grouped per namespace/screen, one batched call per frame. (ST-M7, SET-23,
   DK-M22)
 - [ ] **3.8 Small ones**: `FontList` (QFontDatabase; Theme and AppearancePage use it), `ImageFolderModel` for the
-  wallpaper gallery, `UserInfo`, a Hyprland request client (socket, replies read) for plugin status and monitors.
+  wallpaper gallery, `UserInfo` (done in 3.0), a Hyprland request client (socket, replies read) for plugin status and monitors.
   (SET-9, IO-M15 final, ST-M6, IO-m16)
 
 ### Phase 4: slim oblio-glass
@@ -3989,3 +3989,14 @@ desktop/glass/
   robustness); backlight read 11 ms a minute (3.4, small); a style opacity preview costs 9.7 ms of JS, so a fast drag
   drops to 41-50 fps now that rules follow it (3.5: profile first); glass on/off no difference (3.7 not for speed);
   the wallpaper page keeps +72 MiB after closing with 200 pictures (3.8 ImageFolderModel or a GridView in QML).
+- 2026-12-08: 3.0 done (desktop/core: CMake module Oblio.Core, one shared library; first class UserInfo replaces
+  User.qml's getent; tests + ASan/UBSan via tools/core-check; setup builds core with CMake (build_in), stops before
+  installing anything when it fails (D3), restarts the shell after a new core; the shell starts as `env
+  QML_IMPORT_PATH=... qs -p ...` (oblio.qs); autostart says on screen when core is missing; lint gate runs clang-tidy,
+  clazy, shellcheck; CI builds and tests core before packing). Before it: the user's pacman -Syu left glass unloaded
+  (refused old build, setup never loaded the new one): fixed. Synced: core built in about 4 s, shell restarted with the
+  import path, Settings sidebar name from UserInfo, glass loaded, second setup run a no-op. Notes for later: pipefail
+  `grep -q` races in oblio-update:19, oblio-install:292/507/637, oblio-repos:17 (base/packages: updpkgsums); glass
+  clazy findings (8 non-POD globals, 2 C-linkage functions returning C++ types) for 4.4; qmllint baseline 94 -> 170
+  only because Quickshell 0.3.2 was built against Qt 6.12.0 and the system has 6.12.1 (Quickshell.Hyprland doesn't
+  resolve in qmllint; qs warns at start): lower it again once Quickshell is rebuilt.

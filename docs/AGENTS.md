@@ -67,6 +67,7 @@ directly, on real hardware.
 - Locale: Europe/Bucharest, en_US.UTF-8 with ro_RO formats, `us` keymap, fish shell.
 - Desktop defaults the user chose: click to focus with scroll following the pointer (follow_mouse 2), touchpad
   natural scrolling, 100% scale. Battery: `acpi -b` (in the base); the bar will use UPower.
+- Build/lint tools installed 2026-12-08: cmake, ninja, clang (clang-tidy), clazy, shellcheck.
 - Before VM tests: `sudo pacman -S qemu-desktop edk2-ovmf` (not in the base) and check KVM works.
 Previous machine (desktop PC, CachyOS + KDE, Ryzen 9 5950X, RTX 2080 Super, two 1440p monitors DP-2/DP-3) is no
 longer the work machine.
@@ -151,8 +152,8 @@ desktop/oblio-shell/       (since 2026-12-08: controls/ = primitives reading onl
                            GlassShape, Popover, ColorPicker, Avatar, Swatches, MenuEntry; settings/kit/ = rows, groups,
                            OptionRow/OptionList, SchemaPage, PartPage, DraftBanner; settings/bar|styles|edges = editors;
                            every file Bound + typed: follow docs/CONVENTIONS.md)
-desktop/oblio-shell/       Quickshell shell -> ~/.config/oblio-shell, run as `qs -p ~/.config/oblio-shell` (oblio.qs
-                           in env.lua). `//@ pragma ShellId oblio` pins the state dir to by-shell/oblio (default id
+desktop/oblio-shell/       Quickshell shell -> ~/.config/oblio-shell, run as `env QML_IMPORT_PATH=~/.local/lib/oblio-core/qml
+                           qs -p ~/.config/oblio-shell` (oblio.qs in lib/oblio.lua; env keeps qs's cmdline `qs -p ...`). `//@ pragma ShellId oblio` pins the state dir to by-shell/oblio (default id
                            = md5 of the shell.qml path). Folders, imported as `import qs.<folder>` (singletons work):
                            services/ (Settings, Theme, Displays), controls/ (primitives: Theme + Icons only), surfaces/
                            (Overlay, Card, GlassShape, Popover, MenuEntry, ColorPicker, Swatches, Avatar: read services),
@@ -346,6 +347,18 @@ oblio-update (oblio-settings)  adds [oblio] to old pacman.confs, pacman -Syu, th
 docs/                      the working notes, public (history kept): AGENTS.md (this), TODO.md (current plan),
                            GLASS.md, DESKTOP.md, OBLIO-CORE.md, PRACTICES-C.md (the engineering standard), AUDIT.md
                            (desktop audit + the phased restructure plan: tick tasks there). README.md stays at the root
+desktop/core/              oblio-core (since 2026-12-08, Phase 3): C++ QML module Oblio.Core, ONE shared library (Qt
+                           makes the plugin static around a static backing lib); one folder per domain via
+                           add_subdirectory (user/ = UserInfo: passwd entry off the GUI thread, used by User.qml).
+                           D3: the shell needs it, no QML fallback. setup build_in = CMake (Ninja, Release, cmake
+                           --install into the stage) or make (glass); stamp qt6-base qt6-declarative quickshell;
+                           installed to ~/.local/lib/oblio-core/qml/Oblio/Core; a failed core build stops setup
+                           BEFORE config/shell files; a new core restarts the shell (also after --rebuild).
+                           autostart shows a Hyprland notice when the qmldir is missing. tools/core-check DIR = Debug
+                           + -Werror tests, then ASan/UBSan (tests/ QtTest, OBLIO_CORE_TESTS / OBLIO_CORE_SANITIZE).
+                           Lint gate builds core in its cache: qmllint resolves Oblio.Core, clang-tidy
+                           (desktop/core/.clang-tidy) + clazy + shellcheck gated. CI (desktop.yml job core, Arch
+                           container) builds and tests it; pack-and-sign needs it. Read docs/OBLIO-CORE.md first.
 desktop/glass/             oblio-glass Hyprland plugin (fork of hyprglass, BSD-3); see docs/GLASS.md 11c/11d. Lua og =
                            hl.plugin.oblio_glass: og.shapes(ns, {{x,y,w,h,radius,strength|full}}, style, monitor?) live,
                            og.style(name, preset) live (+ bumps scene generation so cached blur resamples), og.config.
@@ -534,6 +547,13 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
   `systemctl --user show-environment`. `--all` only adds: stale vars (old NVIDIA ones) survive re-logins.
 
 **Quickshell 0.3.2**
+- oblio-core facts (tested 2026-12-08): `//@ pragma Env QML_IMPORT_PATH=` takes $HOME/${HOME}/~ literally (only
+  absolute paths work), so the path lives in oblio.qs. `QFuture::then(this, ...)` lost the answer in 6 of 20 ASan runs:
+  publish through a QFutureWatcher member. clang-tidy/clazy reject Qt's GCC-only `-mno-direct-extern-access` (and still
+  exit 0): the lint tool strips it. clazy writes findings to stderr. Fresh core build ~4 s, ~700 MB peak at -j2.
+- After a Qt update the Quickshell package must be rebuilt too (it uses private Qt API): qs logs "built against Qt X
+  but the system has Y" at start (2026-12-08: built for 6.12.0, system 6.12.1; also breaks Quickshell.Hyprland in
+  qmllint). Update with oblio-update, not plain pacman -Syu: it rebuilds glass and core right after.
 - `Hyprland.toplevels.values` -> HyprlandToplevel (`address` without 0x, `workspace.name`, `activated`, `wayland`).
 - `toplevel.wayland.minimized = true` sends a minimize request -> Hyprland `window.minimize` event.
 - `DesktopEntries.byId(id)` / `heuristicLookup(appId)`, `entry.execute()`, `Quickshell.iconPath(name, fallback)`,

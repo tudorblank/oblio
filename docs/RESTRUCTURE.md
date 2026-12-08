@@ -126,9 +126,8 @@ After a crash or reboot: `journalctl -b -1` for the cause (2026-12-04 it was the
 Order and the tasks are in AUDIT.md section 3. Notes for each:
 - **Phase 3, oblio-core** (C++ module Oblio.Core): measure first (docs/MEASUREMENTS.md has the baseline). The build
   goes through setup's `build_component` (stamp: sources + `pacman -Q qt6-base qt6-declarative quickshell`), loaded
-  with `//@ pragma Env QML_IMPORT_PATH=...`; D3: no QML fallback, a failed build keeps the last good one. cmake is not
-  installed on the laptop: the user installs `cmake` (and `ninja`) first. Start with 3.0 (skeleton + tests + sanitizer
-  build + clang-tidy/clazy in the lint gate: the user installs `clang clazy shellcheck`), then lanes per domain (files
+  through QML_IMPORT_PATH in oblio.qs; D3: no QML fallback, a failed build keeps the last good one. 3.0 is done
+  (2026-12-08; cmake, ninja, clang, clazy, shellcheck installed). One C++ build at a time (build lock). Then lanes per domain (files
   3.1, network + iwd agent 3.2, notifications + backlight 3.3/3.4). Each class replaces a QML service behind the same
   QML name, so views don't change. The network lane must never run real network actions: use a mock iwd on a private
   D-Bus or the Wi-Fi lab (AGENTS.md).

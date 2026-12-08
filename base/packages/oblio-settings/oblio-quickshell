@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Quickshell (Oblio's shell and login screen) uses Qt's private parts, so it has to be built for the
+# exact Qt that is installed. Distributions sometimes update Qt without rebuilding it; this builds it
+# again here, from Arch's own packaging for the installed version.
+#   oblio-quickshell check      0 = built for the installed Qt, 1 = not (says both), 2 = can't tell (says why)
+#   oblio-quickshell rebuild    builds and installs it again when check says 1
+#       --force                 even when check doesn't say 1
+#       --output DIR            leave the package in DIR instead of installing it
+#       --no-restart            don't restart Oblio's shell afterwards (oblio-update restarts it later)
+#   oblio-quickshell restart    restarts Oblio's shell when it still runs a Quickshell replaced since
+# The rebuilt package keeps the installed version, so pacman sees a reinstall: the next real update of
+# quickshell replaces it as usual. OBLIO_QUICKSHELL=<binary> checks another binary (tests).
+
+set -euo pipefail
+
+bin="${OBLIO_QUICKSHELL:-/usr/bin/quickshell}"
+packaging=https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell
+red='' bold='' off=''
+[[ ! -t 1 ]] || red=$'\e[1;31m' bold=$'\e[1m' off=$'\e[0m'
+msg() { printf '%s==>%s %s%s%s\n' "$red" "$off" "$bold" "$*" "$off"; }
+fail() { printf '%serror:%s %s\n' "$red" "$off" "$*" >&2; exit 1; }
+
+# the Qt version (X.Y.Z) of the installed qt6-base
+system_qt() {
+    local v
+    v="$(pacman -Q qt6-base 2>/dev/null)" || return 1
+    v="${v#* }" v="${v#*:}" v="${v%-*}"
+    [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] && echo "${BASH_REMATCH[0]}"
+}
+
+# the Qt version a quickshell binary was built for: Qt's version string (QT_VERSION_STR) is kept in it
+# as plain text, the one Quickshell compares with the running Qt at every start
+built_qt() {
+    local major="$2" found
+    found="$(LC_ALL=C tr -c '[:print:]' '\n' < "$1" | grep -xE "$major\.[0-9]+\.[0-9]+" | sort -u)" || true
+    [[ -n $found && $found != *$'\n'* ]] && echo "$found"
+}
+
+# compare BINARY: sets built, qt, why; returns 0 same, 1 different, 2 can't tell
+compare() {
+    built="" qt="" why=""
+    [[ -f $1 ]] || { why="Quickshell isn't installed"; return 2; }
+    qt="$(system_qt)" || { why="Qt (qt6-base) isn't installed"; return 2; }
+    built="$(built_qt "$1" "${qt%%.*}")" || { why="no single Qt version found in $1"; return 2; }
+    [[ $built == "$qt" ]] || return 1
+}
+
+check() {
+    local hook=0 rc=0
+    [[ ${1:-} == --hook ]] && hook=1
+    compare "$bin" || rc=$?
+    if ((hook)); then
+        ((rc != 1)) || printf '%swarning:%s Quickshell was built for Qt %s, Qt is now %s: run oblio-update (or oblio-quickshell rebuild)\n' \
+            "$red" "$off" "$built" "$qt"
+        return 0
+    fi
+    case $rc in
+        0) echo "Quickshell was built for Qt $qt, the installed one." ;;
+        1) echo "Quickshell was built for Qt $built, Qt is now $qt: it needs a rebuild (oblio-quickshell rebuild)." ;;
+        *) echo "Can't tell which Qt Quickshell was built for: $why." ;;
+    esac
+    return "$rc"
+}
+
+# Oblio's shell (as desktop/setup starts it) still running a quickshell binary that was replaced since
+restart() {
+    local cfg="${XDG_CONFIG_HOME:-$HOME/.config}" line pid stale=0
+    line="^qs -p '?$cfg/oblio-shell'?$"
+    for pid in $(pgrep -u "$EUID" -f "$line" || true); do
+        [[ /proc/$pid/exe -ef $bin ]] || stale=1
+    done
+    ((stale)) || return 0
+    if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || ! command -v hyprctl >/dev/null; then
+        echo "Oblio's shell still runs the old Quickshell: restart it with Super+Shift+R, or log in again."
+        return 0
+    fi
+    msg "Restarting Oblio's shell on the new Quickshell"
+    pkill -u "$EUID" -f "$line" || true
+    for _ in {1..30}; do
+        pgrep -u "$EUID" -f "$line" >/dev/null || break
+        sleep 0.1
+    done
+    if pgrep -u "$EUID" -f "$line" >/dev/null; then
+        echo "The old shell did not stop: restart it with Super+Shift+R." >&2
+        return 1
+    fi
+    # oblio.qs (env.lua): the one place that says how the shell starts
+    hyprctl dispatch 'function() hl.exec_cmd(oblio.qs) end' >/dev/null
+}
+
+rebuild() {
+    local force=0 out="" restart_after=1 rc=0
+    while (($#)); do
+        case $1 in
+            --force) force=1 ;;
+            --no-restart) restart_after=0 ;;
+            --output) out="${2:?--output needs a folder}"; shift ;;
+            *) usage ;;
+        esac
+        shift
+    done
+    [[ $EUID != 0 ]] || fail "run as your normal user, not root (it builds as you, then asks for sudo)"
+    [[ -z $out ]] || out="$(realpath -- "$out")"
+    [[ -z $out || -d $out ]] || fail "$out is not a folder"
+
+    local installed
+    installed="$(pacman -Q quickshell 2>/dev/null)" || return 0
+    installed="${installed#* }"
+    compare "$bin" || rc=$?
+    if ((rc == 0 && !force)); then
+        return 0
+    elif ((rc == 2 && !force)); then
+        fail "can't tell which Qt Quickshell was built for ($why); nothing was changed"
+    fi
+
+    # installed version [EPOCH:]PKGVER-PKGREL; CachyOS adds .N to Arch's pkgrel when it rebuilds
+    local epoch="" ver="${installed%-*}" rel="${installed##*-}" tags=() tag
+    if [[ $ver == *:* ]]; then epoch="${ver%%:*}" ver="${ver#*:}"; fi
+    tags=("${epoch:+$epoch-}$ver-$rel")
+    [[ $rel != *.* ]] || tags+=("${epoch:+$epoch-}$ver-${rel%%.*}")
+
+    local state="${XDG_STATE_HOME:-$HOME/.local/state}/oblio-quickshell" cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+    mkdir -p "$state" "$cache"
+    work="$(mktemp -d "$cache/oblio-quickshell.XXXXXX")"
+    trap 'rm -rf "$work"' EXIT
+
+    if [[ -n $built ]]; then
+        msg "Rebuilding Quickshell $installed for Qt $qt (it was built for Qt $built)"
+    else
+        msg "Rebuilding Quickshell $installed for Qt ${qt:-?}"
+    fi
+    # Arch's packaging (PKGBUILD) for that exact version, from Arch's own git server
+    local dir=""
+    for tag in "${tags[@]}"; do
+        if curl -fsSL --max-time 60 -o "$work/packaging.tar.gz" "$packaging/-/archive/$tag/quickshell-$tag.tar.gz" 2>/dev/null; then
+            dir="quickshell-$tag"
+            break
+        fi
+    done
+    [[ -n $dir ]] || fail "couldn't download Arch's packaging for quickshell ${tags[*]} (no connection, or Arch has no such version); nothing was changed"
+    if ! tar -tzf "$work/packaging.tar.gz" > "$work/list" 2>/dev/null || grep -qvE "^$dir/" "$work/list" \
+        || grep -qE '(^|/)\.\.(/|$)' "$work/list" || ! grep -qx "$dir/PKGBUILD" "$work/list"; then
+        fail "the download isn't quickshell's packaging; nothing was changed"
+    fi
+    tar -xzf "$work/packaging.tar.gz" -C "$work" --no-same-owner
+    cd "$work/$dir"
+
+    # the installed version exactly: Arch's own pkgrel would be older than CachyOS's (a downgrade that the
+    # next pacman -Syu undoes with the broken build)
+    sed -i "s/^pkgrel=.*/pkgrel=$rel/" PKGBUILD
+    makepkg --printsrcinfo > "$work/srcinfo" 2>/dev/null || fail "Arch's PKGBUILD for quickshell doesn't read; nothing was changed"
+    local got
+    got="$(awk -F' = ' '$1 == "\tepoch" { e = $2 ":" } $1 == "\tpkgver" { v = $2 } $1 == "\tpkgrel" { r = $2 } END { print e v "-" r }' "$work/srcinfo")"
+    [[ $got == "$installed" ]] || fail "Arch's packaging is for quickshell $got, not $installed; nothing was changed"
+
+    # what the build needs (makepkg's own tools too)
+    local needs=() missing=()
+    mapfile -t needs < <(awk -F' = ' '$1 ~ /^\t(depends|makedepends)$/ { print $2 }' "$work/srcinfo")
+    needs+=(base-devel)
+    mapfile -t missing < <(pacman -T "${needs[@]}" || true)
+    if ((${#missing[@]})); then
+        msg "Installing what the build needs: ${missing[*]}"
+        sudo pacman -S --needed --asdeps "${missing[@]}" || fail "the build tools weren't installed; nothing was changed"
+        mapfile -t missing < <(pacman -T "${needs[@]}" || true)
+        ((${#missing[@]} == 0)) || fail "still missing ${missing[*]}; nothing was changed"
+    fi
+
+    # makepkg checks the source against the PKGBUILD's sha256sums; two build jobs keep memory low
+    msg "Building (a few minutes; log: $state/build.log)"
+    if ! PKGDEST="$work/out" SRCDEST="$work/src" BUILDDIR="$work/build" LOGDEST="$work/log" \
+        CMAKE_BUILD_PARALLEL_LEVEL=2 MAKEFLAGS=-j2 nice -n 10 makepkg --noconfirm --nocolor > "$state/build.log" 2>&1; then
+        tail -n 15 "$state/build.log" >&2
+        fail "the build failed (see $state/build.log); nothing was changed"
+    fi
+    local pkg="" f
+    for f in "$work"/out/quickshell-[0-9]*.pkg.tar.*; do
+        [[ $f == *.sig ]] || pkg="$f"
+    done
+    [[ -f $pkg ]] || fail "the build made no package; nothing was changed"
+
+    # the new binary must be built for the installed Qt before anything is installed
+    bsdtar -xOf "$pkg" usr/bin/quickshell > "$work/quickshell.new" 2>/dev/null || true
+    compare "$work/quickshell.new" || fail "the new build is for Qt ${built:-?}, not ${qt:-?}; nothing was changed"
+
+    if [[ -n $out ]]; then
+        cp -- "$pkg" "$out/"
+        echo "Built for Qt $qt: $out/${pkg##*/} (not installed)"
+        return 0
+    fi
+    msg "Installing the rebuilt Quickshell"
+    sudo pacman -U --noconfirm "$pkg" || fail "pacman didn't install it; the installed Quickshell is unchanged"
+    compare "$bin" || fail "installed, but Quickshell still doesn't match Qt (built ${built:-?}, Qt ${qt:-?})"
+    echo "Quickshell is now built for Qt $qt."
+    ((!restart_after)) || restart
+}
+
+usage() {
+    echo "usage: oblio-quickshell check [--hook] | rebuild [--force] [--output DIR] [--no-restart] | restart" >&2
+    exit 2
+}
+
+case ${1:-} in
+    check) shift; check "$@" ;;
+    rebuild) shift; rebuild "$@" ;;
+    restart) restart ;;
+    *) usage ;;
+esac

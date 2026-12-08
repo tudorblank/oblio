@@ -6,7 +6,7 @@ pkgrel=9
 pkgdesc='Oblio system configuration'
 arch=('any')
 license=('GPL-3.0-or-later')
-depends=('curl' 'fish' 'gnupg' 'limine-mkinitcpio-hook' 'mkinitcpio' 'oblio-keyring' 'python' 'snapper' 'systemd')
+depends=('curl' 'fish' 'gnupg' 'libarchive' 'limine-mkinitcpio-hook' 'mkinitcpio' 'oblio-keyring' 'procps-ng' 'python' 'snapper' 'systemd')
 backup=('etc/mkinitcpio.conf.d/05-oblio.conf'
         'etc/limine-entry-tool.d/oblio.conf'
         'etc/fish/functions/fish_prompt.fish'
@@ -24,7 +24,9 @@ source=('mkinitcpio.conf'
         'oblio-update'
         'fish_greeting.fish'
         'editor.sh'
-        'editor.fish')
+        'editor.fish'
+        'oblio-quickshell'
+        'oblio-quickshell.hook')
 
 sha256sums=('7a4df2ccfa249f33c6269d84583639e80ea6fd6a3ead9f09c75fe6c87312367c'
             '9286a80166d3427f962c0714d4e5104d40a844aedade8f393c1213e909513955'
@@ -39,7 +41,9 @@ sha256sums=('7a4df2ccfa249f33c6269d84583639e80ea6fd6a3ead9f09c75fe6c87312367c'
             '73d8ce1d604286f5fe88e10405e27fb5c6db3a1a171fe39ad26b2dd6948ba22a'
             '8ce904da5c07e233ced3cf0cecb9e8b89533ca77277553b0c70c57dad95285d6'
             'e5fad2be2cccc9705828f4a11a34cc6e456a1da210d0093ca4db95395162f0d5'
-            'b774a5a0a7f9ae4c7e4317ae31b73fce73a6d1b38c9c9642c536533c6cf826c0')
+            'b774a5a0a7f9ae4c7e4317ae31b73fce73a6d1b38c9c9642c536533c6cf826c0'
+            '7bc6daf348173f40449f6ed15e4a86344c49175febac66f630ee69121e77f85f'
+            'b4886e92fada07efb0aecc02e5076544d6ca40df83d9677ee528efe92761222c')
 
 package() {
     install -Dm644 mkinitcpio.conf "$pkgdir/etc/mkinitcpio.conf.d/05-oblio.conf"
@@ -47,10 +51,11 @@ package() {
     install -Dm644 oblio-wired.network "$pkgdir/usr/lib/systemd/network/89-oblio-wired.network"
     install -Dm644 oblio-wireless.network "$pkgdir/usr/lib/systemd/network/89-oblio-wireless.network"
     install -Dm644 snapper-template "$pkgdir/usr/share/snapper/config-templates/oblio"
-    install -Dm755 oblio-snapshot oblio-desktop oblio-update -t "$pkgdir/usr/bin/"
+    install -Dm755 oblio-snapshot oblio-desktop oblio-update oblio-quickshell -t "$pkgdir/usr/bin/"
     install -Dm644 resolved.conf "$pkgdir/usr/lib/systemd/resolved.conf.d/oblio.conf"
     install -Dm644 paccache.conf "$pkgdir/usr/lib/systemd/system/paccache.service.d/oblio.conf"
     install -Dm644 fish_prompt.fish fish_greeting.fish -t "$pkgdir/etc/fish/functions/"
     install -Dm644 editor.sh "$pkgdir/etc/profile.d/oblio-editor.sh"
     install -Dm644 editor.fish "$pkgdir/usr/share/fish/vendor_conf.d/oblio-editor.fish"
+    install -Dm644 oblio-quickshell.hook "$pkgdir/usr/share/libalpm/hooks/oblio-quickshell.hook"
 }

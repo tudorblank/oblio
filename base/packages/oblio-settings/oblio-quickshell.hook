@@ -1,0 +1,14 @@
+# Quickshell must be built for the installed Qt: say so when an update leaves it built for another
+# (a hook can't rebuild it: pacman holds its lock)
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = qt6-base
+Target = qt6-declarative
+Target = quickshell
+
+[Action]
+Description = Checking that Quickshell matches Qt...
+When = PostTransaction
+Exec = /usr/bin/oblio-quickshell check --hook

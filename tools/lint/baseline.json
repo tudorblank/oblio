@@ -8,7 +8,7 @@
   "qmllint": {
    "available": true,
    "version": "qmllint 6.12.1",
-   "total": 170
+   "total": 94
   },
   "qs-rules": {
    "available": true,
@@ -65,11 +65,9 @@
   "clazy-standalone:-Wreturn-type-c-linkage": 2,
   "g++:-Wmissing-field-initializers": 12,
   "g++:-Wunused-parameter": 4,
-  "qmllint:import": 21,
   "qmllint:incompatible-type": 1,
   "qmllint:missing-property": 53,
-  "qmllint:unqualified": 63,
-  "qmllint:unresolved-type": 32,
+  "qmllint:unqualified": 40,
   "shellcheck:SC2011": 1,
   "shellcheck:SC2012": 1,
   "shellcheck:SC2015": 1,
@@ -199,79 +197,14 @@
   "desktop/greeter/shell.qml": {
    "qmllint:unqualified": 15
   },
-  "desktop/oblio-shell/bar/widgets/WindowTitle.qml": {
-   "qmllint:import": 2,
-   "qmllint:unqualified": 1,
-   "qmllint:unresolved-type": 8
-  },
-  "desktop/oblio-shell/bar/widgets/Workspaces.qml": {
-   "qmllint:import": 1,
-   "qmllint:unqualified": 2,
-   "qmllint:unresolved-type": 5
-  },
   "desktop/oblio-shell/desktop/DesktopIcon.qml": {
-   "qmllint:import": 2,
-   "qmllint:missing-property": 1,
-   "qmllint:unqualified": 1
-  },
-  "desktop/oblio-shell/desktop/DesktopWindow.qml": {
-   "qmllint:unqualified": 4
-  },
-  "desktop/oblio-shell/dock/Dock.qml": {
-   "qmllint:import": 2,
-   "qmllint:unresolved-type": 2
-  },
-  "desktop/oblio-shell/dock/DockItem.qml": {
-   "qmllint:unresolved-type": 2
-  },
-  "desktop/oblio-shell/dock/DockMenu.qml": {
-   "qmllint:import": 1,
-   "qmllint:unresolved-type": 4
-  },
-  "desktop/oblio-shell/dock/DockPreviews.qml": {
-   "qmllint:import": 1
-  },
-  "desktop/oblio-shell/dock/Genie.qml": {
-   "qmllint:import": 1,
-   "qmllint:unresolved-type": 2
-  },
-  "desktop/oblio-shell/edges/EdgePanel.qml": {
-   "qmllint:import": 3,
-   "qmllint:unqualified": 3,
-   "qmllint:unresolved-type": 1
+   "qmllint:missing-property": 1
   },
   "desktop/oblio-shell/notifications/Toasts.qml": {
-   "qmllint:import": 2,
-   "qmllint:missing-property": 3,
-   "qmllint:unqualified": 2
-  },
-  "desktop/oblio-shell/services/Apps.qml": {
-   "qmllint:import": 2
-  },
-  "desktop/oblio-shell/services/DockApps.qml": {
-   "qmllint:unresolved-type": 1
-  },
-  "desktop/oblio-shell/services/Hypr.qml": {
-   "qmllint:unqualified": 4,
-   "qmllint:unresolved-type": 1
-  },
-  "desktop/oblio-shell/services/Menus.qml": {
-   "qmllint:import": 3
+   "qmllint:missing-property": 3
   },
   "desktop/oblio-shell/services/Notifications.qml": {
    "qmllint:incompatible-type": 1
-  },
-  "desktop/oblio-shell/services/Space.qml": {
-   "qmllint:unqualified": 3,
-   "qmllint:unresolved-type": 1
-  },
-  "desktop/oblio-shell/services/Windows.qml": {
-   "qmllint:import": 1,
-   "qmllint:unqualified": 2,
-   "qmllint:unresolved-type": 5
-  },
-  "desktop/oblio-shell/surfaces/Overlay.qml": {
-   "qmllint:unqualified": 1
   },
   "tools/build-packages": {
    "shellcheck:SC2011": 1,
@@ -296,5 +229,5 @@
    "shellcheck:SC2174": 1
   }
  },
- "total": 352
+ "total": 276
 }

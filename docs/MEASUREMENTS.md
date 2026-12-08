@@ -435,6 +435,170 @@ The slow drag (15 moves 60 ms apart) did not run (a script error; not repeated).
   budget, so the slider frames drop to 41-50/s. On 2026-12-03 a style apply was debounced (restarted 40 ms timer: 1 apply per fast drag); now
   `stylesTimer` is started only when not running (16 ms), so a drag sends about 20 dispatches to Hyprland.
 
+### P3. 300 Desktop items and a growing download (nested) — CONFIRMED
+
+`s3.sh`, same as `dl3.sh`: 300 items made at once (250 text files, 50 pictures, 25 folders), 15 s idle, then a file
+growing by 64 KB every 50 ms for 20 s (`.part`, renamed at the end), watched for 30 s.
+
+| | Value | baseline |
+|---|---|---|
+| 300 items appear: full listings | 1, all 302 in `info` 393 ms after the burst started | 1, 363 ms |
+| qs RSS before / after the 300 icons (MiB) | 468 / 518 (+49) | 435 / 497 (+62) |
+| qs CPU, 10 s around the burst | 3.1 % | 4.5 % |
+| qs CPU idle with 300 items | 0.20 % | 0.40 % |
+| Download, 30 s: full re-listings | **26** (29 `gio monitor` lines) | 26 |
+| Download, 30 s: children seen | **111** (222 per minute): `xargs` 25, `gio` 23, `bash` 19, `sh` 15, `setpriv` 9, 12 unread, network 6, `mkdir`/`rm` 2 | 86 (172 per minute) |
+| Download, 30 s: system-wide forks + clones | 331 | 250 |
+| Download, 30 s: qs CPU / nested Hyprland CPU | 4.3 % / 0.1 % | 5.3 % / 0.17 % |
+| Download, 30 s: qs main-thread time | **1,252 ms** (48 ms per listing) | n/a |
+| Per listing, in JS: parse / apply | 9 ms / 21 ms (234 + 549 ms over the 26) | n/a |
+| Desktop window frames during the download | 35 | 37 |
+
+- Each listing is now a chain of about 4-5 processes (`setpriv` -> `bash` -> `setpriv` -> `xargs` -> `gio info`, since
+  the Phase 2 reader runs every child under `--pdeathsig`), against 2 (`sh`, `gio`) on 2026-12-03: more children for
+  the same 26 listings. Still one whole re-listing per change event.
+
+### P3b. File change -> icon (nested, 302 items present) — CONFIRMED (new)
+
+`s3b.sh`: one new file written on the Desktop, 10 runs 2.5 s apart; times from the write. Then one delete.
+
+| Step (10 runs) | min / mean / max |
+|---|---|
+| `gio monitor` reports it | 0 / 0.8 / 1 ms |
+| Listing starts (100 ms settle timer) | 101 / 102 / 103 ms |
+| New `info` (listing of 303 files done + parsed: 9-10 ms) | 280 / 282 / 284 ms |
+| Icon item created | 303 / 311 / 320 ms |
+| **First desktop frame showing it** | **305 / 314 / 327 ms** |
+
+- Delete: monitor +2 ms, listing +103 ms, `info` +285 ms, first frame (its fade starts) +326 ms.
+- Of the about 310 ms: 100 ms is the settle timer, about 170 ms the `gio info` of all 303 files in child processes,
+  about 30 ms JS (parse 9-10 ms, apply 17-23 ms) and the icon. An incremental reader (3.1: only the changed entry) would
+  remove the 170 ms listing and most of the 30 ms; the settle timer is a choice.
+
+### P4. Select all, 302 items (nested) — CONFIRMED
+
+`s4.sh`: a click on empty desktop, then Ctrl+A; 4 runs.
+
+| | Value (4 runs) | baseline |
+|---|---|---|
+| `selectAll()` + the bindings it triggers | 22-26 ms | 27-31 ms |
+| selectAll start -> first desktop frame | 36-40 ms | 50-55 ms |
+| Main-thread time, 2 s around it | 25-29 ms | n/a |
+| Frames | 2, 2 ms apart, none slow | 2, 2-4 ms apart |
+| qs CPU over the 2 s | 2.5 % | 2.5-3.5 % |
+
+### P8. Minimize and restore, empty Desktop vs 302 items (nested) — CONFIRMED
+
+`s8.sh`: an `alacritty` window (floating 600x300) through the worktree's windows Lua (`oblio.minimize` /
+`oblio.restore`), times from the dispatch to each channel message the shell took; 4 pairs each.
+
+| | Empty Desktop | 302 items | baseline (1 note) |
+|---|---|---|---|
+| Minimize: `leave` / `go` / `drop` | +5-6 / +43-54 / +240-266 ms | +5-6 / +42-46 / +254-258 ms | +5-6 / +62-92 / +274-305 ms |
+| Restore: `arrive` / `go` (with `keys`) / `drop` | +6 / +74-75 / +516-518 ms | +6-7 / +73-84 / +516-517 ms | +8 / +77-79 / +519-522 ms |
+| Genie frames in the flight | 62-67/s, max 18 ms between `go` and `drop` | same | about 60/s, max 19 ms |
+| Pauses outside the flight | 29-30 ms before `go`, 50 ms at `drop` (minimize); 50 ms waiting for `go` and at `drop` (restore) | same | 26-28 / 51 ms |
+| Main-thread time per pair | 41-50 ms | 46-57 ms | n/a |
+| qs / nested Hyprland CPU (3 s around a pair) | 3.0-3.3 % / 2.0-2.3 % | 3.7-4.0 % / 1.7-2.3 % | 6.7 % / 3.7 % |
+| Desktop window frames during a pair | 2-3 (no redraw of the icons) | 2-3 | n/a |
+
+- OBLIO-CORE step 0 item 1, nested: 302 icons cost about +0.5 points of qs CPU and +5 ms main-thread per pair;
+  timings and genie frames are the same. The desktop layer is not redrawn during the flight. In the nested session
+  there is no glass and no blur pass over the desktop layer, so the GPU side of the question (blending/sampling under
+  the window on the real screen) is NOT MEASURED here; live it needs the user's go-ahead (OBLIO-CORE step 0).
+
+### PN. Notifications: history of 100 and a burst of 20 (nested) — CONFIRMED (new)
+
+`sN.sh`. The private bus was checked first: `busctl --user status org.freedesktop.Notifications` -> the nested qs's
+pid. Do Not Disturb on, 100 `notify-send` (summary + a 90-character body, 7 app names), then DND off and a burst of
+20 (`-t 4000`).
+
+| | Value |
+|---|---|
+| Fill 100 (DND, no cards): wall / main-thread time | 2.5 s / 73 ms (0.7 ms per notification) |
+| `record()` per notification (its JS turn, incl. the save) | 0.5 ms mean, max 3 ms |
+| One history save: `JSON.stringify` of 100 entries + `FileView.setText` | **0.4 ms** stringify (39 ms per 100), 0.5 ms with the write (10 ms per 20) |
+| notifications.json size, 100 entries | 24,498 bytes |
+| Load at startup: `JSON.parse` + the filter of 100 entries | **0.32 ms** (32 ms per 100) |
+| Burst of 20: sent in | 153 ms |
+| Burst of 20: main-thread time over 5 s | 166 ms (idle: 3.6 ms per 5 s) |
+| Burst of 20: `record()` turns | 46 ms in all, max 9 ms |
+| Burst of 20: qs CPU / nested Hyprland CPU (5 s) | 9.6 % / 3.4 % |
+| Toast window frames (4.2 s) | 252, 60/s, max 18 ms, none slow |
+
+- The history store costs well under a millisecond per save and per load at 100 entries. Of the burst's 166 ms of
+  main-thread time, 46 ms are `record()` (store included); the rest is the toast cards (creation, countdown at 60/s).
+
+### PB. Brightness poll (nested, reads the real `amdgpu_bl1`, no writes) — CONFIRMED (new)
+
+The nested shell sees the laptop's backlight (sysfs is shared), so the bar widget's 1 Hz read runs as it does live.
+Nothing was written (no scroll, no slider). A/B: the same copy with the poll timer switched off, each 60 s idle right
+after a fresh start.
+
+| 60 s idle | Poll on (1 Hz) | Poll off | Cost of the poll |
+|---|---|---|---|
+| qs main-thread time | 34.4-36.6 ms | 24.2 ms | about **11 ms per minute** (0.2 ms per read) |
+| qs CPU | 0.08 % | 0.05 % | 0.03 points |
+| qs context switches /s (whole process) | 9.1-10.3 | 2.9 | about **6 per second** |
+| Children | 0 | 0 | 0 (the read is in-process; `brightnessctl` only on a change) |
+
+- Live (P1): 0 brightness children in 10 minutes; the extra 6 context switches /s match the live qs's +7 /s since the
+  baseline. Writes (scroll/slider: `brightnessctl` each, throttled to one per 60 ms) were NOT MEASURED: they would
+  change the host's brightness.
+
+### PF. Fonts, user name, wallpaper gallery (nested) — CONFIRMED (new)
+
+`sF.sh` on a fresh qs: Settings > Appearance opened for the first time (`Fonts.load()`: two `fc-list`), then the
+Wallpaper page with 200 pictures (1920x1080 JPEG, 18 MB) in `~/Pictures/Wallpapers` (FolderListModel + Repeater).
+
+| | Value |
+|---|---|
+| Appearance first open: call -> first frame | 80 ms |
+| Appearance first open: main-thread time over 3 s | 47 ms |
+| `Fonts.load()` -> both lists in | 36 ms wall (two `fc-list`, 8-9 ms each by hand); JS 7 ms (159 families) + 1 ms (46 mono) |
+| `getent passwd` at startup | +339 -> +418 ms after qs start, one-line parse |
+| Wallpaper page, 200 pictures, first open: call -> first frame | 78 ms (then one 48 ms frame) |
+| Wallpaper page first open: main-thread time over 5 s | 66 ms |
+| Wallpaper page: qs RSS before -> open -> closed (MiB) | 429 -> **556** -> 501 (+127 open, **+72 kept**) |
+| Wallpaper page second open: main / all threads over 6 s | 14 ms / 202 ms (the pictures decoded again) |
+| Wallpaper page second open: RSS open -> closed (MiB) | 559 -> 512 |
+
+- The gallery makes all 200 thumbnails at once (a Repeater in a Grid, every picture decoded at twice the tile width
+  on the image threads), visible or not; about +127 MiB while open and +72 MiB that stays. An image folder model with
+  only visible tiles (3.8 `ImageFolderModel`, or a GridView) is where that memory goes; the main thread is not the cost.
+
+### P2. Network popup (nested; actions blocked) — CONFIRMED
+
+`s2.sh`, as `net2.sh`: 30 s closed (bar widget only), then the popup opened by a click on the bar icon and 30 s open
+(its one scan blocked, logged), closed with `qs ipc call menus close`. No row touched.
+
+| | Closed | baseline | Open | baseline |
+|---|---|---|---|---|
+| Poll timer (code) | 6 s | 6 s | 2.5 s | 2.5 s |
+| Commands per minute (code) | 30 | 30 | 72 (+1 scan per open) | 72 |
+| Children seen in 30 s | 7 | 11 | 20 | 17 |
+| System-wide forks + clones in 30 s | 32-42 | 32 | 54-63 | 74 |
+| qs CPU (30 s mean) | 0.10 % | 0.10 % | 0.17 % | 0.20 % |
+| qs main-thread time per 30 s | 18 ms | n/a | 36 ms | n/a |
+| qs RSS (MiB) | 410.5 | 452 | 426.8 | 460 |
+
+- Unchanged since the baseline: 3 processes per tick whether the popup is open or not. The cost is the process
+  churn (forks, wakeups, 30-72 short processes a minute) more than CPU.
+
+### P11. 20 shell reloads (nested) — CONFIRMED
+
+`s11.sh`: 20 live reloads (an in-place edit of the copy's `shell.qml`, 6 s apart), after each one:
+
+| | Start | After 20 | Per reload | baseline per reload |
+|---|---|---|---|---|
+| RSS | 433,328 kB | 478,624 kB | +40 MB at the first, then about +0.25 MB (noisy, 464-480 MB) | about +1 MB |
+| Open fds | 71 | 71 | **flat** | +1 (Quickshell's `vfs/.../tooling.lock`) |
+| Threads | 69 | 69 | flat | flat |
+| Child processes | 2 (`gio` monitors) | 2 | flat | flat |
+
+- The baseline's +1 fd per reload (Q-1) did not show here. One difference: the session has its own
+  `XDG_RUNTIME_DIR`, so the shell's vfs folder is fresh; whether that is why is NOT TESTED.
+
 ## Other measured facts
 
 - Backlight changes are announced (2026-12-03, `brightnessctl -d amdgpu_bl1 s 1%+`, then back to the exact raw

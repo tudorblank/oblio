@@ -179,6 +179,10 @@ private Q_SLOTS:
             sawInvalid |= m_folder->index(i).data(DesktopFolder::role(DesktopFolder::Role::DisplayRole)).toString().contains(u"invalid encoding"_s);
         }
         QVERIFY(sawInvalid);
+        // a line break never reaches the shown name
+        for (int i = 0; i < m_folder->rowCount(); ++i) {
+            QVERIFY(!m_folder->index(i).data(DesktopFolder::role(DesktopFolder::Role::DisplayRole)).toString().contains(u'\n'));
+        }
         // (QTemporaryDir can't remove a name that isn't valid UTF-8)
         for (const QByteArray &name : names) {
             QCOMPARE(::unlink((QFile::encodeName(dir()) + '/' + name).constData()), 0);

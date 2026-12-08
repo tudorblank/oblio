@@ -114,7 +114,8 @@ FileEntry fromInfo(GFile *file, GFileInfo *info, const QString &thumbnailDir)
     e.path = QFile::decodeName(path.get());
     e.uri = Gio::text(uri.get());
     e.name = QFile::decodeName(e.rawName);
-    e.display = Gio::text(g_file_info_get_display_name(info));
+    // a line break shows as ↵ (as gio prints it): a crafted name can't fake a second line under the icon
+    e.display = Gio::text(g_file_info_get_display_name(info)).replace(u"\r\n"_s, u" ↵ "_s).replace(u'\n', u" ↵ "_s).replace(u'\r', u" ↵ "_s);
     e.hidden = g_file_info_get_is_hidden(info) != FALSE;
     e.isDir = g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY;
     e.size = g_file_info_get_size(info);

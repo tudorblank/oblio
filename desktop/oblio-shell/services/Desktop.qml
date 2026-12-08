@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The desktop's files: the Desktop folder (XDG, services/Paths.qml), all from GIO, the same as Files
-// sees them: gio monitor reports every change in the folder (a file's contents too), then one gio
-// info reads every file: name, hidden, modified, icon names, kind and the thumbnail Files made, if
-// any. Pictures without one are drawn themselves; videos get one made here (ffmpegthumbnailer,
-// into the shell's cache: GLib takes the ones it writes for the shared cache as invalid).
-// Launchers (.desktop) show their own name and icon. Drawn by desktop/DesktopWindow.qml, one per
-// screen.
+// The desktop's files: the Desktop folder (XDG, UserDirs), read and watched by oblio-core's DesktopFolder (GIO, the
+// same as Files sees it: names, hidden, modified, icon names, kind, the thumbnail Files made or, for videos, one
+// made here; launchers' own names and icons). Files are changed by FileOps (one job queue, part folders), opened by
+// Launch, and go through the clipboard with FileClipboard. Drawn by desktop/DesktopWindow.qml, one per screen.
 // Where each icon is: a position per screen and file name, kept in desktop.json (statePath), in
 // pixels from the top left of the screen's free area. Placement "free" keeps any spot, "grid" snaps
 // to cells; a new file takes the first free cell, top to bottom, then the next column. "Keep
@@ -18,6 +15,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Oblio.Core
 
 Singleton {
     id: root
@@ -25,31 +23,35 @@ Singleton {
     // var properties: maps by path, screen or name, plain objects, or JS arrays of paths (ScriptModel takes
     // no typed list)
     readonly property string home: Quickshell.env("HOME")
-    // a Desktop folder that is home itself means there is none
-    property string folder: ""
+    // a Desktop folder that is home itself means there is none (UserDirs gives "")
+    readonly property string folder: UserDirs.desktop
     readonly property bool enabled: option("enabled")
     onFolderChanged: restart()
-    onEnabledChanged: restart()
-    // the folder is watched only while there are icons to show; work still running for the one
-    // before (an older generation) is ignored when it ends
-    property int generation: 0
+    // what was shown and chosen for the folder before goes; its saved spots are kept by folder
     function restart(): void {
-        generation++
-        look.stop()
-        rewatch.stop()
-        leave.stop()
-        monitor.running = false
-        parentMonitor.running = false
-        reader.again = false
-        thumbnailer.again = false
-        thumbnailer.running = false
         info = ({})
         leaving = ({})
-        made = ({})
-        making = ({})
+        selection = ({})
         listed = false
         usePositions()
-        if (folder && enabled) watch()
+        if (folder) FileOps.sweep(folder)
+    }
+    Component.onCompleted: restart()
+
+    // the folder's files (rows only after a whole listing; then one by one)
+    DesktopFolder {
+        id: dir
+        path: root.folder
+        active: root.enabled
+        // a file that went stays this long (its icon fades)
+        removeDelay: Theme.ms(300)
+        thumbnailDir: Quickshell.cachePath("thumbnails")
+        onRenamed: (from, to) => root.renamedFile(from, to)
+        onChanged: paths => root.sync(paths)
+        onStatusChanged: {
+            root.listed = dir.status === DesktopFolder.Ready
+            if (dir.status === DesktopFolder.Failed) console.warn(`Desktop: ${root.folder} can't be read: ${dir.error}`)
+        }
     }
 
     function option(key: string): var { return Parts.option("desktop", key) }
@@ -73,9 +75,52 @@ Singleton {
         font.weight: Font.Medium
     }
 
-    // by path: name, display (the name as shown), uri, isDir, hidden, exec (can be run), trusted, size, modified (seconds), icons (theme
-    // names, most specific first), type (content type), thumb (a valid thumbnail file)
+    // by path: name, display (the name as shown), uri, isDir, hidden, exec (can be run), trusted, size, modified (usec),
+    // icons (theme names, most specific first), type (content type), thumb (a valid thumbnail file), launcher ({ name,
+    // nameKey, icon, takesFiles, link } for a .desktop that is one)
     property var info: ({})
+    // a whole listing is in: only then do the spots of files that are gone go
+    property bool listed: false
+    // the folder's changes into info: what went fades where it was (not a rename), what came back stops leaving
+    function sync(changed: var): void {
+        const next = Object.assign({}, info), left = Object.assign({}, leaving)
+        for (const p of changed) {
+            const f = dir.get(p)
+            if (f.path && !f.gone) {
+                next[p] = f
+                delete left[p]
+                continue
+            }
+            if (info[p] && placed[p] && started && !isQuiet(p))
+                left[p] = { info: info[p], at: placed[p], picture: picture(p) }
+            else if (!f.path) delete left[p]
+            delete next[p]
+        }
+        leaving = left
+        info = next
+    }
+    // renamed (here or by any app): its spot and selection go with it, and it doesn't fade
+    function renamedFile(from: string, to: string): void {
+        const a = from.slice(from.lastIndexOf("/") + 1), b = to.slice(to.lastIndexOf("/") + 1)
+        const until = Date.now() + 10000
+        quiet = Object.assign({}, quiet, { [from]: until, [to]: until })
+        const pos = JSON.parse(JSON.stringify(positions))
+        let moved = false
+        for (const s in pos) if (pos[s][a]) {
+            pos[s][b] = pos[s][a]
+            delete pos[s][a]
+            moved = true
+        }
+        if (moved) save(pos)
+        if (selection[from]) {
+            const sel = Object.assign({}, selection, { [to]: true })
+            delete sel[from]
+            selection = sel
+        }
+        if (anchor === from) anchor = to
+        if (cursor === from) cursor = to
+        if (renaming === from) renaming = to
+    }
     // the paths shown, folders first, then by name
     readonly property var paths: {
         const showHidden = option("hidden")
@@ -191,17 +236,11 @@ Singleton {
     property var borrowed: ({})
     // icons that come and go fade, except at the start and when renamed (quiet: path -> until)
     property bool started: false
+    // (by path: { info, at, picture }: what it showed, its file is gone)
     property var leaving: ({})
+    onLeavingChanged: relayout()
     property var quiet: ({})
     function isQuiet(path: string): bool { return (quiet[path] ?? 0) > Date.now() }
-    Timer {
-        id: leave
-        interval: Theme.ms(300)
-        onTriggered: {
-            root.leaving = ({})
-            root.relayout()
-        }
-    }
     // a screen whose window never reports (a mirrored output?) doesn't keep icons off the others
     property bool waited: false
     Timer {
@@ -319,9 +358,6 @@ Singleton {
         const sel = {}
         for (const p of paths) if (selection[p]) sel[p] = true
         if (Object.keys(sel).length !== Object.keys(selection).length) selection = sel
-        const kept = {}
-        for (const p in launchers) if (info[p] || leaving[p]) kept[p] = launchers[p]
-        if (Object.keys(kept).length !== Object.keys(launchers).length) launchers = kept
         const fresh = folder + "/" + renameNext
         if (renameNext && info[fresh]) {
             renameNext = ""
@@ -428,28 +464,62 @@ Singleton {
 
     // the desktop's menus and questions (desktop/DesktopMenu.qml): a menu { screen, x, y (in the
     // screen), paths (none: the desktop's own), at (a spot there: new folder, paste) }; a question:
-    // "launch" an untrusted launcher, "erase" files for good
+    // "launch" an untrusted launcher, "erase" files for good, "open" many at once
     signal menuAsked(var where)
     signal asked(string what, list<string> paths)
     function tell(title: string, body: string): void {
         Notifications.post({ app: "Desktop", icon: "dialog-warning", summary: title, body, transient: true })
     }
-    // runs a file action; when it fails, says so (title: what couldn't be done)
-    function act(title: string, cmd: list<string>): void {
-        const p = job.createObject(root, { failure: title, command: ["sh", "-c", '"$@" >/dev/null 2>&1; exit $?', "sh"].concat(cmd) })
-        p.running = true
+    function nameOf(path: string): string { return info[path]?.display ?? path.slice(path.lastIndexOf("/") + 1) }
+
+    // file jobs (FileOps) by id: { failure (what couldn't be done), spots (by source: where it lands
+    // on the desktop), at + renames (a new folder), done (called when all went well), path + andRun (trust) }
+    property var jobs: ({})
+    function job(id: int, what: var): void {
+        if (id > 0) jobs = Object.assign({}, jobs, { [id]: what })
     }
-    // one file action. sh doesn't exec the command (the exit after it), so a shell reload kills only
-    // the sh: the action itself still finishes, only its failure notice is lost
-    Component {
-        id: job
-        Process {
-            id: proc
-            property string failure
-            onExited: code => {
-                if (code !== 0) root.tell(proc.failure, "It may be in use, or you can't change it there")
-                proc.destroy()
+    // it's running (no longer queued: a reload stops it rather than carrying it on)
+    function jobStarted(id: int): void {
+        const j = jobs[id]
+        if (j && !j.started) jobs = Object.assign({}, jobs, { [id]: Object.assign({}, j, { started: true }) })
+    }
+    Connections {
+        target: FileOps
+        function onPlaced(id: int, source: string, target: string): void {
+            const j = root.jobs[id]
+            if (!j) return
+            root.jobStarted(id)
+            const name = target.slice(target.lastIndexOf("/") + 1)
+            if (!root.inFolder(target)) return
+            const at = j.spots?.[source] ?? j.at
+            if (at) root.expect(name, at)
+            if (j.renames) root.renameNext = name
+        }
+        function onProgress(id: int, done: real, total: real): void {
+            root.jobStarted(id)
+        }
+        function onFinished(id: int, kind: var, ok: bool, failed: list<string>, message: string): void {
+            const j = root.jobs[id]
+            if (!j) return
+            const rest = Object.assign({}, root.jobs)
+            delete rest[id]
+            root.jobs = rest
+            if (!ok) {
+                const n = failed.length > 1 ? ` and ${failed.length - 1} more` : ""
+                root.tell(j.failure.replace("%1", root.nameOf(failed[0] ?? "")) + n, message || "It may be in use, or you can't change it there")
             }
+            if (j.path) dir.refresh(j.path)
+            if (j.andRun) Launch.launch(j.path, [], Launch.Confirmed)
+            if (ok && j.done) j.done()
+        }
+    }
+    Connections {
+        target: Launch
+        function onFailed(action: var, subject: string, message: string): void {
+            const what = action === Launch.ShowInFiles ? "Couldn't show it in Files"
+                       : action === Launch.Run ? `Couldn't start “${subject}”`
+                       : `Couldn't open “${root.nameOf(subject)}”`
+            root.tell(what, message)
         }
     }
 
@@ -457,79 +527,48 @@ Singleton {
     // more than ten at once asks first (sure: asked already)
     function open(list: list<string>, sure: bool): void {
         if (!sure && list.length > 10) return asked("open", list)
+        const files = []
         for (const p of list) {
             const f = info[p]
             if (!f) continue
             if (f.isDir) runApp(Settings.opts.fileManager, [p], "", "Couldn't open the folder")
             else if (isLauncher(p)) launch(p)
-            else Quickshell.execDetached(["gio", "open", p])
+            else files.push(p)
         }
+        if (files.length) Launch.open(files)
     }
     // a launcher runs only when trusted (else it asks first)
     function launch(path: string): void {
-        if (trusted(path)) run(path)
+        if (trusted(path)) Launch.launch(path, [], Launch.Checked)
         else asked("launch", [path])
     }
-    function run(path: string): void { Quickshell.execDetached(["gio", "launch", path]) }
     // trusted: executable and marked trusted (metadata::trusted, as GNOME's desktop), set only here
     // by "Allow Launching"; files from archives or downloads never have the mark. andRun: the user
     // said "Trust and Run", so it runs once even if the mark can't be set
     function trusted(path: string): bool { return isLauncher(path) && info[path]?.trusted === true }
-    function trust(path: string, on: bool, andRun: bool): void {
-        if (truster.running) return
-        truster.path = path
-        truster.andRun = andRun === true
-        truster.command = on ? ["sh", "-c", 'chmod +x -- "$1" && gio set -- "$1" metadata::trusted true', "sh", path]
-                             : ["gio", "set", "--", path, "metadata::trusted", "false"]
-        truster.running = true
+    function trust(path: string, on: bool, andRun: var): void {   // var: andRun may be left out
+        job(FileOps.setTrusted(path, on), { failure: "Couldn't change “%1”", path, andRun: andRun === true })
     }
-    Process {
-        id: truster
-        property string path: ""
-        property bool andRun: false
-        onExited: code => {
-            if (code !== 0) root.tell(`Couldn't change “${root.label(path)}”`, "It may be in use, or you can't change it there")
-            if (andRun) root.run(path)
-            // the mark isn't seen by the folder's watch
-            look.restart()
-        }
-    }
-    // with an app, by its desktop entry id (from gio mime)
-    function openWith(list: list<string>, app: string): void {
-        Quickshell.execDetached(["sh", "-c", 'app=$1; shift; IFS=:; for d in "${XDG_DATA_HOME:-$HOME/.local/share}" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do [ -f "$d/applications/$app" ] && exec gio launch "$d/applications/$app" "$@"; done', "sh", app].concat(list))
-    }
-    function showInFiles(list: list<string>): void {
-        Quickshell.execDetached(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
-            "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems",
-            "[" + list.map(p => JSON.stringify(info[p]?.uri ?? "file://" + p)).join(", ") + "]", ""])
-    }
+    // with an app, by its desktop entry id
+    function openWith(list: list<string>, app: string): void { Launch.openWith(app, list) }
+    function appsFor(type: string): var { return Launch.appsFor(type) }
+    function showInFiles(list: list<string>): void { Launch.showInFiles(list) }
     // an app chosen in Settings (a desktop entry id: terminal, fileManager) by its own command
     // (field codes dropped), with args, in a folder ("": the shell's)
     function runApp(id: string, args: list<string>, dir: string, failure: string): void {
         const command = Array.from(Apps.command(id))
         if (!command.length) return tell(failure, `No app “${id}” is installed`)
-        Quickshell.execDetached(dir ? { command: command.concat(args), workingDirectory: dir } : command.concat(args))
+        Launch.run(command.concat(args), dir)
     }
     function terminalHere(): void { runApp(Settings.opts.terminal, [], root.folder, "Couldn't open a terminal") }
 
     // only what's in the Desktop folder; erase: for good (after asking)
     function trash(list: list<string>): void {
-        const l = list.filter(inFolder)
-        if (l.length) act("Couldn't move to the Trash", ["gio", "trash", "--"].concat(l))
+        job(FileOps.trash(list.filter(inFolder), folder), { failure: "Couldn't move “%1” to the Trash" })
     }
     function erase(list: list<string>): void {
-        const l = list.filter(inFolder)
-        if (l.length) act("Couldn't delete everything", ["rm", "-rf", "--"].concat(l))
+        job(FileOps.erase(list.filter(inFolder), folder), { failure: "Couldn't delete “%1”" })
     }
-
-    // a name no file on the desktop has: "name (2).ext", like Files
-    function freeName(name: string, isDir: bool, taken: var): string {
-        if (!taken.has(name)) return name
-        const dot = isDir ? -1 : name.lastIndexOf(".")
-        const base = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : ""
-        for (let i = 2; ; i++) if (!taken.has(`${base} (${i})${ext}`)) return `${base} (${i})${ext}`
-    }
-    function names(): var { return new Set(Object.values(info).map(f => f.name)) }
 
     // the icon being renamed in place, and a new folder's name to rename once it shows
     property string renaming: ""
@@ -539,165 +578,78 @@ Singleton {
         const f = info[path]
         name = String(name).replace(/[\r\n]+/g, " ").trim()
         // a launcher keeps its file and gets a new name inside (the one it shows)
-        if (f && name && trusted(path) && launchers[path]) {
-            if (name !== launchers[path].name) setName(path, launchers[path].nameKey, name)
+        const e = entry(path)
+        if (f && name && e) {
+            if (name !== e.name) job(FileOps.setLauncherName(path, e.nameKey, name), { failure: "Couldn't rename “%1”" })
             return
         }
         if (!f || !name || name === f.name) return
         if (name.includes("/") || name === "." || name === "..") return tell(`Can't rename “${f.name}”`, "A name can't have / in it")
-        if (names().has(name)) return tell(`Can't rename “${f.name}”`, `There's already a “${name}” on the desktop`)
-        if (placed[path]) expect(name, placed[path])
-        const until = Date.now() + 10000
-        quiet = Object.assign({}, quiet, { [path]: until, [folder + "/" + name]: until })
-        selection = { [folder + "/" + name]: true }
-        anchor = folder + "/" + name
-        act(`Couldn't rename “${f.name}”`, ["gio", "rename", "--", path, name])
+        if (info[folder + "/" + name]) return tell(`Can't rename “${f.name}”`, `There's already a “${name}” on the desktop`)
+        selection = { [path]: true }
+        anchor = path
+        job(FileOps.rename(path, name), { failure: "Couldn't rename “%1”" })
     }
     function newFolder(at: var): void {
-        const name = freeName("New Folder", true, names())
-        if (at) expect(name, at)
-        renameNext = name
-        act("Couldn't make a folder", ["mkdir", "--", folder + "/" + name])
+        job(FileOps.makeFolder(folder, "New Folder"), { failure: "Couldn't make a folder", at, renames: true })
     }
 
-    // copies or moves files into a folder (to; "" for the desktop) under free names; on the desktop
-    // they land on spots from at ({ screen, x, y }) on. Moving a file that's already there only
-    // moves its icon. done: called once every file got there
+    // copies or moves files into a folder (to; "" for the desktop) under free names (FileOps: "name
+    // (2).ext", like Files); on the desktop they land on spots from at ({ screen, x, y }) on. Moving a
+    // file that's already there only moves its icon. done: called once every file got there
     function transfer(list: list<string>, to: string, copy: bool, at: var, done: var): void {
-        const dest = to || folder, taken = names(), spots = at ? spotsNear(at, list.length) : []
-        const args = [], stay = []
+        const dest = to || folder, spots = at && !to ? spotsNear(at, list.length) : []
+        const send = [], stay = [], spotOf = {}
         list.forEach((src, i) => {
             if (src === dest || dest.startsWith(src + "/")) return
             if (!copy && src.slice(0, src.lastIndexOf("/")) === dest) {
                 if (!to && spots[i] && info[src]) stay.push({ path: src, at: spots[i] })
                 return
             }
-            let name = ""
-            if (!to) {
-                name = freeName(src.split("/").pop(), info[src]?.isDir ?? false, taken)
-                taken.add(name)
-                if (spots[i]) expect(name, spots[i])
-            }
-            args.push(src, dest, name)
+            send.push(src)
+            if (spots[i]) spotOf[src] = spots[i]
         })
         if (stay.length) place(stay.map(s => s.path), p => stay.find(s => s.path === p).at,
                                paths.filter(p => !stay.some(s => s.path === p)))
-        if (args.length) {
-            jobs = jobs.concat([{ args: [copy ? "copy" : "move"].concat(args), done }])
-            if (!mover.running) mover.next()
-        } else if (done) done()
+        if (send.length) job(copy ? FileOps.copy(send, dest) : FileOps.move(send, dest),
+                             { failure: "Couldn't copy or move “%1”", spots: spotOf, done, op: copy ? "copy" : "move", items: send, to: dest })
+        else if (done) done()
     }
-    property var jobs: []
-    // a shell reload stops the running one (said so, its hidden part folder goes) and the queued
-    // ones carry on in the new shell
-    // (as JSON: JS values don't outlive the old shell)
-    onJobsChanged: carried.queued = JSON.stringify(jobs.map(j => j.args))
+    // a shell reload stops the copy or move running (FileOps removes its part folder; said so) and
+    // the queued ones carry on in the new shell (as JSON: JS values don't outlive the old shell)
+    onJobsChanged: {
+        const moves = Object.values(jobs).filter(j => j.op)
+        carried.running = JSON.stringify(moves.filter(j => j.started).map(j => ({ op: j.op, items: j.items })))
+        carried.queued = JSON.stringify(moves.filter(j => !j.started).map(j => ({ op: j.op, items: j.items, to: j.to })))
+    }
     PersistentProperties {
         id: carried
         reloadableId: "desktopTransfers"
         property string queued: "[]"
-        property string running: ""
+        property string running: "[]"
         onReloaded: {
-            const stopped = running ? JSON.parse(running) : null, next = JSON.parse(queued)
-            running = ""
-            if (stopped) {
-                const srcs = stopped.filter((a, i) => i % 3 === 1)
-                console.warn(`Desktop: a shell reload stopped a ${stopped[0]} of ${srcs.join(", ")}`)
-                root.tell(`A ${stopped[0]} was stopped`, `${srcs.length} item${srcs.length === 1 ? "" : "s"}: some may not have arrived`)
-                Quickshell.execDetached(["sh", "-c", 'sleep 1; for d; do rm -rf -- "$d"/.oblio-part-*; done', "sh"].concat([...new Set(stopped.filter((a, i) => i % 3 === 2))]))
+            const stopped = JSON.parse(carried.running || "[]"), next = JSON.parse(carried.queued || "[]")
+            for (const s of stopped) {
+                console.warn(`Desktop: a shell reload stopped a ${s.op} of ${s.items.join(", ")}`)
+                root.tell(`A ${s.op} was stopped`, `${s.items.length} item${s.items.length === 1 ? "" : "s"}: some may not have arrived`)
             }
-            if (next.length) {
-                root.jobs = next.map(args => ({ args }))
-                mover.next()
-            }
-        }
-    }
-    Process {
-        id: mover
-        // each SRC DIR NAME: NAME (or the source's) made free in DIR the way Files does; prints what
-        // failed (and then exits 1). A copy (or a move to another disk) goes to a hidden folder in DIR
-        // first and is renamed into place, so a stopped one never leaves half a file under its name;
-        // everything ends with the shell
-        property var job: null
-        function next(): void {
-            if (!root.jobs.length) return
-            mover.job = root.jobs[0]
-            carried.running = JSON.stringify(mover.job.args)
-            mover.command = ["setpriv", "--pdeathsig", "TERM", "--", "sh", "-c", `op=$1 f=0 part= c=; shift
-tied() { setpriv --pdeathsig TERM -- "$@"; }
-trap '[ -n "$c" ] && kill "$c" 2>/dev/null && wait "$c"; [ -n "$part" ] && rm -rf -- "$part"; exit 143' TERM
-while [ $# -ge 3 ]; do
-    src=$1 dir=$2 name=\${3:-\${1##*/}}; shift 3
-    base=$name ext=
-    [ -d "$src" ] || case $name in ?*.*) base=\${name%.*}; ext=.\${name##*.} ;; esac
-    t=$dir/$name i=2
-    while [ -e "$t" ] || [ -L "$t" ]; do t="$dir/$base ($i)$ext"; i=$((i+1)); done
-    if [ "$op" = move ] && [ "$(stat -c %d -- "$src" 2>/dev/null)" = "$(stat -c %d -- "$dir")" ]; then
-        mv -T -- "$src" "$t" 2>/dev/null || { echo "\${src##*/}"; f=1; }
-    elif part=$(mktemp -d -p "$dir" .oblio-part-XXXXXX); then
-        tied cp -a -- "$src" "$part/x" 2>/dev/null & c=$!
-        wait "$c" && c= && mv -T -- "$part/x" "$t" && { [ "$op" = copy ] || rm -rf -- "$src"; } || { echo "\${src##*/}"; f=1; }
-        rm -rf -- "$part"; part= c=
-    else echo "\${src##*/}"; f=1; fi
-done
-exit $f`, "sh"].concat(mover.job.args)
-            root.jobs = root.jobs.slice(1)
-            mover.running = true
-        }
-        stdout: SplitParser { onRead: name => root.tell(`Couldn't copy or move “${name}”`, "It may be in use, or you can't write there") }
-        onExited: code => {
-            const done = mover.job?.done
-            mover.job = null
-            carried.running = ""
-            if (done && code === 0) done()
-            mover.next()
+            for (const n of next) root.transfer(n.items, n.to === root.folder ? "" : n.to, n.op === "copy", null, null)
         }
     }
 
-    // the clipboard, the way Files uses it: "copy" or "cut", then the files' URIs
+    // the clipboard, the way Files uses it: "copy" or "cut", then the files' URIs (and a uri-list, and
+    // the paths as text)
     function copy(list: list<string>, cut: bool): void {
-        if (!list.length) return
-        const text = (cut ? "cut" : "copy") + "\n" + list.map(p => info[p]?.uri ?? "file://" + p).join("\n")
-        Quickshell.execDetached(["sh", "-c", 'printf %s "$1" | wl-copy -t x-special/gnome-copied-files', "sh", text])
+        if (list.length) FileClipboard.setFiles(list.map(p => info[p]?.uri ?? Paths.toUrl(p)), cut ? FileClipboard.Cut : FileClipboard.Copy)
     }
     // files from the clipboard onto the desktop (at: where, else the first free cells); cut ones move
+    // and then leave the clipboard. Read only while the desktop holds the keys (a key or a click)
     function paste(at: var): void {
-        if (clip.running) return
-        clip.at = at ?? null
-        clip.generation = generation
-        clip.running = true
+        const uris = FileClipboard.files(), cut = FileClipboard.mode() === FileClipboard.Cut
+        const list = uris.map(pathOf).filter(p => p)
+        if (list.length) transfer(list, "", !cut, at ?? null, cut ? () => FileClipboard.clearIf(uris) : null)
     }
-    Process {
-        id: clip
-        property var at: null
-        property int generation: -1
-        command: ["setpriv", "--pdeathsig", "TERM", "--", "sh", "-c", "setpriv --pdeathsig TERM -- wl-paste -n -t x-special/gnome-copied-files 2>/dev/null || { echo copy; exec setpriv --pdeathsig TERM -- wl-paste -n -t text/uri-list 2>/dev/null; }"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (clip.generation !== root.generation) return
-                const lines = text.split(/\r?\n/).filter(l => l)
-                const op = lines.shift()
-                const list = lines.map(root.pathOf).filter(p => p)
-                if (!list.length) return
-                // cut ones leave the clipboard once they've moved
-                root.transfer(list, "", op !== "cut", clip.at, op === "cut" ? () => Quickshell.execDetached(["wl-copy", "--clear"]) : null)
-            }
-        }
-    }
-    // whether there are files to paste (asked when the desktop's menu opens)
-    property bool canPaste: false
-    function checkPaste(): void {
-        pasteCheck.generation = generation
-        pasteCheck.running = true
-    }
-    Process {
-        id: pasteCheck
-        property int generation: -1
-        command: ["setpriv", "--pdeathsig", "TERM", "--", "wl-paste", "--list-types"]
-        stdout: StdioCollector {
-            onStreamFinished: if (pasteCheck.generation === root.generation) root.canPaste = /^(x-special\/gnome-copied-files|text\/uri-list)$/m.test(text)
-        }
-    }
+    readonly property bool canPaste: FileClipboard.hasFiles
 
     // our own drags carry dragKey; dragging is what moves, the icon held, where it was held (dx, dy
     // from its cell's top left) and copy (Ctrl was down when it started)
@@ -770,7 +722,7 @@ exit $f`, "sh"].concat(mover.job.args)
         carryX = dx
         carryY = dy
         // a folder takes them; a trusted launcher whose app takes files opens them
-        const launches = over && trusted(over) && launchers[over]?.takesFiles
+        const launches = over && entry(over)?.takesFiles
         carryOver = over && info[over] && (info[over].isDir || launches) && !carryPaths[over] ? over : ""
         const h = placed[carry.held]
         if (placement !== "grid" || keepArranged !== "none" || carryOver || !h) {
@@ -786,12 +738,12 @@ exit $f`, "sh"].concat(mover.job.args)
         // (what it's over may be gone by now: then it lands)
         const c = carry, over = carryOver, dx = carryX, dy = carryY, h = c ? placed[c.held] : null
         const into = over !== "" && info[over]?.isDir === true
-        const runs = over !== "" && !into && trusted(over) && launchers[over]?.takesFiles === true
+        const runs = over !== "" && !into && entry(over)?.takesFiles === true
         landedInto = into
         carryStop()
         if (!c) return
         if (into) transfer(c.paths.filter(inFolder), over, c.copy)
-        else if (runs) Quickshell.execDetached(["gio", "launch", over].concat(c.paths))
+        else if (runs) Launch.launch(over, c.paths, Launch.Checked)
         else if (h) land(c.paths, c.held, c.screen, Math.round(h.x + dx), Math.round(h.y + dy))
     }
     // handed over to a real drag (it left the desktop): they go back where they were
@@ -886,230 +838,26 @@ exit $f`, "sh"].concat(mover.job.args)
         function arrange(key: string): void { root.arrange(key) }
     }
 
-    // thumbnails made here, by path
-    property var made: ({})
-
     // what to draw for a file: its picture ("" for none), else its icon
     // (with its modification time: a file changed under the same name shows its new picture)
     function picture(path: string): string {
         const i = info[path], v = "?v=" + (i?.modified ?? 0)
         if (i?.thumb) return Paths.toUrl(i.thumb) + v
         if (Paths.isImage(path, i?.type ?? "")) return Paths.toUrl(path) + v
-        return made[path] ? Paths.toUrl(made[path]) : ""
+        return ""
     }
     function icon(path: string): string {
         const i = info[path] ?? leaving[path]?.info
         return Apps.themed(i?.icons, i?.isDir ? "folder" : "text-x-generic")
     }
     function isLauncher(path: string): bool { return path.endsWith(".desktop") }
-    // launchers' own names and icons (by path; their icons read them), and what to call any file
-    property var launchers: ({})
-    function setLauncher(path: string, entry: var): void { launchers = Object.assign({}, launchers, { [path]: entry }) }
+    // a trusted launcher shows its own name ({ name, nameKey, icon, takesFiles, link }, or null)
+    function entry(path: string): var {
+        const i = info[path] ?? leaving[path]?.info
+        return i?.trusted ? i.launcher ?? null : null
+    }
     function label(path: string): string {
         const i = info[path] ?? leaving[path]?.info
-        return (i?.trusted && launchers[path]?.name) || i?.display || ""
+        return entry(path)?.name || i?.display || ""
     }
-    // the languages launchers are read in, most specific first ("ro_RO.UTF-8": ro_RO, ro)
-    readonly property list<string> languages: {
-        const l = (Quickshell.env("LC_ALL") || Quickshell.env("LC_MESSAGES") || Quickshell.env("LANG") || "").split(/[.@]/)[0]
-        return l && l !== "C" && l !== "POSIX" ? [l, l.split("_")[0]] : []
-    }
-    // a launcher's [Desktop Entry] name (in the user's language when it has one), the key it came
-    // from, its icon, and whether its command takes files (%f %F %u %U: without one GLib adds them
-    // anyway and most apps refuse them)
-    function launcher(text: string): var {
-        let group = "", icon = "", exec = ""
-        const names = {}
-        for (const line of String(text).split("\n")) {
-            const l = line.trim(), m = l.match(/^Name(\[([^\]]+)\])?=(.*)$/)
-            if (l.startsWith("[")) group = l
-            else if (group !== "[Desktop Entry]") continue
-            else if (m && names[m[2] ?? ""] === undefined) names[m[2] ?? ""] = m[3]
-            else if (l.startsWith("Icon=") && !icon) icon = l.slice(5)
-            else if (l.startsWith("Exec=") && !exec) exec = l.slice(5)
-        }
-        const lang = languages.find(k => names[k] !== undefined)
-        return { name: names[lang ?? ""] ?? "", nameKey: lang ? `Name[${lang}]` : "Name", icon, takesFiles: /%[fFuU]/.test(exec) }
-    }
-    // a launcher's name, written to a file beside it that then replaces it (its file keeps its name
-    // and mode; never half written)
-    function setName(path: string, key: string, name: string): void {
-        act(`Couldn't rename “${label(path)}”`, ["sh", "-c", `t=$(mktemp -p "\${1%/*}" .oblio-XXXXXX) || exit 1; K="$2" V="$3" awk '/^\\[/ { g = $0 == "[Desktop Entry]" } g && !done && index($0, ENVIRON["K"] "=") == 1 { print ENVIRON["K"] "=" ENVIRON["V"]; done = 1; next } { print }' "$1" > "$t" && chmod --reference="$1" -- "$t" && mv -f -- "$t" "$1"; s=$?; rm -f -- "$t"; exit $s`, "sh", path, key, name])
-    }
-
-    // any change in the folder: read it again, once things settle. Its parent too: a watch on a
-    // folder that doesn't exist yet, or was deleted and made again, never reports anything, so the
-    // folder showing up there starts a new one. Both end with the shell (it leaves them running
-    // otherwise)
-    function watch(): void {
-        monitor.command = ["setpriv", "--pdeathsig", "TERM", "--", "gio", "monitor", "-d", folder]
-        monitor.running = true
-        parentMonitor.command = ["setpriv", "--pdeathsig", "TERM", "--", "gio", "monitor", "-d", folder.slice(0, folder.lastIndexOf("/")) || "/"]
-        parentMonitor.running = true
-    }
-    Process {
-        id: monitor
-        stdout: SplitParser { onRead: look.restart() }
-        onStarted: look.restart()
-    }
-    Process {
-        id: parentMonitor
-        stdout: SplitParser {
-            onRead: line => {
-                if (line.includes(" " + root.folder + ": ") || line.endsWith(" " + root.folder)) rewatch.restart()
-            }
-        }
-    }
-    Timer {
-        id: rewatch
-        interval: 200
-        onTriggered: {
-            monitor.running = false
-            Qt.callLater(() => { if (root.folder && root.enabled) monitor.running = true })
-        }
-    }
-    Timer {
-        id: look
-        interval: 100
-        onTriggered: {
-            if (!root.folder || !root.enabled) return
-            if (reader.running) reader.again = true
-            else reader.read()
-        }
-    }
-    Process {
-        id: reader
-        property bool again: false
-        property int generation: -1
-        function read(): void {
-            reader.generation = root.generation
-            reader.running = true
-        }
-        onExited: if (reader.again) {
-            reader.again = false
-            if (root.folder && root.enabled) reader.read()
-        }
-        // ends with "#listed N STATUS" (N names, gio's status): only a whole listing lets spots of gone files go
-        command: ["setpriv", "--pdeathsig", "TERM", "--", "bash", "-c", 'shopt -s nullglob dotglob; cd -- "$1" || exit 3; a=$2; set -- *; s=0; [ $# -eq 0 ] || printf "%s\\0" "$@" | setpriv --pdeathsig TERM -- xargs -0 gio info -a "$a" -- 2>/dev/null || s=$?; echo "#listed $# $s"', "bash", root.folder,
-                  "standard::display-name,standard::is-hidden,standard::size,access::can-execute,standard::icon,standard::content-type,time::modified,thumbnail::path,thumbnail::is-valid,metadata::trusted"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (reader.generation !== root.generation) return
-                // a file's path and name come from its URI: gio prints names with \x escapes and puts
-                // a ↵ for a newline in its "local path"
-                const found = {}
-                let cur = null, uris = 0, end = null
-                for (const line of text.split("\n")) {
-                    if (line.startsWith("#listed ")) end = line.split(" ")
-                    else if (line.startsWith("uri: ")) {
-                        uris++
-                        const path = root.pathOf(line.slice(5))
-                        if (!root.inFolder(path)) {
-                            cur = null
-                            continue
-                        }
-                        const name = path.slice(path.lastIndexOf("/") + 1)
-                        found[path] = cur = { uri: line.slice(5), name, display: name, hidden: false, exec: false, size: 0, modified: 0, icons: [], type: "", thumb: "" }
-                    }
-                    else if (!cur) continue
-                    else if (line.startsWith("  standard::display-name: ")) cur.display = line.slice(26)
-                    else if (line === "  standard::is-hidden: TRUE") cur.hidden = true
-                    else if (line === "  access::can-execute: TRUE") cur.exec = true
-                    else if (line.startsWith("  standard::icon: ")) cur.icons = line.slice(18).split(", ")
-                    else if (line.startsWith("  standard::content-type: ")) cur.type = line.slice(26)
-                    else if (line.startsWith("  time::modified: ")) cur.modified = Number(line.slice(18))
-                    else if (line.startsWith("  standard::size: ")) cur.size = Number(line.slice(18))
-                    else if (line.startsWith("  thumbnail::path: ")) cur.thumbPath = line.slice(19)
-                    else if (line === "  thumbnail::is-valid: TRUE") cur.valid = true
-                    else if (line === "  metadata::trusted: true") cur.marked = true
-                }
-                for (const p in found) {
-                    const f = found[p]
-                    f.isDir = f.type === "inode/directory"
-                    f.trusted = f.exec && f.marked === true
-                    delete f.marked
-                    if (f.valid) f.thumb = f.thumbPath
-                    delete f.thumbPath
-                    delete f.valid
-                }
-                // what went fades where it was (a rename doesn't)
-                const went = Object.keys(root.info).filter(p => !found[p])
-                const gone = went.filter(p => root.placed[p] && !root.isQuiet(p))
-                // a renamed file's old name has left: no longer quiet
-                if (went.some(p => root.quiet[p] !== undefined)) {
-                    const q = Object.assign({}, root.quiet)
-                    for (const p of went) delete q[p]
-                    root.quiet = q
-                }
-                if (gone.length && root.started) {
-                    const l = Object.assign({}, root.leaving)
-                    // (with what it showed: its file, thumbnail and launcher are gone by now)
-                    for (const p of gone) l[p] = { info: root.info[p], at: root.placed[p], picture: root.picture(p) }
-                    root.leaving = l
-                    leave.restart()
-                }
-                root.listed = end !== null && end[2] === "0" && Number(end[1]) === uris
-                root.info = found
-                root.makeThumbnails()
-            }
-        }
-    }
-
-    // videos with no thumbnail: one made each, named by the file's URI and modification time, so a
-    // changed file gets a new one; ones no file needs any more go
-    readonly property string thumbDir: Quickshell.cachePath("thumbnails")
-    property var making: ({})
-    function makeThumbnails(): void {
-        const args = [], making = {}
-        for (const path in info) {
-            const f = info[path]
-            if (f.thumb || !f.type.startsWith("video/")) continue
-            const out = `${thumbDir}/${Qt.md5(f.uri)}-${f.modified}.png`
-            args.push(path, out)
-            making[out] = path
-        }
-        root.making = making
-        const made = {}
-        for (const p in root.made) if (making[root.made[p]] === p) made[p] = root.made[p]
-        root.made = made
-        if (thumbnailer.running) thumbnailer.again = true
-        else thumbnailer.start(args)
-    }
-    Process {
-        id: thumbnailer
-        property bool again: false
-        property int generation: -1
-        function start(a: list<string>): void {
-            thumbnailer.generation = root.generation
-            thumbnailer.command = ["setpriv", "--pdeathsig", "TERM", "--", "sh", "-c", `dir=$1; shift; mkdir -p "$dir"; keep=
-while [ $# -gt 1 ]; do
-    [ -s "$2" ] || { setpriv --pdeathsig TERM -- ffmpegthumbnailer -i "$1" -o "$2.part" -s 256 -c png >/dev/null 2>&1 && mv -f "$2.part" "$2"; } || rm -f "$2.part"
-    [ -s "$2" ] && echo "$2"
-    keep="$keep \${2##*/}"; shift 2
-done
-for f in "$dir"/*.png "$dir"/*.part; do case " $keep " in *" \${f##*/} "*) ;; *) rm -f "$f" ;; esac; done`, "sh", root.thumbDir].concat(a)
-            thumbnailer.running = true
-        }
-        stdout: SplitParser {
-            onRead: out => {
-                if (thumbnailer.generation !== root.generation) return
-                const path = root.making[out]
-                if (path) root.made = Object.assign({}, root.made, { [path]: out })
-            }
-        }
-        onExited: if (thumbnailer.again) {
-            thumbnailer.again = false
-            root.makeThumbnails()
-        }
-    }
-
-    // the folder, again whenever the user's folders change
-    property bool listed: false
-    FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || root.home + "/.config") + "/user-dirs.dirs"
-        watchChanges: true
-        onFileChanged: root.folder = Paths.desktop()
-    }
-    // after start, as the process it replaced did: restart() needs everything else in place
-    Component.onCompleted: Qt.callLater(() => root.folder = Paths.desktop())
 }

@@ -10,7 +10,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Window
-import Quickshell.Io
 import Quickshell.Hyprland
 import qs.services
 import qs.controls
@@ -108,14 +107,7 @@ Item {
     readonly property bool launcher: !cell.file.isDir && Desktop.isLauncher(cell.path)
     // an untrusted launcher shows its file's name and a plain icon (services/Desktop.qml trusted)
     readonly property bool trusted: cell.launcher && cell.file.trusted === true
-    readonly property var entry: cell.trusted ? Desktop.launchers[cell.path] ?? null : null   // var: the launcher's parsed map
-    FileView {
-        id: launcherFile
-        path: cell.trusted && !cell.leaving ? cell.path : ""
-        watchChanges: true
-        onFileChanged: launcherFile.reload()
-        onLoaded: Desktop.setLauncher(cell.path, Desktop.launcher(launcherFile.text()))
-    }
+    readonly property var entry: Desktop.entry(cell.path)   // var: the launcher's map, or null
 
     readonly property string picture: cell.launcher ? "" : cell.leaving ? Desktop.leaving[cell.path].picture : Desktop.picture(cell.path)
     // a picture that can't be read falls back to the icon

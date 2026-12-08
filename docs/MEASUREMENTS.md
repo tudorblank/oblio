@@ -552,6 +552,34 @@ touched. Release build of the core.
   MiB at the first (as P11), then about +0.4 MiB each; after every reload exactly 1 agent and 1 signal agent, on the
   new shell's connection.
 
+### After 3.3/3.4: notification store and backlight on oblio-core (nested, 2026-12-09, lane 3C) — CONFIRMED
+
+PN's and PB's method in one nested session (same HOME, Release core builds): before = the lane's base 704f1cf (its
+brightness write stubbed to a log line), after = the lane. Notifications only on the nested bus (its
+`org.freedesktop.Notifications` owner checked = the nested qs). The after shell read the real `amdgpu_bl1` (read only;
+its writes went to a mock logind on a private bus, the real value stayed 18611 throughout).
+
+| | Before | After |
+|---|---|---|
+| Fill 100 with DND on: main-thread time | 114-146 ms | **49-51 ms** |
+| Burst of 20: main-thread time over 5 s | 193-220 ms | **132-148 ms** |
+| Burst of 20: qs CPU (5 s) | 13.4-13.6 % | 8.6-8.8 % |
+| Burst of 20: history file writes (inotify `moved_to`) | 20 | **2** |
+| Idle 60 s with the brightness widget: main-thread time | 15.9-17.5 ms | **2.2-2.4 ms** |
+| Idle 60 s: qs context switches (all threads) | 423-481 (7-8 /s) | **41-49 (0.7-0.8 /s)** |
+| Fresh start, 12 s: RSS / threads / fds | 417-419 MiB / 69 / 63 | 419-420 MiB / 69 / 65 |
+
+- Notifications: the writes leave the main thread and a burst is one or two writes (100 ms delay); the main-thread gain
+  is larger than the 0.5 ms per save measured in PN because each save no longer stringifies 100 entries in JS. The
+  bell's list stays a JS array: a model would only replace the ScriptModel diff while the popup is open (not worth it).
+- Backlight: nothing polls; the value comes from udev events. fds +2 in the fake-folder run (a file watcher and the
+  test bus); the real-folder run has the same fd count as before (64).
+- Slider drag (fake folder + mock logind): one SetBrightness every 16 ms (6 calls in 81 ms), the last one the
+  slider's end value; a held key: one call per repeat (40 ms), nothing sent at the ends.
+- 10 live reloads, each right after a notification: RSS +50 MiB at the first (Q-1), then flat (500-510 MiB); fds 67 ->
+  69 at the first, then flat; threads back to 70 after the pool's idle expiry; 0 children; every "reload i" entry in
+  the file exactly once (the new shell's store makes the old one write first).
+
 ### P8. Minimize and restore, empty Desktop vs 302 items (nested) — CONFIRMED
 
 `s8.sh`: an `alacritty` window (floating 600x300) through the worktree's windows Lua (`oblio.minimize` /

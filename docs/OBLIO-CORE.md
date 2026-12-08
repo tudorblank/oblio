@@ -160,6 +160,42 @@ updated by removes/moves/inserts and per-role `dataChanged`, never a reset). ser
 - Enum values with the same name in two enums of one class (Connecting, NoDevice) clash in QML: Connectivity sets
   `RegisterEnumClassesUnscoped false`, so QML writes `Connectivity.Phase.Connecting`.
 
+### Notification store and backlight on oblio-core (3.3, 3.4, tested)
+`desktop/core/notifications/NotificationStore` (QML element) and `desktop/core/backlight/Backlight` (QML singleton);
+services/Notifications.qml and services/Brightness.qml keep their names and API.
+- **Only the store moved** (decided on PN's numbers): Notifications.qml keeps the server, cards, release policy, relinks
+  and the history as a JS array; a NotificationModel would only replace a 100-entry ScriptModel diff while the bell's
+  popup is open. The store: `load()` once (synchronous, the file is ~25 KB at the cap, over 4 MiB counts as broken),
+  `save(items, readAt)` writes the newest snapshot at most once per 100 ms on the thread pool with QSaveFile.
+- **File:** `{ version: 1, items, readAt }`. A file without `version` (before 3.3) loads as it is and gets the field at
+  the next write; older shells ignore it. A broken file is renamed to `notifications.json.bak-YYYYMMDD-HHMMSS` (never
+  over another) and the history starts empty; a newer version or an unreadable file is never written (`held`).
+- **Reload:** Quickshell makes the new engine before it destroys the old one, so the new store asks the old one (same
+  path, same process) to write what it still holds before it reads. A killed shell (SIGTERM runs no destructors) loses
+  at most the last 100 ms of changes. QSaveFile leaves no temp file when killed (tested: 12 SIGKILLs mid-write, the
+  file was always a whole old or new history, nothing else in the folder).
+- **Backlight device:** by sysfs `type` (firmware > platform > raw), then a lit panel (the parent DRM connector
+  `status` connected and `enabled`), then the name; devices with `max_brightness` 0 are skipped. Value = `brightness`
+  (kept by the backlight core); `actual_brightness` asks the driver and differs on amdgpu (18504 vs 18611 here).
+- **Events:** a libudev monitor (netlink group "udev", kernel-side filter subsystem backlight; libudev comes with
+  systemd-libs): change -> read `brightness`, add/remove -> choose again. Nothing polls. Also read after each answered write.
+- **Writes:** logind `Session.SetBrightness("backlight", device, raw)` on `/org/freedesktop/login1/session/auto`, async,
+  one in flight and at most one per 16 ms, newest wins, a value equal to the last asked one isn't sent. `step()` starts
+  from the last asked value while the kernel hasn't shown it yet, and always moves at least one raw level (a 0-7 ACPI
+  device would get stuck on the curve otherwise).
+- **Curve, one place:** percent = round(100 (raw/max)^(1/4)) (brightnessctl -e4), raw = max(1, round(max (p/100)^4)),
+  1..100 %. Raw 1 shows as 6 % on a 65535 range (the old minimum, raw 2, showed 7 %).
+- **Keys:** binds.lua sends `quickshell:oblio-brightness-up/-down` (hl.dsp.global); services/Brightness.qml has the
+  GlobalShortcuts and is started with the shell (shell.qml) so they work without the widget. One call per press and
+  per key repeat (tested in the nested session). No fallback while the shell is down: brightnessctl left setup's list.
+- **Test switches** (never set in a session, logged): `OBLIO_BACKLIGHT_ROOT=<dir>` reads a fake class folder and
+  watches its files (QFileSystemWatcher) instead of udev; `OBLIO_BACKLIGHT_BUS=<address>` sends the writes to that bus.
+  tst_backlight runs an in-process mock logind on a private dbus-daemon (needs `dbus`; OBLIO_CORE_REQUIRE_MOCK=1 makes
+  its absence a failure).
+- NOT TESTED: the udev change event on real hardware (it needs a real brightness change, which the lane may not make;
+  the kernel event itself was measured on 2026-12-03, MEASUREMENTS "Other measured facts"), SetBrightness against the
+  real logind (same reason), a multi-backlight laptop (choice tested with data and a fake folder only).
+
 ## Decisions (made with the user)
 
 1. Without the module: **no QML fallback** (AUDIT D3). The shell requires oblio-core; see above.

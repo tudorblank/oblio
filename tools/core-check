@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds oblio-core (desktop/core) with its tests and runs them twice: a normal build, then one with
+# AddressSanitizer + UndefinedBehaviorSanitizer. Warnings are errors in both.
+#   tools/core-check [BUILD_DIR]    builds in BUILD_DIR/normal and BUILD_DIR/sanitize
+#                                   (default: ${XDG_CACHE_HOME:-~/.cache}/oblio-core-check)
+
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+out="${1:-${XDG_CACHE_HOME:-$HOME/.cache}/oblio-core-check}"
+# two compilers at most: one takes up to ~360 MB (measured), and the laptop has 6 GB
+jobs=2
+
+check() {
+    local name=$1 dir="$out/$1"
+    shift
+    printf '==> oblio-core: %s build\n' "$name"
+    cmake -S "$repo/desktop/core" -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBLIO_CORE_TESTS=ON "$@" >/dev/null
+    nice -n 10 cmake --build "$dir" -j"$jobs"
+    # leaks are errors too; the halt keeps the first report readable
+    ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+        ctest --test-dir "$dir" --output-on-failure
+}
+
+check normal -DOBLIO_CORE_SANITIZE=OFF
+check sanitize -DOBLIO_CORE_SANITIZE=ON
+printf '==> oblio-core: all tests passed, normal and sanitized\n'

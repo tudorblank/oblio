@@ -21,7 +21,7 @@ namespace {
 // getpwuid_r's buffer: its suggested size (or this when it has none), doubled while too small, up to a limit
 // no real entry reaches
 constexpr std::size_t kDefaultBuffer = 4096;
-constexpr std::size_t kMaxBuffer = std::size_t{1} << 20;
+constexpr std::size_t kMaxBuffer = std::size_t{1} << 20U;
 
 std::size_t suggestedBuffer()
 {

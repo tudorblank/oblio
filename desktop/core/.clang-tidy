@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# oblio-core's clang-tidy checks (tools/lint/run runs them, with clazy for the Qt-specific ones). The families
+# docs/PRACTICES-C.md section 11 names; turned off only what fights Qt's own idioms or is style alone:
+#   bugprone-easily-swappable-parameters      Qt signatures are full of (int, int) and (QString, QString)
+#   cppcoreguidelines-owning-memory           QObjects are owned by their parent: `new X(parent)` is the rule
+#   cppcoreguidelines-pro-type-vararg         printf-style logging (qCWarning, QTest macros) expands to varargs
+#   cppcoreguidelines-avoid-do-while          Q_EMIT/QTest macros expand to do { } while (0)
+#   cppcoreguidelines-macro-usage             Q_LOGGING_CATEGORY and friends are macros by design
+#   modernize-use-trailing-return-type        style only
+#   modernize-use-designated-initializers     style only
+#   performance-enum-size                     enums are exposed to QML (int-sized metatypes)
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  cppcoreguidelines-*,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-pro-type-vararg,
+  -cppcoreguidelines-avoid-do-while,
+  -cppcoreguidelines-macro-usage,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  -modernize-use-designated-initializers,
+  performance-*,
+  -performance-enum-size,
+  clang-analyzer-*
+WarningsAsErrors: ''
+HeaderFilterRegex: '.*/desktop/core/.*'

@@ -112,7 +112,8 @@ private Q_SLOTS:
     // destroyed before its answer arrives: the answer is dropped (ASan sees a use after free otherwise)
     void destroyedEarly()
     {
-        for (int i = 0; i < 50; ++i) {
+        constexpr int kDropped = 50;
+        for (int i = 0; i < kDropped; ++i) {
             auto *info = new UserInfo;
             delete info;
         }

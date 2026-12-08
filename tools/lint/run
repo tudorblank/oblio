@@ -11,6 +11,7 @@ import argparse
 import collections
 import concurrent.futures as cf
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -28,6 +29,8 @@ BUILD = os.environ.get("OBLIO_LINT_DIR") or os.path.join(
 SHELL = "desktop/oblio-shell"
 GREETER = "desktop/greeter"
 GLASS = "desktop/glass"
+CORE = "desktop/core"
+CXX_EXT = (".cpp", ".hpp", ".c", ".h")
 LUA_DIRS = ["desktop/config", "desktop/greeter"]
 SCRIPTS = ["desktop/setup", "desktop/oblio-shell/scripts/*", "base/packages/oblio-settings/oblio-desktop",
            "base/packages/oblio-settings/oblio-update", "tools/*", "tools/installer/*"]
@@ -166,7 +169,7 @@ def module_tree(qml_root):
     return mapping
 
 
-def lint_qml(L, files):
+def lint_qml(L, files, core_qml=None):
     if not files:
         return
     if not os.access(QMLLINT, os.X_OK):
@@ -190,6 +193,8 @@ def lint_qml(L, files):
         d, copies = item
         out = os.path.join(BUILD, "qmllint-" + (d.replace(os.sep, ".") or "root") + ".json")
         cmd = [QMLLINT, "-I", qml_root, "--json", out]
+        if core_qml:
+            cmd += ["-I", core_qml]  # Oblio.Core, from the lint build of desktop/core
         qmldir = os.path.join(d, "qmldir")
         if os.path.exists(os.path.join(qml_root, qmldir)):
             # the folder's own qmldir (relative, like the files: an absolute one is not matched to them)
@@ -410,21 +415,31 @@ def lint_glass(L, files):
 
     headers = any(s.endswith((".hpp", ".h")) for s in only)
     entries = [e for e in db if headers or rel(e["file"]) in only]
-    for name, args, note in (("clang-tidy", ["-quiet", "-checks=-*,bugprone-*,performance-*,clang-analyzer-*,"
-                                             "-bugprone-easily-swappable-parameters",
-                                             "-header-filter=" + re.escape(os.path.join(REPO, GLASS)) + "/.*"], "clang"),
-                             ("clazy-standalone", [], "clazy")):
+    tidy_clazy(L, entries, os.path.join(BUILD, "glass"), only,
+               ["-checks=-*,bugprone-*,performance-*,clang-analyzer-*,-bugprone-easily-swappable-parameters",
+                "-header-filter=" + re.escape(os.path.join(REPO, GLASS)) + "/.*"])
+
+
+def tidy_clazy(L, entries, dbdir, only, tidy_args, clazy_args=()):
+    """clang-tidy and clazy-standalone over the compile_commands.json entries, findings only in `only` (a header
+    counts once, however many files include it)."""
+    for name, args, note in (("clang-tidy", ["-quiet"] + list(tidy_args), "clang"),
+                             ("clazy-standalone", list(clazy_args), "clazy")):
         exe = shutil.which(name)
         if not exe:
             L.tool(name, False, note=note)
             continue
-        L.tool(name, True, first_line([exe, "--version"]))
-        dbdir = os.path.join(BUILD, "glass")
+        version = [ln.strip() for ln in run([exe, "--version"]).stdout.splitlines() if "version" in ln]
+        L.tool(name, True, version[0] if version else "")
         with cf.ThreadPoolExecutor(jobs(500)) as ex:
-            outs = list(ex.map(lambda e: run(["nice", "-n", "10", exe, "-p", dbdir] + args + [e["file"]], cwd=REPO).stdout, entries))
+            outs = list(ex.map(lambda e: run(["nice", "-n", "10", exe, "-p", dbdir] + args + [e["file"]], cwd=REPO), entries))
         seen = set()
-        for out in outs:
-            for ln in out.splitlines():
+        for e, r in zip(entries, outs):
+            for ln in (r.stdout + r.stderr).splitlines():
+                # an error with no place (an unknown compiler flag): the file wasn't really checked
+                if ln.startswith("error: "):
+                    L.add(name, "tool-error", rel(e["file"]), 0, ln[len("error: "):])
+                    continue
                 m = re.match(r"^(.+?):(\d+):\d+: (warning|error): (.*?) \[([^\]]+)\]$", ln)
                 if not m:
                     continue
@@ -432,6 +447,54 @@ def lint_glass(L, files):
                 if path in only and (path, m.group(2), m.group(5)) not in seen:
                     seen.add((path, m.group(2), m.group(5)))
                     L.add(name, m.group(5), path, m.group(2), m.group(4))
+
+
+# ---------- C++ (oblio-core) ----------
+
+def core_build(L):
+    """Configures and builds desktop/core (tests on, warnings not errors) in the lint cache: its compile_commands.json
+    is what clang-tidy and clazy read, its qml/ folder (Oblio/Core with the .qmltypes) what qmllint imports. One build
+    folder per checkout (a CMake cache is tied to its source folder). Returns the build folder, or None."""
+    if not shutil.which("cmake") or not shutil.which("ninja"):
+        L.tool("core-build", False, note="cmake ninja")
+        return None
+    d = os.path.join(BUILD, "core-" + hashlib.sha1(REPO.encode()).hexdigest()[:8])
+    if not os.path.exists(os.path.join(d, "build.ninja")):
+        r = run(["cmake", "-S", os.path.join(REPO, CORE), "-B", d, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug",
+                 "-DOBLIO_CORE_TESTS=ON", "-DOBLIO_CORE_WERROR=OFF"])
+        if r.returncode:
+            L.tool("core-build", False, note="cmake configure failed: " + (r.stderr.strip().splitlines() or [""])[-1])
+            return None
+    # one compiler takes up to ~470 MB (the sanitizer build, measured): at most two at a time
+    r = run(["nice", "-n", "10", "cmake", "--build", d, "-j", str(min(2, jobs(500)))])
+    if r.returncode:
+        L.tool("core-build", False, note="build failed (tools/core-check shows why)")
+        return None
+    L.tool("core-build", True, first_line(["cmake", "--version"]), note="for clang-tidy, clazy and qmllint")
+    return d
+
+
+def lint_core(L, files, build):
+    srcs = [f for f in files if f.startswith(CORE + "/") and f.endswith(CXX_EXT)]
+    if not srcs or not build:
+        return
+    db = []
+    for e in json.load(open(os.path.join(build, "compile_commands.json"))):
+        if not rel(e["file"]).startswith(CORE + "/"):
+            continue  # the generated moc/registration files
+        # GCC only (Qt adds it): clang-based tools stop at it with "unknown argument"
+        e["command"] = e["command"].replace(" -mno-direct-extern-access", "")
+        db.append(e)
+    dbdir = build + "-db"
+    os.makedirs(dbdir, exist_ok=True)
+    with open(os.path.join(dbdir, "compile_commands.json"), "w") as fh:
+        json.dump(db, fh, indent=1)
+    only = set(srcs)
+    headers = any(s.endswith((".hpp", ".h")) for s in only)
+    entries = [e for e in db if headers or rel(e["file"]) in only]
+    # clang-tidy's checks: desktop/core/.clang-tidy; clazy: levels 0 and 1 (docs/PRACTICES-C.md section 11)
+    tidy_clazy(L, entries, dbdir, only, [], ["-checks=level0,level1"])
+    L.linted.update(srcs)
 
 
 # ---------- report ----------
@@ -529,7 +592,8 @@ def main():
     qml = walk(SHELL, ".qml") + walk(GREETER, ".qml")
     lua = [f for d in LUA_DIRS for f in walk(d, ".lua")]
     sh = expand(SCRIPTS)
-    cxx = [f for f in walk(GLASS + "/src", "") if f.endswith((".cpp", ".hpp", ".c", ".h"))]
+    cxx = [f for f in walk(GLASS + "/src", "") if f.endswith(CXX_EXT)]
+    core = [f for f in walk(CORE, "") if f.endswith(CXX_EXT)]
     scoped = None
     if a.files:
         scoped = set()
@@ -542,14 +606,18 @@ def main():
         lua = [p for p in scoped if p.endswith(".lua")]
         sh = [p for p in scoped if is_shell(p)]
         cxx = [p for p in cxx if p in scoped]
+        core = [p for p in core if p in scoped]
 
     L = Lint()
     os.makedirs(BUILD, exist_ok=True)
-    lint_qml(L, qml)
+    # Oblio.Core for qmllint, and the compile commands for the C++ checks
+    build = core_build(L) if (qml or core) else None
+    lint_qml(L, qml, os.path.join(build, "qml") if build else None)
     lint_qs_rules(L, [p for p in qml if p.startswith(SHELL + "/")])
     lint_lua(L, lua)
     lint_shell(L, sh)
     lint_glass(L, cxx)
+    lint_core(L, core, build)
     if scoped is not None:
         L.findings = [f for f in L.findings if f["file"] in scoped]
     s = summarize(L)

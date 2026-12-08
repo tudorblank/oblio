@@ -7,7 +7,8 @@
 cmake_minimum_required(VERSION 3.21)
 project(oblio-core LANGUAGES CXX)
 
-option(OBLIO_CORE_TESTS "Build the tests (ctest); warnings become errors" OFF)
+option(OBLIO_CORE_TESTS "Build the tests (ctest)" OFF)
+option(OBLIO_CORE_WERROR "Warnings are errors (on with the tests; the lint build turns it off)" ${OBLIO_CORE_TESTS})
 option(OBLIO_CORE_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Qml Concurrent)
@@ -20,7 +21,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_compile_definitions(QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII QT_NO_KEYWORDS)
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow)
-if(OBLIO_CORE_TESTS)
+if(OBLIO_CORE_WERROR)
     add_compile_options(-Werror)
 endif()
 if(OBLIO_CORE_SANITIZE)

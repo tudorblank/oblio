@@ -25,11 +25,14 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed cmake ninja gcc qt6-base qt6-declarative
+        # dbus + python-gobject: the network tests' mock iwd on a private bus
+        run: pacman -Syu --noconfirm --needed cmake ninja gcc qt6-base qt6-declarative dbus python-gobject
 
       - uses: actions/checkout@v5
 
       - name: Build and test oblio-core
+        env:
+          OBLIO_CORE_REQUIRE_MOCK: 1   # the network tests fail instead of skipping without the mock
         run: |
           # the tests' build: warnings are errors
           cmake -S desktop/core -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBLIO_CORE_TESTS=ON

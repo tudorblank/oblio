@@ -22,7 +22,7 @@ Singleton {
     // the file couldn't be used: it was copied aside and nothing is written until something changes
     property bool readOnly: false
     // texts this shell wrote or read: the file watch brings them back, they aren't news
-    property var known: []
+    property list<string> known: []
     // saved right after the change (once for all the changes of one moment): a reload has no
     // destruction step to save one that waits
     property bool saveQueued: false
@@ -30,7 +30,7 @@ Singleton {
     property bool filled: false
 
     // the keys kept in the file
-    readonly property var stored: SettingsSchema.keys.map(k => k.key)
+    readonly property list<string> stored: SettingsSchema.keys.map(k => k.key)
     function option(key: string): var { return SettingsSchema.option(key) }
     function copy(v: var): var { return v !== null && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v }
     function defaultOf(key: string): var {
@@ -197,7 +197,8 @@ Singleton {
         function close(): void { Menus.request("settings", "close") }
     }
 
-    // one property per stored key, with its type; defaults and ranges are in SettingsSchema.qml
+    // one property per stored key, with its type; defaults and ranges are in SettingsSchema.qml. var: JSON
+    // values the Schema checks as maps or lists (Array.isArray), which a typed list wouldn't pass
     QtObject {
         id: adapter
 

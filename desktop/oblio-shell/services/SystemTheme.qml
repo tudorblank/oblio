@@ -12,26 +12,27 @@ Singleton {
 
     // libadwaita's named accents and the hue (degrees) each one covers: apps follow the nearest
     // one live and the exact accent on their next start. Lime and chartreuse count as green.
+    // var: a map, name -> hue
     readonly property var named: ({ red: 0, orange: 25, yellow: 48, green: 110, teal: 185, blue: 215, purple: 280, pink: 330 })
-    function nearestNamed(c) {
-        const q = Qt.color(c)
+    function nearestNamed(q: color): string {
         if (q.hslSaturation < 0.15) return "slate"
         const h = q.hslHue * 360
         let best = "blue", dist = 999
-        for (const n in named) {
-            const d = Math.min(Math.abs(named[n] - h), 360 - Math.abs(named[n] - h))
+        for (const n in root.named) {
+            const d = Math.min(Math.abs(root.named[n] - h), 360 - Math.abs(root.named[n] - h))
             if (d < dist) { dist = d; best = n }
         }
         return best
     }
 
     // #rrggbbaa (Qt's is #aarrggbb)
-    function alphaLast(c) {
+    function alphaLast(c: color): string {
         const h = v => Math.round(v * 255).toString(16).padStart(2, "0")
         return "#" + h(c.r) + h(c.g) + h(c.b) + h(c.a)
     }
 
     // everything apply-theme needs, from Theme: the one place these values live
+    // var: a map, variable -> value
     readonly property var env: ({
         OBLIO_MODE: Theme.dark ? "dark" : "light",
         OBLIO_ACCENT: Theme.accentHex,

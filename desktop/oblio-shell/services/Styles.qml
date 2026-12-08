@@ -25,13 +25,14 @@ import Quickshell
 Singleton {
     id: root
 
+    // var throughout: parts and styles are plain objects (a style: the fields of fresh + uid, name, targets)
     // the shell's parts (services/Parts.qml)
     readonly property var parts: Parts.list
-    function part(id) { return parts.find(p => p.id === id) ?? null }
+    function part(id: string): var { return root.parts.find(p => p.id === id) ?? null }
 
     // apps: "apps" is every app not in a style of its own, "app:CLASS" one app's windows
     readonly property string allApps: "apps"
-    function isApp(target) { return target === allApps || target.startsWith("app:") }
+    function isApp(target: string): bool { return target === root.allApps || target.startsWith("app:") }
 
     readonly property var fresh: ({
         material: "blur", opacity: 70, tint: "theme", tintLight: "theme",
@@ -50,17 +51,17 @@ Singleton {
         return [d].concat(l)
     }
     readonly property var uids: list.map(s => s.uid)
-    function style(uid) { return list.find(s => s.uid === uid) ?? null }
+    function style(uid: string): var { return root.list.find(s => s.uid === uid) ?? null }
 
     // the style a target follows: shell parts fall back to Default, apps to none (null)
-    function styleOf(target) {
-        return list.find(s => s.targets.includes(target)) ?? (isApp(target) ? null : list[0])
+    function styleOf(target: string): var {
+        return root.list.find(s => s.targets.includes(target)) ?? (root.isApp(target) ? null : root.list[0])
     }
     // how opaque an app's windows are (1: no style has it), as its rule matches them: the class
     // in any case, else all apps. The dock's flying pictures of windows match it
-    function appOpacity(cls) {
-        const c = Apps.key(String(cls ?? ""))
-        const s = list.find(s => s.targets.some(t => t.startsWith("app:") && Apps.key(t.slice(4)) === c)) ?? styleOf(allApps)
+    function appOpacity(cls: string): real {
+        const c = Apps.key(cls)
+        const s = root.list.find(s => s.targets.some(t => t.startsWith("app:") && Apps.key(t.slice(4)) === c)) ?? root.styleOf(root.allApps)
         return s ? s.opacity / 100 : 1
     }
     // the shell parts no other style has
@@ -68,25 +69,25 @@ Singleton {
 
     // oblio-glass draws blur and glass; while it isn't loaded both are Hyprland's blur. Opaque blur
     // shows nothing behind it (opaque glass still has its light)
-    function engine(s) {
+    function engine(s: var): bool {
         return Glass.available && (s.material === "glass" || (s.material === "blur" && s.opacity < 100))
     }
-    function blurs(s) { return s.material !== "solid" && !engine(s) && s.opacity < 100 }
-    function presetName(s) { return "oblio-style-" + s.uid }
+    function blurs(s: var): bool { return s.material !== "solid" && !root.engine(s) && s.opacity < 100 }
+    function presetName(s: var): string { return "oblio-style-" + s.uid }
     // apps draw their own background at the style's opacity: theirs is the preset with no tint
-    function appPresetName(s) { return presetName(s) + "-app" }
+    function appPresetName(s: var): string { return root.presetName(s) + "-app" }
     // the oblio-glass preset a shell part is drawn in, "" when oblio-glass doesn't draw it
-    function glassStyle(target) {
-        const s = styleOf(target)
-        return s && engine(s) ? presetName(s) : ""
+    function glassStyle(target: string): string {
+        const s = root.styleOf(target)
+        return s && root.engine(s) ? root.presetName(s) : ""
     }
     // the tint for the current mode: a chosen one keeps text drawn for the mode readable
-    function tint(s) {
+    function tint(s: var): color {
         const t = Theme.dark ? s.tint : s.tintLight
         return Qt.color(/^#[0-9a-fA-F]{6}$/.test(t) ? t : Theme.solid)
     }
     // the outline's color at its opacity, transparent when it has no width
-    function outline(s) {
+    function outline(s: var): color {
         const t = s.outlineColor
         const c = Qt.color(/^#[0-9a-fA-F]{6}$/.test(t) ? t : Theme.dark ? "#ffffff" : "#000000")
         return Qt.rgba(c.r, c.g, c.b, s.outlineWidth > 0 ? s.outlineOpacity / 100 : 0)
@@ -94,63 +95,66 @@ Singleton {
     // how a style draws a surface: fill (the tint at the opacity, kept above floor while it blurs
     // so Hyprland still blurs under it; oblio-glass carries the tint itself, so then nothing),
     // line and lineWidth (its outline)
-    function paint(s, floor) {
-        const c = tint(s)
+    // var: { tint, fill, line, lineWidth }
+    function paint(s: var, floor: real): var {
+        const c = root.tint(s)
         return {
             tint: c,
-            fill: engine(s) ? "transparent" : Qt.rgba(c.r, c.g, c.b, Math.max(s.opacity / 100, blurs(s) ? floor + 0.01 : 0)),
-            line: outline(s),
+            fill: root.engine(s) ? "transparent" : Qt.rgba(c.r, c.g, c.b, Math.max(s.opacity / 100, root.blurs(s) ? floor + 0.01 : 0)),
+            line: root.outline(s),
             lineWidth: s.outlineWidth,
         }
     }
     // how a shell part draws its surface
-    function look(target) { return paint(styleOf(target) ?? list[0], part(target)?.floor ?? 0.01) }
+    function look(target: string): var { return root.paint(root.styleOf(target) ?? root.list[0], root.part(target)?.floor ?? 0.01) }
 
     // what a target is called and shows: a shell part's glyph, an app's icon
-    function describe(target) {
-        const p = part(target)
+    // var: { name, glyph, image }
+    function describe(target: string): var {
+        const p = root.part(target)
         if (p) return { name: p.name, glyph: p.icon, image: "" }
-        if (target === allApps) return { name: "All apps", glyph: Icons.windows, image: "" }
+        if (target === root.allApps) return { name: "All apps", glyph: Icons.windows, image: "" }
         const cls = target.slice(4)
         const e = Apps.entry(cls)
         return { name: e?.name || cls, glyph: "", image: Apps.appIcon(cls, "application-x-executable") }
     }
 
     // changes: each works on a copy and saves it whole; a preview only shows it (a slider's drag)
-    function change(fn, preview) {
-        const l = JSON.parse(JSON.stringify(list))
+    // fn(list) edits a copy of the styles; what it returns is returned
+    function change(fn: var, preview: bool): var {
+        const l = JSON.parse(JSON.stringify(root.list))
         const r = fn(l)
         Settings.set("styles", l, preview)
         return r
     }
-    function add() {
-        return change(l => {
+    function add(): string {
+        return root.change(l => {
             const uid = "style-" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36)
             let n = l.length
             while (l.some(s => s.name === "Style " + n)) n++
-            l.push(Object.assign({ uid, name: "Style " + n, targets: [] }, fresh))
+            l.push(Object.assign({ uid, name: "Style " + n, targets: [] }, root.fresh))
             return uid
         })
     }
     // its targets go back to Default (shell parts) or to how they were (apps)
-    function remove(uid) {
-        change(l => { const at = l.findIndex(s => s.uid === uid); if (at > 0) l.splice(at, 1) })
+    function remove(uid: string): void {
+        root.change(l => { const at = l.findIndex(s => s.uid === uid); if (at > 0) l.splice(at, 1) })
     }
     // changes: { material, opacity, tint, tintLight }
-    function set(uid, changes, preview) {
-        change(l => { const s = l.find(s => s.uid === uid); if (s) Object.assign(s, changes) }, preview)
+    function set(uid: string, changes: var, preview: bool): void {
+        root.change(l => { const s = l.find(s => s.uid === uid); if (s) Object.assign(s, changes) }, preview)
     }
-    function rename(uid, name) {
-        if (uid !== "default" && name.trim()) set(uid, { name: name.trim() })
+    function rename(uid: string, name: string): void {
+        if (uid !== "default" && name.trim()) root.set(uid, { name: name.trim() }, false)
     }
     // a target in no style yet (shell parts in Default count as none): only those can be added
-    function free(target) { return !list.some(s => s.targets.includes(target)) }
+    function free(target: string): bool { return !root.list.some(s => s.targets.includes(target)) }
     // a target follows one style: giving it to one takes it from the others; Default takes none
-    function assign(uid, target) {
-        change(l => {
+    function assign(uid: string, target: string): void {
+        root.change(l => {
             for (const s of l) s.targets = s.targets.filter(t => t !== target)
             if (uid !== "default") l.find(s => s.uid === uid)?.targets.push(target)
         })
     }
-    function unassign(target) { assign("default", target) }
+    function unassign(target: string): void { root.assign("default", target) }
 }

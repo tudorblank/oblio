@@ -15,7 +15,7 @@ Singleton {
 
     // options: in the format of services/Schema.qml (key, label, kind, default, choices or
     // from/to/step/unit, about). Also: section (options are grouped by it), keepOne (toggles sharing
-    // it can't all be off).
+    // it can't all be off). var: lists of plain objects (also islands, entries and metrics below)
     readonly property var languages: [
         { value: "en_US", label: "English (US)" }, { value: "en_GB", label: "English (UK)" },
         { value: "ro_RO", label: "Română" }, { value: "de_DE", label: "Deutsch" },
@@ -113,12 +113,12 @@ Singleton {
           options: [] },
     ]
 
-    function info(type) { return catalog.find(c => c.type === type) ?? null }
+    function info(type: string): var { return root.catalog.find(c => c.type === type) ?? null }
 
     // the bar's one scale: every widget, slot and island takes its sizes from these, each a share
     // of the bar's thickness, so a thicker bar grows everything alike. Nothing on the bar sizes
     // itself any other way
-    function metrics(thickness) {
+    function metrics(thickness: real): var {
         const t = thickness
         return {
             icon: Math.max(12, Math.round(t * 0.44)),       // an icon's square: glyphs (Glyph), app and tray icons
@@ -142,11 +142,12 @@ Singleton {
         if (v.length === undefined) return ["start", "center", "end"].map(k => ({ uid: k, style: "continuous", widgets: v[k] ?? [] }))
         return Array.from(v)
     }
+    // var: JS arrays of uids (ScriptModel takes no typed list)
     readonly property var islandUids: islands.map(i => i.uid)
-    function island(uid) { return islands.find(i => i.uid === uid) ?? null }
-    function uids(island) { return (root.island(island)?.widgets ?? []).map(e => e.uid) }
-    function entry(uid) {
-        for (const i of islands) for (const e of i.widgets) if (e.uid === uid) return e
+    function island(uid: string): var { return root.islands.find(i => i.uid === uid) ?? null }
+    function uids(island: string): var { return (root.island(island)?.widgets ?? []).map(e => e.uid) }
+    function entry(uid: string): var {
+        for (const i of root.islands) for (const e of i.widgets) if (e.uid === uid) return e
         return null
     }
     function definition(type: string, key: string): var { return (info(type)?.options ?? []).find(o => o.key === key) ?? null }
@@ -159,24 +160,25 @@ Singleton {
     }
 
     // changes: each works on a copy and saves it whole
-    function newUid(kind) { return kind + "-" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36) }
-    function change(fn, preview) {
+    function newUid(kind: string): string { return kind + "-" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36) }
+    // fn(list) edits a copy of the islands; what it returns is returned
+    function change(fn: var, preview: bool): var {
         const l = JSON.parse(JSON.stringify(islands))
         const r = fn(l)
         Settings.set("barWidgets", l, preview)
         return r
     }
-    function add(island, type) {
+    function add(island: string, type: string): string {
         return change(l => {
             const uid = newUid(type)
             l.find(i => i.uid === island)?.widgets.push({ uid, type })
             return uid
         })
     }
-    function remove(uid) {
+    function remove(uid: string): void {
         change(l => { for (const i of l) i.widgets = i.widgets.filter(e => e.uid !== uid) })
     }
-    function move(uid, island, index) {
+    function move(uid: string, island: string, index: int): void {
         change(l => {
             let e = null
             for (const i of l) {
@@ -207,7 +209,7 @@ Singleton {
         return ""
     }
 
-    function addIsland() {
+    function addIsland(): string {
         return change(l => {
             const uid = newUid("island")
             l.push({ uid, style: "continuous", widgets: [] })
@@ -215,11 +217,11 @@ Singleton {
         })
     }
     // with its widgets; the bar keeps at least one
-    function removeIsland(uid) {
-        if (islands.length > 1 && island(uid)) change(l => l.splice(l.findIndex(i => i.uid === uid), 1))
+    function removeIsland(uid: string): void {
+        if (root.islands.length > 1 && root.island(uid)) change(l => l.splice(l.findIndex(i => i.uid === uid), 1))
     }
     // to before the island now at index (the number of islands: the end)
-    function placeIsland(uid, index) {
+    function placeIsland(uid: string, index: int): void {
         change(l => {
             const at = l.findIndex(i => i.uid === uid)
             if (at < 0) return
@@ -227,10 +229,10 @@ Singleton {
         })
     }
     // preview: shown, not saved yet (a slider's drag)
-    function setSpacing(uid, px, preview) {
+    function setSpacing(uid: string, px: real, preview: bool): void {
         change(l => { const i = l.find(i => i.uid === uid); if (i) i.spacing = px }, preview)
     }
-    function setStyle(uid, style) {
+    function setStyle(uid: string, style: string): void {
         change(l => { const i = l.find(i => i.uid === uid); if (i) i.style = style })
     }
 }

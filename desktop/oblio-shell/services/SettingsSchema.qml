@@ -13,6 +13,7 @@ Singleton {
 
     readonly property int version: 2
 
+    // var here: option definitions are plain objects (some carry functions)
     readonly property var edges: [{ value: "top", label: "Top" }, { value: "bottom", label: "Bottom" },
                                   { value: "left", label: "Left" }, { value: "right", label: "Right" }]
 

@@ -15,6 +15,7 @@ import Quickshell
 Singleton {
     id: root
 
+    // var: a list of plain page entries
     readonly property var list: [
         { id: "display", title: "Display", icon: Icons.display, subtitle: "Resolution, refresh rate, scale and arrangement",
           page: "display", draft: Displays, draftText: "Display changes not applied yet",

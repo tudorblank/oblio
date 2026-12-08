@@ -22,11 +22,11 @@ Singleton {
     // the accent as text or an icon on the theme's surfaces: darkened when it's too light to read
     readonly property color accentText: !dark && luminance(accent) > 0.35 ? Qt.darker(accent, 1.9) : accent
 
-    function luminance(c) {
+    function luminance(c: color): real {
         const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
         return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
     }
-    function tint(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+    function tint(c: color, a: real): color { return Qt.rgba(c.r, c.g, c.b, a) }
 
     // one size for every control (buttons, fields, dropdowns, segmented, chips), and how a
     // disabled one looks
@@ -38,7 +38,7 @@ Singleton {
     // speedFactor: how long animations take against their own pace (also Hyprland's, HyprConfig)
     readonly property real speedFactor: 100 / Math.max(10, Settings.opts.animationSpeed)
     readonly property real motion: Settings.opts.animations ? speedFactor : 0
-    function ms(t) { return Math.round(t * motion) }
+    function ms(time: real): int { return Math.round(time * t.motion) }
     readonly property int motionQuick: ms(150)
     readonly property int motionNormal: ms(220)
     // type scale for the shell's own text
@@ -50,7 +50,7 @@ Singleton {
     readonly property int textHeading: 22
 
     // edge panels' corners: roundness 0..100 % of fully round ends, for a thickness
-    function rounded(percent, thick) { return Math.round(percent / 100 * thick / 2) }
+    function rounded(percent: real, thick: real): int { return Math.round(percent / 100 * thick / 2) }
 
     // the settings' cards of rows (SettingGroup)
     readonly property int groupRadius: 14
@@ -79,7 +79,7 @@ Singleton {
     // corners of the shell's cards (settings, popovers, notifications, search); something
     // inside a card, padding away from its edge, follows the same curve with inner(padding)
     readonly property int radius: 22
-    function inner(padding) { return Math.max(4, radius - padding) }
+    function inner(padding: real): real { return Math.max(4, t.radius - padding) }
 
     // surfaces: window-like backgrounds; card/hover/hairline sit on top of them. The shell's own
     // surfaces (bar, dock, menus ...) take theirs from their style (Styles.qml), in solid's color
@@ -116,8 +116,8 @@ Singleton {
     readonly property string fontMono: installed(Settings.opts.fontMono, "monospace")
     readonly property int fontSize: Settings.opts.fontSize
     // numbers (1920 × 1080, 165.01 Hz, 60 %, 90°) read best in the mono font
-    function fontFor(text) {
-        return /^[-+]?\d[\d.,:×x ]*\s*(%|°|Hz|px|s|ms|pt)?$/.test(String(text).trim()) ? fontMono : fontUi
+    function fontFor(text: string): string {
+        return /^[-+]?\d[\d.,:×x ]*\s*(%|°|Hz|px|s|ms|pt)?$/.test(text.trim()) ? t.fontMono : t.fontUi
     }
 
     // ttf-nerd-fonts-symbols, or any other Nerd Font (Qt doesn't fall back to them by itself)

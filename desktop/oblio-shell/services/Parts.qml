@@ -16,6 +16,7 @@ import Quickshell
 Singleton {
     id: root
 
+    // var: a list of plain part objects (the schema above)
     readonly property var list: [
         { id: "bar", name: "Bar", icon: Icons.bar, namespaces: ["oblio-bar"] },
         { id: "dock", name: "Dock", icon: Icons.dock, namespaces: ["oblio-dock"] },
@@ -51,9 +52,9 @@ Singleton {
             { key: "details", label: "Descriptions", about: "What each app is, under its name", kind: "toggle", default: true },
           ] },
     ]
-    function part(id) { return list.find(p => p.id === id) ?? null }
+    function part(id: string): var { return root.list.find(p => p.id === id) ?? null }
     // a part's own window's layer namespace
-    function namespace(id) { return part(id)?.namespaces[0] ?? "" }
+    function namespace(id: string): string { return root.part(id)?.namespaces[0] ?? "" }
 
     function definition(id: string, key: string): var { return (part(id)?.options ?? []).find(o => o.key === key) ?? null }
     // a part's option: what Settings has (when it fits), else its default

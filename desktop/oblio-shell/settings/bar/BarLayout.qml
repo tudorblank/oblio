@@ -3,6 +3,8 @@
 // move it (into another island too), × removes it, + adds one; a click on a chip shows its
 // options. Drag an island by its header to move it along the bar; the header also removes it and
 // (bar split into its islands) picks continuous or scattered.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import qs.services
@@ -13,35 +15,37 @@ Item {
     id: ed
 
     property string selected: ""
-    readonly property var selectedEntry: selected ? BarWidgets.entry(selected) : null
+    // var: the widget's settings map and its catalog entry
+    readonly property var selectedEntry: ed.selected ? BarWidgets.entry(ed.selected) : null
     // its widget gone (with its island, or removed): nothing selected
-    onSelectedEntryChanged: if (selected && !selectedEntry) selected = ""
-    readonly property var selectedInfo: selectedEntry ? BarWidgets.info(selectedEntry.type) : null
+    onSelectedEntryChanged: if (ed.selected && !ed.selectedEntry) ed.selected = ""
+    readonly property var selectedInfo: ed.selectedEntry ? BarWidgets.info(ed.selectedEntry.type) : null
 
     // dragging a chip
     property string dragging: ""
     property point dragPos
     property string dropIsland: ""
     property int dropIndex: -1
-    property var flows: ({})
-    function endDrag() { dragging = ""; dropIsland = ""; dropIndex = -1 }
+    property var flows: ({})   // var: island uid -> its chips' Flow
+    function endDrag(): void { ed.dragging = ""; ed.dropIsland = ""; ed.dropIndex = -1 }
 
     // dragging an island by its header: where it goes, before the island at islandTo
     property string movingIsland: ""
     property int islandTo: -1
-    property var rows: ({})
-    function islandAt(y) {
+    property var rows: ({})    // var: island uid -> its row
+    function islandAt(y: real): int {
         let i = 0
         for (const uid of BarWidgets.islandUids) {
-            const r = rows[uid]
+            const r = ed.rows[uid]
             if (r && y > r.mapToItem(ed, 0, r.height / 2).y) i++
         }
         return i
     }
     // where a dragged island would go: an accent line along the top of its row
     component IslandMark: Rectangle {
+        id: islandMark
         property bool on: false
-        visible: on
+        visible: islandMark.on
         x: 16
         width: parent.width - 32
         height: 2
@@ -54,27 +58,28 @@ Item {
     height: content.implicitHeight
 
     // where a point (in ed's coordinates) drops: the island under it, the place between chips
-    function dropAt(p) {
-        dropIsland = ""
-        dropIndex = -1
+    function dropAt(p: point): void {
+        ed.dropIsland = ""
+        ed.dropIndex = -1
         for (const island of BarWidgets.islandUids) {
-            const row = flows[island]
+            const row = ed.flows[island]
             if (!row || !row.parent) continue
             const box = row.parent.mapToItem(ed, 0, 0)
             if (p.y < box.y || p.y > box.y + row.parent.height) continue
             const q = row.mapFromItem(ed, p.x, p.y)
             const chips = row.children.filter(c => c.uid !== undefined)
             let i = chips.findIndex(c => q.y < c.y || (q.y <= c.y + c.height && q.x < c.x + c.width / 2))
-            dropIsland = island
-            dropIndex = i < 0 ? chips.length : i
+            ed.dropIsland = island
+            ed.dropIndex = i < 0 ? chips.length : i
             return
         }
     }
 
     // where a dragged chip would go: a bar just before the item it's on
     component DropMark: Rectangle {
+        id: dropMark
         property bool on: false
-        visible: on
+        visible: dropMark.on
         x: -5
         y: 3
         width: 2
@@ -98,15 +103,15 @@ Item {
                     id: laneRow
                     required property string modelData
                     required property int index
-                    readonly property var island: BarWidgets.island(modelData)
-                    readonly property bool dropHere: ed.dragging !== "" && ed.dropIsland === modelData
-                    // the chips in order (the Flow also holds the Repeater and the + chip)
-                    function chips() { return flow.children.filter(c => c.uid !== undefined) }
+                    readonly property var island: BarWidgets.island(laneRow.modelData)   // var: the island's map
+                    readonly property bool dropHere: ed.dragging !== "" && ed.dropIsland === laneRow.modelData
+                    // the chips in order (the Flow also holds the Repeater and the + chip); var: a JS array
+                    function chips(): var { return chipFlow.children.filter(c => c.uid !== undefined) }
                     width: parent.width
                     height: spacingRow.y + spacingRow.height + 12
-                    opacity: ed.movingIsland === modelData ? 0.35 : 1
-                    Component.onCompleted: ed.rows[modelData] = laneRow
-                    Component.onDestruction: if (ed.rows[modelData] === laneRow) delete ed.rows[modelData]
+                    opacity: ed.movingIsland === laneRow.modelData ? 0.35 : 1
+                    Component.onCompleted: ed.rows[laneRow.modelData] = laneRow
+                    Component.onDestruction: if (ed.rows[laneRow.modelData] === laneRow) delete ed.rows[laneRow.modelData]
 
                     Divider { visible: laneRow.index > 0; inset: 16; space: 1 }
                     IslandMark { on: ed.movingIsland !== "" && ed.islandTo === laneRow.index }
@@ -127,11 +132,12 @@ Item {
                         height: Theme.controlHeight
 
                         DragArea {
+                            id: headDrag
                             anchors.fill: parent
-                            cursorShape: carrying ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                            function follow(at) { ed.islandTo = ed.islandAt(mapToItem(ed, at.x, at.y).y) }
-                            onDragStarted: at => { ed.movingIsland = laneRow.modelData; follow(at) }
-                            onDragMoved: at => follow(at)
+                            cursorShape: headDrag.carrying ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                            function follow(at: point): void { ed.islandTo = ed.islandAt(headDrag.mapToItem(ed, at.x, at.y).y) }
+                            onDragStarted: at => { ed.movingIsland = laneRow.modelData; headDrag.follow(at) }
+                            onDragMoved: at => headDrag.follow(at)
                             onDropped: {
                                 // moving it rebuilds the rows: finish the drag first
                                 const uid = ed.movingIsland, to = ed.islandTo
@@ -181,13 +187,13 @@ Item {
                     }
 
                     Flow {
-                        id: flow
+                        id: chipFlow
                         x: 16
                         y: head.y + head.height + 8
                         width: parent.width - 32
                         spacing: 6
-                        Component.onCompleted: ed.flows[laneRow.modelData] = flow
-                        Component.onDestruction: if (ed.flows[laneRow.modelData] === flow) delete ed.flows[laneRow.modelData]
+                        Component.onCompleted: ed.flows[laneRow.modelData] = chipFlow
+                        Component.onDestruction: if (ed.flows[laneRow.modelData] === chipFlow) delete ed.flows[laneRow.modelData]
 
                         Repeater {
                             model: ScriptModel { values: BarWidgets.uids(laneRow.modelData) }
@@ -195,16 +201,16 @@ Item {
                             Chip {
                                 id: chip
                                 required property string modelData
-                                readonly property string uid: modelData
-                                readonly property var info: BarWidgets.info(BarWidgets.entry(modelData)?.type ?? "")
-                                readonly property bool isSelected: ed.selected === uid
+                                readonly property string uid: chip.modelData
+                                readonly property var info: BarWidgets.info(BarWidgets.entry(chip.modelData)?.type ?? "")   // var: catalog entry
+                                readonly property bool isSelected: ed.selected === chip.uid
                                 glyph: chip.info ? chip.info.icon : ""
                                 text: chip.info ? chip.info.name : ""
                                 lit: chip.isSelected
                                 removable: true
-                                opacity: ed.dragging === uid ? 0.35 : 1
-                                color: isSelected ? Theme.tint(Theme.accent, 0.16) : drag.containsMouse ? Theme.hover : Theme.card
-                                border.color: isSelected ? Theme.tint(Theme.accent, 0.6) : Theme.hairline
+                                opacity: ed.dragging === chip.uid ? 0.35 : 1
+                                color: chip.isSelected ? Theme.tint(Theme.accent, 0.16) : chipDrag.containsMouse ? Theme.hover : Theme.card
+                                border.color: chip.isSelected ? Theme.tint(Theme.accent, 0.6) : Theme.hairline
                                 onRemoved: {
                                     const uid = chip.uid
                                     if (ed.selected === uid) ed.selected = ""
@@ -214,16 +220,16 @@ Item {
                                 DropMark { on: laneRow.dropHere && ed.dropIndex === laneRow.chips().indexOf(chip) }
 
                                 DragArea {
-                                    id: drag
+                                    id: chipDrag
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: carrying ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                                    function follow(at) {
-                                        ed.dragPos = mapToItem(ed, at.x, at.y)
+                                    cursorShape: chipDrag.carrying ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                    function follow(at: point): void {
+                                        ed.dragPos = chipDrag.mapToItem(ed, at.x, at.y)
                                         ed.dropAt(ed.dragPos)
                                     }
-                                    onDragStarted: at => { ed.dragging = chip.uid; follow(at) }
-                                    onDragMoved: at => follow(at)
+                                    onDragStarted: at => { ed.dragging = chip.uid; chipDrag.follow(at) }
+                                    onDragMoved: at => chipDrag.follow(at)
                                     onDropped: {
                                         // moving it can destroy this chip: finish the drag first
                                         const uid = chip.uid, island = ed.dropIsland, index = ed.dropIndex
@@ -231,7 +237,7 @@ Item {
                                         if (island) BarWidgets.move(uid, island, index)
                                     }
                                     onDragCanceled: ed.endDrag()
-                                    onClicked: if (!dragged) ed.selected = ed.selected === chip.uid ? "" : chip.uid
+                                    onClicked: if (!chipDrag.dragged) ed.selected = ed.selected === chip.uid ? "" : chip.uid
                                 }
                             }
                         }
@@ -253,7 +259,7 @@ Item {
 
                                 delegate: Rectangle {
                                     id: option
-                                    required property var modelData
+                                    required property var modelData   // var: a catalog entry
                                     width: ListView.view.width
                                     height: 46
                                     radius: Theme.inner(picker.padding)
@@ -312,7 +318,7 @@ Item {
                     Item {
                         id: spacingRow
                         x: 16
-                        y: flow.y + Math.max(flow.implicitHeight, Theme.controlHeight) + 10
+                        y: chipFlow.y + Math.max(chipFlow.implicitHeight, Theme.controlHeight) + 10
                         width: parent.width - 32
                         height: 24
                         Text {
@@ -379,11 +385,12 @@ Item {
                         model: ed.selectedInfo.options.filter(o => (o.section ?? "") === section.modelData)
 
                         OptionRow {
-                            required property var modelData
-                            option: modelData
-                            value: BarWidgets.option(ed.selectedEntry, modelData.key)
-                            locked: BarWidgets.locked(ed.selected, modelData.key)
-                            onPicked: (v, preview) => BarWidgets.setOption(ed.selected, modelData.key, v, preview)
+                            id: optionRow
+                            required property var modelData   // var: an option of the catalog entry
+                            option: optionRow.modelData
+                            value: BarWidgets.option(ed.selectedEntry, optionRow.modelData.key)
+                            locked: BarWidgets.locked(ed.selected, optionRow.modelData.key)
+                            onPicked: (v, preview) => BarWidgets.setOption(ed.selected, optionRow.modelData.key, v, preview)
                         }
                     }
                 }
@@ -393,14 +400,15 @@ Item {
 
     // the chip being dragged
     Chip {
-        readonly property var info: ed.dragging ? BarWidgets.info(BarWidgets.entry(ed.dragging)?.type ?? "") : null
+        id: carried
+        readonly property var info: ed.dragging ? BarWidgets.info(BarWidgets.entry(ed.dragging)?.type ?? "") : null   // var: catalog entry
         visible: ed.dragging !== ""
-        x: ed.dragPos.x - width / 2
-        y: ed.dragPos.y - height / 2
+        x: ed.dragPos.x - carried.width / 2
+        y: ed.dragPos.y - carried.height / 2
         z: 100
         trailing: 10
-        glyph: info ? info.icon : ""
-        text: info ? info.name : ""
+        glyph: carried.info ? carried.info.icon : ""
+        text: carried.info ? carried.info.name : ""
         lit: true
         color: Theme.popup
         border.color: Theme.tint(Theme.accent, 0.6)

@@ -19,6 +19,7 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <optional>
@@ -59,9 +60,9 @@ public:
     [[nodiscard]] bool held() const { return m_status == Status::Newer || m_status == Status::Unreadable; }
     [[nodiscard]] QString backupPath() const { return m_backupPath; }
 
-    // { items: [entries with a string key and a numeric time, newest first], readAt: ms }; empty ones when there
-    // is no usable file
-    Q_INVOKABLE QJsonObject load();
+    // { items: [entries with a string key and a numeric time, newest first] (a JSON array), readAt: ms }; empty ones
+    // when there is no usable file
+    Q_INVOKABLE QVariantMap load();
     // keeps this as the newest history; written within kSaveDelayMs unless held
     Q_INVOKABLE void save(const QJsonArray &items, double readAt);
     // writes a waiting snapshot now and waits for it (a reload's handover, destruction, tests)

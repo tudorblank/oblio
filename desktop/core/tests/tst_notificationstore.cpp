@@ -134,10 +134,10 @@ private Q_SLOTS:
     void missingFile()
     {
         auto store = make();
-        const QJsonObject loaded = store->load();
+        const QVariantMap loaded = store->load();
         QCOMPARE(store->status(), Status::Missing);
         QVERIFY(!store->held());
-        QCOMPARE(loaded.value(u"items"_s).toArray().size(), 0);
+        QCOMPARE(loaded.value(u"items"_s).toJsonArray().size(), 0);
         QCOMPARE(loaded.value(u"readAt"_s).toDouble(), 0.0);
         saved(store.get(), entries(3), kReadAt);
         const QJsonObject file = fileObject(m_path);
@@ -153,9 +153,9 @@ private Q_SLOTS:
         saved(first.get(), entries(kCap), kReadAt);
         first.reset();
         auto second = make();
-        const QJsonObject loaded = second->load();
+        const QVariantMap loaded = second->load();
         QCOMPARE(second->status(), Status::Loaded);
-        QCOMPARE(loaded.value(u"items"_s).toArray(), entries(kCap));
+        QCOMPARE(loaded.value(u"items"_s).toJsonArray(), entries(kCap));
         QCOMPARE(loaded.value(u"readAt"_s).toDouble(), kReadAt);
     }
 
@@ -167,12 +167,12 @@ private Q_SLOTS:
                                    .toJson(QJsonDocument::Compact);
         QVERIFY(writeAll(m_path, old));
         auto store = make();
-        const QJsonObject loaded = store->load();
+        const QVariantMap loaded = store->load();
         QCOMPARE(store->status(), Status::Loaded);
-        QCOMPARE(loaded.value(u"items"_s).toArray(), entries(5));
+        QCOMPARE(loaded.value(u"items"_s).toJsonArray(), entries(5));
         QCOMPARE(loaded.value(u"readAt"_s).toDouble(), kReadAt);
         QCOMPARE(readAll(m_path), old); // loading writes nothing
-        QJsonArray items = loaded.value(u"items"_s).toArray();
+        QJsonArray items = loaded.value(u"items"_s).toJsonArray();
         items.prepend(entry(kCap));
         saved(store.get(), items, kReadAt);
         const QJsonObject file = fileObject(m_path);
@@ -235,10 +235,10 @@ private Q_SLOTS:
         QVERIFY(writeAll(m_path, contents));
         auto store = make();
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"doesn't parse .* moved to"_s));
-        const QJsonObject loaded = store->load();
+        const QVariantMap loaded = store->load();
         QCOMPARE(store->status(), Status::Corrupt);
         QVERIFY(!store->held());
-        QCOMPARE(loaded.value(u"items"_s).toArray().size(), 0);
+        QCOMPARE(loaded.value(u"items"_s).toJsonArray().size(), 0);
         QVERIFY(!QFile::exists(m_path));
         QVERIFY(store->backupPath().startsWith(m_path + u".bak-"_s));
         QCOMPARE(readAll(store->backupPath()), contents);
@@ -277,10 +277,10 @@ private Q_SLOTS:
         QVERIFY(writeAll(m_path, newer));
         auto store = make();
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"is version 2 .* never written"_s));
-        const QJsonObject loaded = store->load();
+        const QVariantMap loaded = store->load();
         QCOMPARE(store->status(), Status::Newer);
         QVERIFY(store->held());
-        QCOMPARE(loaded.value(u"items"_s).toArray(), entries(4));
+        QCOMPARE(loaded.value(u"items"_s).toJsonArray(), entries(4));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"is held"_s));
         store->save(entries(kBurst), 0);
         store->save(entries(kCap), 0); // warned once
@@ -320,7 +320,7 @@ private Q_SLOTS:
         QVERIFY(writeAll(m_path, QJsonDocument(QJsonObject{{u"items"_s, mixed}}).toJson()));
         auto store = make();
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"4 entries without a key or time"_s));
-        QCOMPARE(store->load().value(u"items"_s).toArray(), entries(3));
+        QCOMPARE(store->load().value(u"items"_s).toJsonArray(), entries(3));
         QCOMPARE(store->status(), Status::Loaded);
     }
 
@@ -341,8 +341,8 @@ private Q_SLOTS:
         saved(old.get(), entries(2), 0);
         old->save(entries(3), kReadAt); // waiting
         auto fresh = make();
-        const QJsonObject loaded = fresh->load();
-        QCOMPARE(loaded.value(u"items"_s).toArray(), entries(3));
+        const QVariantMap loaded = fresh->load();
+        QCOMPARE(loaded.value(u"items"_s).toJsonArray(), entries(3));
         QCOMPARE(loaded.value(u"readAt"_s).toDouble(), kReadAt);
         old.reset(); // nothing left to write
         QCOMPARE(fileObject(m_path).value(u"items"_s).toArray(), entries(3));

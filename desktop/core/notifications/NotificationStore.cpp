@@ -27,9 +27,9 @@ QMultiHash<QString, NotificationStore *> &stores()
     return live;
 }
 
-QJsonObject history(const QJsonArray &items = {}, double readAt = 0)
+QVariantMap loaded(const QJsonArray &items = {}, double readAt = 0)
 {
-    return QJsonObject{{u"items"_s, items}, {u"readAt"_s, readAt}};
+    return QVariantMap{{u"items"_s, items}, {u"readAt"_s, readAt}};
 }
 
 // entries the shell can use: objects with a string key and a numeric time
@@ -50,9 +50,7 @@ QJsonArray usable(const QJsonArray &items, qsizetype &dropped)
 // what the file holds
 QJsonObject snapshot(const QJsonArray &items, double readAt)
 {
-    QJsonObject object = history(items, readAt);
-    object.insert(u"version"_s, NotificationStore::kVersion);
-    return object;
+    return QJsonObject{{u"version"_s, NotificationStore::kVersion}, {u"items"_s, items}, {u"readAt"_s, readAt}};
 }
 
 QByteArray bytes(const QJsonObject &snapshot)
@@ -108,11 +106,11 @@ void NotificationStore::setStatus(Status status, const QString &backupPath)
     Q_EMIT statusChanged();
 }
 
-QJsonObject NotificationStore::load()
+QVariantMap NotificationStore::load()
 {
     if (m_path.isEmpty()) {
         qCWarning(lcStore) << "load without a path";
-        return history();
+        return loaded();
     }
     // a reload: the old engine's store is still alive and may hold changes from its last moments
     const QList<NotificationStore *> others = stores().values(m_path);
@@ -124,13 +122,13 @@ QJsonObject NotificationStore::load()
     QFile file(m_path);
     if (!file.exists()) {
         setStatus(Status::Missing);
-        return history();
+        return loaded();
     }
     if (!file.open(QIODevice::ReadOnly)) {
         qCWarning(lcStore) << m_path << "can't be read (" << file.errorString()
                            << "): the history starts empty and the file is left alone";
         setStatus(Status::Unreadable);
-        return history();
+        return loaded();
     }
     const QByteArray contents = file.read(kMaxBytes + 1);
     file.close();
@@ -153,12 +151,12 @@ QJsonObject NotificationStore::load()
         const QString backup = moveAside();
         if (backup.isEmpty()) {
             setStatus(Status::Unreadable);
-            return history();
+            return loaded();
         }
         qCWarning(lcStore) << m_path << "doesn't parse (" << problem << "): moved to" << backup
                            << "and the history starts empty";
         setStatus(Status::Corrupt, backup);
-        return history();
+        return loaded();
     }
     qsizetype dropped = 0;
     const QJsonArray items = usable(root.value(u"items"_s).toArray(), dropped);
@@ -174,7 +172,7 @@ QJsonObject NotificationStore::load()
     } else {
         setStatus(Status::Loaded);
     }
-    return history(items, root.value(u"readAt"_s).toDouble(0));
+    return loaded(items, root.value(u"readAt"_s).toDouble(0));
 }
 
 QString NotificationStore::moveAside()

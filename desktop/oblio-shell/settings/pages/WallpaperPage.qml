@@ -2,6 +2,8 @@
 // Settings > Wallpaper: the desktop's and the lock screen's pictures, picked from a folder (click,
 // or drag onto either), from a file picker, or dropped from a file manager. Nothing changes until
 // Apply (the panel's banner).
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell.Widgets
@@ -13,12 +15,13 @@ Column {
     id: page
     spacing: Theme.groupSpacing
 
-    readonly property var edited: Wallpaper.edited
+    readonly property var edited: Wallpaper.edited   // var: the draft's map
     readonly property string dragKey: "oblio/wallpaper"
 
     // the picture a drop carries: one from the folder below, or a file from a file manager
-    function dropped(drop) {
-        if (drop.source && drop.source.path) return drop.source.path
+    function dropped(drop: DragEvent): string {
+        const thumb = drop.source as Thumb
+        if (thumb && thumb.path) return thumb.path
         const file = (drop.urls ?? []).map(u => Paths.fromUrl(String(u))).find(p => Paths.isImage(p, ""))
         return file ?? ""
     }
@@ -30,13 +33,14 @@ Column {
         property int decode: 2 * width
         color: Theme.card
         Image {
+            id: picture
             anchors.fill: parent
             source: Paths.toUrl(thumb.path)
             fillMode: Image.PreserveAspectCrop
             // decoded small; 0 would mean full size, so never below 64
             sourceSize: Qt.size(Math.max(64, thumb.decode), Math.max(36, Math.round(thumb.decode * 9 / 16)))
             asynchronous: true
-            opacity: status === Image.Ready ? 1 : 0
+            opacity: picture.status === Image.Ready ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.ms(160) } }
         }
     }
@@ -48,9 +52,9 @@ Column {
         property string target
         property string label
         property string path
-        readonly property bool pending: Wallpaper.pendingFor(target, path)
+        readonly property bool pending: Wallpaper.pendingFor(slot.target, slot.path)
         spacing: 10
-        opacity: enabled ? 1 : Theme.disabledOpacity
+        opacity: slot.enabled ? 1 : Theme.disabledOpacity
 
         Behavior on opacity { NumberAnimation { duration: Theme.ms(160) } }
 
@@ -285,9 +289,9 @@ Column {
                         id: tile
                         required property string filePath
                         required property string fileName
-                        readonly property bool used: Wallpaper.used(filePath)
+                        readonly property bool used: Wallpaper.used(tile.filePath)
                         width: gallery.tile
-                        height: Math.round(width * 9 / 16)
+                        height: Math.round(tile.width * 9 / 16)
 
                         Thumb {
                             anchors.fill: parent
@@ -307,10 +311,10 @@ Column {
                             id: tileArea
                             anchors.fill: parent
                             hoverEnabled: true
-                            cursorShape: carrying ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                            onClicked: if (!dragged) Wallpaper.edit({ desktop: tile.filePath })
+                            cursorShape: tileArea.carrying ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                            onClicked: if (!tileArea.dragged) Wallpaper.edit({ desktop: tile.filePath })
                             onDragStarted: at => {
-                                const p = mapToItem(page, at.x, at.y)
+                                const p = tileArea.mapToItem(page, at.x, at.y)
                                 ghost.path = tile.filePath
                                 ghost.width = tile.width
                                 ghost.grab = Qt.point(at.x, at.y)
@@ -319,7 +323,7 @@ Column {
                                 ghost.Drag.active = true
                             }
                             onDragMoved: at => {
-                                const p = mapToItem(page, at.x, at.y)
+                                const p = tileArea.mapToItem(page, at.x, at.y)
                                 ghost.x = p.x - ghost.grab.x
                                 ghost.y = p.y - ghost.grab.y
                             }
@@ -340,13 +344,13 @@ Column {
         // stays out of the Column's layout
         parent: page.parent
         z: 100
-        height: Math.round(width * 9 / 16)
+        height: Math.round(ghost.width * 9 / 16)
         radius: Theme.inner(10)
         decode: 360
-        visible: Drag.active
+        visible: ghost.Drag.active
         opacity: 0.9
         scale: 0.85
         Drag.keys: [page.dragKey]
-        Drag.hotSpot: grab
+        Drag.hotSpot: ghost.grab
     }
 }

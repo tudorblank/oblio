@@ -9,16 +9,17 @@ Column {
     id: dp
     spacing: Theme.groupSpacing
 
+    // var: Hyprland's monitor maps and the draft's map (services/Displays.qml)
     readonly property var monitors: Displays.monitors
     readonly property var mon: Displays.current
     readonly property var cfg: Displays.edited
-    readonly property bool multi: monitors.length > 1
-    readonly property int enabledCount: monitors.filter(m => !m.disabled).length
-    readonly property real recommended: mon && cfg ? Displays.recommended(mon, cfg.resolution) : 1
+    readonly property bool multi: dp.monitors.length > 1
+    readonly property int enabledCount: dp.monitors.filter(m => !m.disabled).length
+    readonly property real recommended: dp.mon && dp.cfg ? Displays.recommended(dp.mon, dp.cfg.resolution) : 1
 
-    function edit(changes) { Displays.edit(changes) }
-    function percent(s) { return Math.round(s * 100) + "%" }
-    function looks(res, s) {
+    function edit(changes: var): void { Displays.edit(changes) }
+    function percent(s: real): string { return Math.round(s * 100) + "%" }
+    function looks(res: string, s: real): string {
         const [w, h] = res.split("x").map(Number)
         return `${Math.round(w / s)} × ${Math.round(h / s)}`
     }

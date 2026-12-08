@@ -8,7 +8,7 @@ import qs.services
 Rectangle {
     id: b
 
-    property string icon
+    required property string icon
     property int size: 34
     property int iconSize: Math.round(b.size * 0.5)
     property color iconColor: Theme.text

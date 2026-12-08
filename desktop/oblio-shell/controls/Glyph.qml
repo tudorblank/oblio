@@ -9,7 +9,7 @@ import qs.services
 Item {
     id: g
 
-    property string text
+    required property string text
     property color color: Theme.text
     property real size: 16
 

@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A button showing the current choice; clicking it lists the options under it (PopupList).
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.services
 
 Item {
     id: dd
 
-    property var options: []    // [{ value, label, tag, note, font }]: tag in the accent color, note on the
-                                // right, font draws the label in that font (font pickers)
-    property var value
+    // var: plain objects [{ value, label, tag, note, font }]: tag in the accent color, note on the right,
+    // font draws the label in that font (font pickers); a value of any kind
+    required property var options
+    required property var value
     signal picked(var value)
 
-    readonly property var current: options.find(o => o.value === value) ?? null
+    readonly property var current: dd.options.find(o => o.value === dd.value) ?? null
 
     implicitWidth: 250
     implicitHeight: Theme.controlHeight
@@ -78,13 +81,13 @@ Item {
         x: dd.width - width
         width: dd.width + 40
         model: dd.options
-        onOpened: view.positionViewAtIndex(Math.max(0, dd.options.indexOf(dd.current)), ListView.Contain)
+        onOpened: popup.view.positionViewAtIndex(Math.max(0, dd.options.indexOf(dd.current)), ListView.Contain)
 
         delegate: Rectangle {
             id: option
             required property var modelData
-            readonly property bool selected: modelData.value === dd.value
-            width: ListView.view.width
+            readonly property bool selected: option.modelData.value === dd.value
+            width: option.ListView.view.width
             height: Theme.popupItemHeight
             radius: Math.min(height / 2, Theme.inner(popup.padding))
             color: optionArea.containsMouse ? Theme.hover : "transparent"

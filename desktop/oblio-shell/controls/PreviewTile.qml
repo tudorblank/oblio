@@ -7,7 +7,7 @@ import qs.services
 Item {
     id: tile
 
-    property string label
+    required property string label
     property bool selected: false
     property real frameHeight: 76
     property real frameRadius: 10

@@ -9,7 +9,7 @@ Rectangle {
 
     property string icon: ""
     property string image: ""
-    property string title
+    required property string title
     property string subtitle: ""
     property color subtitleColor: Theme.subtext
     property bool active: false

@@ -5,8 +5,8 @@ import QtQuick
 Item {
     id: row
 
-    property string text
-    property bool checked
+    required property string text
+    required property bool checked
     property int role: Label.Body
     property real inset: 0
     signal toggled(bool value)

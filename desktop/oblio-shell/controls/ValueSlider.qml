@@ -5,7 +5,7 @@ import qs.services
 Item {
     id: s
 
-    property real value
+    required property real value
     property real from: 0
     property real to: 100
     property real step: 1
@@ -67,19 +67,19 @@ Item {
             preventStealing: true
             cursorShape: Qt.PointingHandCursor
 
-            function pick(mx) {
+            function pick(mx: real): void {
                 const f = Math.max(0, Math.min(1, (mx - 6 - knob.width / 2) / (track.width - knob.width)))
                 const v = Number((s.from + Math.round(f * (s.to - s.from) / s.step) * s.step).toFixed(s.decimals))
                 if (v === s.value) return
-                changed = true
+                area.changed = true
                 s.moved(v, false)
             }
             property bool changed: false
 
-            onPressed: m => { changed = false; pick(m.x) }
-            onPositionChanged: m => { if (pressed) pick(m.x) }
-            onReleased: if (changed) s.moved(s.value, true)
-            onCanceled: if (changed) s.moved(s.value, true)
+            onPressed: m => { area.changed = false; area.pick(m.x) }
+            onPositionChanged: m => { if (area.pressed) area.pick(m.x) }
+            onReleased: if (area.changed) s.moved(s.value, true)
+            onCanceled: if (area.changed) s.moved(s.value, true)
         }
     }
 

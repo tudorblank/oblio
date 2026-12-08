@@ -12,6 +12,7 @@
 // arranged by" sorts them into the cells instead, as files come and go. A file whose screen isn't
 // there shows on the focused screen until it's back.
 pragma Singleton
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell

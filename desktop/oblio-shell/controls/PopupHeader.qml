@@ -6,7 +6,7 @@ import qs.services
 Item {
     id: h
 
-    property string title
+    required property string title
     property string subtitle: ""
     default property alias trailing: slot.data
 

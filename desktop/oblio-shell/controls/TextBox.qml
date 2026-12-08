@@ -19,10 +19,10 @@ Rectangle {
     readonly property bool editing: input.activeFocus
     signal edited(string value)
 
-    function submit() { input.apply() }
-    function focusInput() { input.forceActiveFocus() }
-    function reset() { input.text = Qt.binding(() => box.value) }
-    function select(from, to) { input.select(from, to) }
+    function submit(): void { input.apply() }
+    function focusInput(): void { input.forceActiveFocus() }
+    function reset(): void { input.text = Qt.binding(() => box.value) }
+    function select(from: int, to: int): void { input.select(from, to) }
 
     implicitWidth: 250
     implicitHeight: Theme.controlHeight
@@ -57,9 +57,9 @@ Rectangle {
         selectByMouse: true
         font.family: box.mono ? Theme.fontMono : Theme.fontUi
         font.pixelSize: Theme.textLabel
-        function apply() { if (text !== box.value) box.edited(text) }
-        onAccepted: { apply(); focus = false }
-        onActiveFocusChanged: if (!activeFocus && !box.password && box.applyOnLeave) apply()
-        Keys.onEscapePressed: { box.reset(); focus = false }
+        function apply(): void { if (input.text !== box.value) box.edited(input.text) }
+        onAccepted: { input.apply(); input.focus = false }
+        onActiveFocusChanged: if (!input.activeFocus && !box.password && box.applyOnLeave) input.apply()
+        Keys.onEscapePressed: { box.reset(); input.focus = false }
     }
 }

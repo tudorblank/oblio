@@ -6,8 +6,8 @@ import qs.services
 Item {
     id: row
 
-    property string text
-    property string value
+    required property string text
+    required property string value
     property string placeholder: ""
     property int role: Label.Small
     signal edited(string value)

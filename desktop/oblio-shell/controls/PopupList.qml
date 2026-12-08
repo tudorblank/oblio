@@ -14,10 +14,10 @@ C.Popup {
     property alias delegate: list.delegate
     property alias view: list
     property Component header: null
-    readonly property Item headerItem: top.item
+    readonly property Item headerItem: head.item as Item
     property real maxHeight: 280
 
-    height: top.height + list.height + topPadding + bottomPadding
+    height: head.height + list.height + topPadding + bottomPadding
     padding: 5
     margins: 12
     focus: true
@@ -32,7 +32,7 @@ C.Popup {
 
     contentItem: Column {
         Loader {
-            id: top
+            id: head
             width: parent.width
             active: pop.header !== null
             sourceComponent: pop.header
@@ -40,7 +40,7 @@ C.Popup {
         ListView {
             id: list
             width: parent.width
-            height: Math.min(contentHeight, pop.maxHeight - top.height)
+            height: Math.min(contentHeight, pop.maxHeight - head.height)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
         }

@@ -7,7 +7,7 @@ import qs.services
 Item {
     id: row
 
-    property string text
+    required property string text
     property bool framed: true
     signal clicked()
 

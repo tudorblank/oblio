@@ -9,7 +9,7 @@ Rectangle {
 
     property string glyph: ""
     property string image: ""
-    property string text
+    required property string text
     property bool lit: false
     property bool removable: false
     // room after the name: the × and its margins, or a plain end

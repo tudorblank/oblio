@@ -8,7 +8,7 @@ import qs.services
 Rectangle {
     id: tip
 
-    property string text
+    required property string text
     property bool hovered: false
     property real maxWidth: 320
     property bool open: false

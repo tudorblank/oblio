@@ -5,7 +5,7 @@ import qs.services
 Item {
     id: t
 
-    property bool checked
+    required property bool checked
     signal toggled(bool value)
 
     implicitWidth: 42

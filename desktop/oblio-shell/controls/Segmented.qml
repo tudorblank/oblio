@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.services
 
 Rectangle {
     id: seg
 
-    property var options: []    // [{ value, label, disabled }]
-    property var value
+    // var: plain objects [{ value, label, disabled }], and a value of any kind
+    required property var options
+    required property var value
     signal picked(var value)
 
     implicitWidth: row.implicitWidth + 6
@@ -26,14 +29,15 @@ Rectangle {
             model: seg.options
 
             Rectangle {
+                id: choice
                 required property var modelData
-                readonly property bool selected: modelData.value === seg.value
-                readonly property bool off: modelData.disabled ?? false
-                opacity: off ? Theme.disabledOpacity : 1
+                readonly property bool selected: choice.modelData.value === seg.value
+                readonly property bool off: choice.modelData.disabled ?? false
+                opacity: choice.off ? Theme.disabledOpacity : 1
                 width: label.implicitWidth + 26
                 height: seg.height - 6
                 radius: height / 2
-                color: selected ? Theme.accent : area.containsMouse ? Theme.hover : "transparent"
+                color: choice.selected ? Theme.accent : area.containsMouse ? Theme.hover : "transparent"
 
                 Behavior on color { ColorAnimation { duration: Theme.ms(140) } }
 
@@ -41,8 +45,8 @@ Rectangle {
                     font.family: Theme.fontFor(text)
                     id: label
                     anchors.centerIn: parent
-                    text: parent.modelData.label
-                    color: parent.selected ? Theme.accentFg : Theme.text
+                    text: choice.modelData.label
+                    color: choice.selected ? Theme.accentFg : Theme.text
                     font.pixelSize: Theme.textLabel
                     font.weight: Font.Medium
                 }
@@ -50,10 +54,10 @@ Rectangle {
                 MouseArea {
                     id: area
                     anchors.fill: parent
-                    enabled: !parent.off
+                    enabled: !choice.off
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: seg.picked(parent.modelData.value)
+                    onClicked: seg.picked(choice.modelData.value)
                 }
             }
         }

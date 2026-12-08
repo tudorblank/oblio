@@ -5,7 +5,7 @@ import qs.services
 Rectangle {
     id: b
 
-    property string text
+    required property string text
     property bool primary: false
     signal clicked()
 

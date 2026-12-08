@@ -842,7 +842,9 @@ Singleton {
     // (with its modification time: a file changed under the same name shows its new picture)
     function picture(path: string): string {
         const i = info[path], v = "?v=" + (i?.modified ?? 0)
-        if (i?.thumb) return Paths.toUrl(i.thumb) + v
+        // (a file that's gone has nothing to show: its icon is on its way out)
+        if (!i) return ""
+        if (i.thumb) return Paths.toUrl(i.thumb) + v
         if (Paths.isImage(path, i?.type ?? "")) return Paths.toUrl(path) + v
         return ""
     }

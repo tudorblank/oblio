@@ -2,6 +2,8 @@
 // Picks what a style applies to: the shell's parts, all apps, or one app (installed, or open
 // right now). Only what no style has yet is listed (shell parts in Default are free). Type to
 // search; the list stays open for more.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.services
 import qs.controls
@@ -13,12 +15,12 @@ PopupList {
 
     width: 320
     maxHeight: 380
-    onOpened: headerItem.focusInput()
-    onClosed: headerItem.reset()
+    onOpened: picker.headerItem.focusInput()
+    onClosed: picker.headerItem.reset()
 
-    readonly property string query: headerItem ? headerItem.text.trim().toLowerCase() : ""
+    readonly property string query: picker.headerItem ? picker.headerItem.text.trim().toLowerCase() : ""
     model: {
-        const l = []
+        const l = [], query = picker.query
         const fits = name => !query || name.toLowerCase().includes(query)
         const add = (target, name, glyph, image) => {
             if (fits(name) && Styles.free(target)) l.push({ target, name, glyph, image })
@@ -38,8 +40,8 @@ PopupList {
 
     header: Item {
         readonly property alias text: search.text
-        function focusInput() { search.focusInput() }
-        function reset() { search.reset() }
+        function focusInput(): void { search.focusInput() }
+        function reset(): void { search.reset() }
         height: Theme.controlHeight + 4
         TextBox {
             id: search
@@ -50,10 +52,10 @@ PopupList {
 
     delegate: Item {
         id: option
-        required property var modelData
-        readonly property bool isTitle: modelData.title !== undefined
+        required property var modelData   // var: { title } or { target, name, glyph, image }
+        readonly property bool isTitle: option.modelData.title !== undefined
         width: ListView.view.width
-        height: isTitle ? 30 : 40
+        height: option.isTitle ? 30 : 40
 
         SectionLabel {
             visible: option.isTitle

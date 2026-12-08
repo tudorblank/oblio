@@ -55,7 +55,7 @@ EdgePanel {
     function openMenu(item, x, y) {
         const r = screenRect(item)
         popupContent.sourceComponent = barMenu
-        popover.cardWidth = 220
+        popover.cardWidth = Theme.menuWidthBar
         popover.open(screen, Qt.rect(r.x + x, r.y + y, 0, 0), edge, "bar-menu")
     }
     Component {

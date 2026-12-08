@@ -25,7 +25,7 @@ Singleton {
     // asks a part (services/Parts.qml) to open, toggle..., with what it takes; the part listens
     signal requested(string part, string action, string arg)
     function request(part, action, arg) { requested(part, action, arg ?? "") }
-    // opens Settings (SUPER+I), on a page by its title ("Bar") or where it was
+    // opens Settings (SUPER+I), on a page by its id ("bar", services/SettingsPages.qml) or where it was
     function openSettings(page) { request("settings", "open", page) }
 
     function submap(name: string): void { Hypr.dsp("submap", name) }

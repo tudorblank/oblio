@@ -13,7 +13,7 @@ BarWidget {
 
     length: row.length
     popup: panel
-    popupWidth: 230
+    popupWidth: Theme.popupWidthPower
 
     readonly property var actions: [
         { id: "suspend", icon: Icons.sleep, text: "Sleep", run: () => Session.suspend() },

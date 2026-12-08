@@ -15,7 +15,7 @@ BarWidget {
 
     length: row.length
     popup: panel
-    popupWidth: 380
+    popupWidth: Theme.popupWidthL
     onActivated: b => { if (b === Qt.MiddleButton) Notifications.setDnd(!Notifications.dnd) }
 
     IconValue {

@@ -25,7 +25,7 @@ BarWidget {
 
     length: row.length
     popup: panel
-    popupWidth: 320
+    popupWidth: Theme.popupWidthM
 
     IconValue {
         id: row

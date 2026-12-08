@@ -23,7 +23,7 @@ BarWidget {
 
     length: Bt.present ? row.length : 0
     popup: panel
-    popupWidth: 320
+    popupWidth: Theme.popupWidthM
 
     IconValue {
         id: row

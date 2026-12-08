@@ -7,7 +7,7 @@ import qs.settings
 
 Column {
     id: dp
-    spacing: 22
+    spacing: Theme.groupSpacing
 
     readonly property var monitors: Displays.monitors
     readonly property var mon: Displays.current

@@ -2,7 +2,7 @@
 // The desktop's files on one screen: over the wallpaper, under every window. Anchored to every
 // edge with no space of its own, Hyprland fits the layer between the bar and the dock and resizes
 // it when they change (the same room windows get); services/Desktop.qml places the icons in it.
-// A click on it takes the keyboard (windows.lua gives it back when a window is clicked); a click
+// A click on it takes the keyboard (windows/focus.lua gives it back when a window is clicked); a click
 // on empty space clears the selection, a drag there selects with a band, a right click opens the
 // desktop's menu; files dropped on it come in.
 import QtQuick
@@ -21,7 +21,7 @@ PanelWindow {
     exclusiveZone: 0
     WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.namespace: Parts.namespace("desktop")
-    // the keyboard after a click on it, until a window takes focus (windows.lua says so: Hyprland
+    // the keyboard after a click on it, until a window takes focus (windows/focus.lua says so: Hyprland
     // keeps the keys on a layer that has them, even for a window it focuses); then none for a moment
     WlrLayershell.keyboardFocus: letGo.running ? WlrKeyboardFocus.None : WlrKeyboardFocus.OnDemand
     Timer { id: letGo; interval: 100 }

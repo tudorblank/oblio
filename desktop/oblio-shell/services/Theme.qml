@@ -71,6 +71,8 @@ Singleton {
     readonly property int popupWidthS: 240
     readonly property int popupWidthM: 320
     readonly property int popupWidthL: 380
+    readonly property int popupWidthPower: 230  // the bar's power menu
+    readonly property int menuWidthBar: 220     // the bar's right-click menu
 
     // corners of the shell's cards (settings, popovers, notifications, search); something
     // inside a card, padding away from its edge, follows the same curve with inner(padding)

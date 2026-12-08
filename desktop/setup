@@ -265,10 +265,11 @@ step_reload() {
             want="$(hl_built)" have="$(hl_running)"
             if [[ $have == "$want" ]]; then
                 swap=1
+                # loaded explicitly: a reload doesn't retry a plugin path refused at login (an old build)
                 if hyprctl plugin list 2>/dev/null | grep -q '^Plugin oblio-glass'; then
                     hyprctl plugin unload "$glass/oblio-glass.so" >/dev/null 2>&1 || true
-                    hyprctl plugin load "$glass/oblio-glass.so" >/dev/null 2>&1 || true
                 fi
+                hyprctl plugin load "$glass/oblio-glass.so" >/dev/null 2>&1 || true
             else
                 printf 'Oblio'"'"'s glass is updated for Hyprland %s; it takes effect at the next login (running %s)\n' \
                     "${want%% *}" "${have%% *}"

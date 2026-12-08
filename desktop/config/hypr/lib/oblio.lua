@@ -36,6 +36,8 @@ oblio.paths = {
     -- screenshots go into its Screenshots folder
     pictures = user_dir("XDG_PICTURES_DIR", home .. "/Pictures"),
     glass = dir("XDG_DATA_HOME", home .. "/.local/share") .. "/oblio-glass/oblio-glass.so",
+    -- oblio-core's QML modules (Oblio/Core), built and installed here by desktop/setup
+    core = home .. "/.local/lib/oblio-core/qml",
     -- nil without XDG_RUNTIME_DIR: no channel to the shell, no window state across reloads
     runtime = runtime,
     channel = runtime and runtime .. "/oblio-fx",
@@ -53,8 +55,10 @@ function oblio.shq(s)
     return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
 
--- the one command that starts the shell (autostart, binds, desktop/setup)
-oblio.qs = "qs -p " .. oblio.shq(oblio.paths.shell)
+-- the one command that starts the shell (autostart, binds, desktop/setup). The shell needs oblio-core, found
+-- through QML_IMPORT_PATH: here, because `//@ pragma Env` in shell.qml takes no $HOME or ~ (tested). env, so it
+-- also works after `exec` and qs keeps the command line `qs -p PATH`
+oblio.qs = "env QML_IMPORT_PATH=" .. oblio.shq(oblio.paths.core) .. " qs -p " .. oblio.shq(oblio.paths.shell)
 
 -- a failure worth seeing: Hyprland's log and a notification
 function oblio.report(what, err)

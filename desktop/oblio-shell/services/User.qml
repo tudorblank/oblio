@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Who is logged in: name, full name and profile picture. The picture is a copy in ~/.face (where
-// login screens look for one); scripts/apply-theme passes it on to Oblio's login screen. A copy
-// that fails keeps the old picture, sets `error` and says so in a notification.
+// Who is logged in: name, full name and profile picture. Name and full name come from oblio-core's
+// UserInfo (the passwd entry, looked up off the GUI thread: empty until it answers, a warning in the log
+// if it fails). The picture is a copy in ~/.face (where login screens look for one); scripts/apply-theme
+// passes it on to Oblio's login screen. A copy that fails keeps the old picture, sets `error` and says so
+// in a notification.
 pragma Singleton
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Oblio.Core
 
 Singleton {
     id: root
 
-    readonly property string name: Quickshell.env("USER")
-    property string fullName: ""
+    readonly property string name: UserInfo.name
+    readonly property string fullName: UserInfo.fullName
     readonly property string display: fullName || name
     readonly property string face: Paths.home + "/.face"
     // bumped on every change, so images reload the same path
@@ -40,11 +43,5 @@ Singleton {
             console.warn(`user: picture not copied: ${root.error}`)
             Notifications.post({ app: "Settings", icon: "dialog-warning", summary: "Couldn't change the profile picture", body: root.error, transient: true })
         }
-    }
-
-    Process {
-        running: true
-        command: ["getent", "passwd", root.name]
-        stdout: StdioCollector { onStreamFinished: root.fullName = (text.split(":")[4] ?? "").split(",")[0].trim() }
     }
 }

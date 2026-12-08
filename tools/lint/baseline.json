@@ -3,7 +3,7 @@
   "qmllint": {
    "available": true,
    "version": "qmllint 6.12.0",
-   "total": 312
+   "total": 94
   },
   "qs-rules": {
    "available": true,
@@ -49,12 +49,9 @@
  "categories": {
   "g++:-Wmissing-field-initializers": 12,
   "g++:-Wunused-parameter": 4,
-  "qmllint:id-shadows-member": 1,
   "qmllint:incompatible-type": 1,
-  "qmllint:missing-property": 58,
-  "qmllint:redundant-optional-chaining": 1,
-  "qmllint:unqualified": 249,
-  "qmllint:unused-imports": 2
+  "qmllint:missing-property": 53,
+  "qmllint:unqualified": 40
  },
  "files": {
   "desktop/glass/src/GlassDecoration.cpp": {
@@ -79,63 +76,15 @@
   "desktop/greeter/shell.qml": {
    "qmllint:unqualified": 15
   },
-  "desktop/oblio-shell/bar/Bar.qml": {
-   "qmllint:unqualified": 41
-  },
-  "desktop/oblio-shell/bar/widgets/Clock.qml": {
-   "qmllint:unqualified": 9
-  },
-  "desktop/oblio-shell/bar/widgets/Tray.qml": {
-   "qmllint:unqualified": 7
-  },
-  "desktop/oblio-shell/bar/widgets/Workspaces.qml": {
-   "qmllint:unqualified": 16
-  },
   "desktop/oblio-shell/desktop/DesktopIcon.qml": {
-   "qmllint:missing-property": 3,
-   "qmllint:unqualified": 11
-  },
-  "desktop/oblio-shell/desktop/DesktopMenu.qml": {
-   "qmllint:unqualified": 6
-  },
-  "desktop/oblio-shell/desktop/DesktopWindow.qml": {
-   "qmllint:missing-property": 3,
-   "qmllint:redundant-optional-chaining": 1,
-   "qmllint:unqualified": 2
-  },
-  "desktop/oblio-shell/dock/DockMenu.qml": {
-   "qmllint:unqualified": 3
-  },
-  "desktop/oblio-shell/edges/EdgePanel.qml": {
-   "qmllint:unqualified": 6
+   "qmllint:missing-property": 1
   },
   "desktop/oblio-shell/notifications/Toasts.qml": {
-   "qmllint:missing-property": 3,
-   "qmllint:unqualified": 1
-  },
-  "desktop/oblio-shell/search/Search.qml": {
-   "qmllint:unqualified": 6
+   "qmllint:missing-property": 3
   },
   "desktop/oblio-shell/services/Notifications.qml": {
    "qmllint:incompatible-type": 1
-  },
-  "desktop/oblio-shell/settings/SettingsPanel.qml": {
-   "qmllint:unqualified": 27,
-   "qmllint:unused-imports": 2
-  },
-  "desktop/oblio-shell/settings/bar/BarLayout.qml": {
-   "qmllint:id-shadows-member": 1,
-   "qmllint:unqualified": 51
-  },
-  "desktop/oblio-shell/settings/pages/WallpaperPage.qml": {
-   "qmllint:unqualified": 18
-  },
-  "desktop/oblio-shell/settings/styles/StyleCard.qml": {
-   "qmllint:unqualified": 3
-  },
-  "desktop/oblio-shell/wallpaper/WallpaperWindow.qml": {
-   "qmllint:unqualified": 2
   }
  },
- "total": 328
+ "total": 110
 }

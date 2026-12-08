@@ -108,9 +108,8 @@ Singleton {
     readonly property color onWallpaper: "#ffffff"
     readonly property color wallpaperShadow: "#000000"
 
-    // the font chosen in Settings, or Inter when it isn't installed
-    readonly property var families: Qt.fontFamilies()
-    function installed(name, fallback) { return families.includes(name) ? name : fallback }
+    // the font chosen in Settings, or Inter when it isn't installed (services/Fonts.qml)
+    function installed(name: string, fallback: string): string { return Fonts.installed(name, fallback) }
     readonly property string fontUi: installed(Settings.opts.fontUi, "Inter")
     readonly property string fontMono: installed(Settings.opts.fontMono, "monospace")
     readonly property int fontSize: Settings.opts.fontSize
@@ -120,5 +119,5 @@ Singleton {
     }
 
     // ttf-nerd-fonts-symbols, or any other Nerd Font (Qt doesn't fall back to them by itself)
-    readonly property string iconFont: families.includes("Symbols Nerd Font") ? "Symbols Nerd Font" : families.find(f => f.includes("Nerd Font")) ?? ""
+    readonly property string iconFont: Fonts.families.includes("Symbols Nerd Font") ? "Symbols Nerd Font" : Fonts.families.find(f => f.includes("Nerd Font")) ?? ""
 }

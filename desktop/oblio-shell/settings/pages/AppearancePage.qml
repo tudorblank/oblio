@@ -4,7 +4,6 @@
 // styles are the look of the shell's parts and of apps (services/Styles.qml, settings/StyleCard.qml).
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.services
 import qs.controls
 import qs.settings
@@ -45,28 +44,8 @@ Column {
         }
     }
 
-    // installed font families, and the monospace ones
-    property var uiFonts: []
-    property var monoFonts: []
-    function familyList(text) {
-        const seen = new Set()
-        for (const line of text.split("\n"))
-            for (const f of line.split(",")) {
-                const name = f.trim()
-                if (name && !/Nerd Font|Symbols|Emoji|Cursor|DejaVu Math/i.test(name)) seen.add(name)
-            }
-        return [...seen].sort((a, b) => a.localeCompare(b)).map(f => ({ value: f, label: f, font: f }))
-    }
-    Process {
-        running: true
-        command: ["fc-list", ":", "family"]
-        stdout: StdioCollector { onStreamFinished: page.uiFonts = page.familyList(text) }
-    }
-    Process {
-        running: true
-        command: ["fc-list", ":spacing=mono", "family"]
-        stdout: StdioCollector { onStreamFinished: page.monoFonts = page.familyList(text) }
-    }
+    // the font lists (read once per shell)
+    Component.onCompleted: Fonts.load()
 
     SettingGroup {
         title: "MODE"
@@ -133,9 +112,9 @@ Column {
             keys: ["fontUi", "fontMono", "fontSize"]
             // what's shown is the font in use (the chosen one may not be installed)
             overrides: ({
-                fontUi: { shown: Theme.fontUi, choices: page.uiFonts,
+                fontUi: { shown: Theme.fontUi, choices: Fonts.ui,
                           about: Settings.opts.fontUi === Theme.fontUi ? "Menus, labels and windows" : Settings.opts.fontUi + " isn't installed, using " + Theme.fontUi },
-                fontMono: { shown: Theme.fontMono, choices: page.monoFonts },
+                fontMono: { shown: Theme.fontMono, choices: Fonts.mono },
             })
         }
     }

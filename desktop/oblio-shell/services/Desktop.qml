@@ -30,6 +30,7 @@ Singleton {
     // what was shown and chosen for the folder before goes; its saved spots are kept by folder
     function restart(): void {
         info = ({})
+        paths = []
         leaving = ({})
         selection = ({})
         listed = false
@@ -84,9 +85,11 @@ Singleton {
     // the folder's changes into info: what went fades where it was (not a rename), what came back stops leaving
     function sync(changed: var): void {
         const next = Object.assign({}, info), left = Object.assign({}, leaving)
+        let reorder = false
         for (const p of changed) {
-            const f = dir.get(p)
+            const f = dir.get(p), was = info[p]
             if (f.path && !f.gone) {
+                reorder = reorder || !was || was.name !== f.name || was.isDir !== f.isDir || was.hidden !== f.hidden
                 next[p] = f
                 delete left[p]
                 continue
@@ -94,10 +97,14 @@ Singleton {
             if (info[p] && placed[p] && started && !isQuiet(p))
                 left[p] = { info: info[p], at: placed[p], picture: picture(p) }
             else if (!f.path) delete left[p]
+            reorder = reorder || was !== undefined
             delete next[p]
         }
         leaving = left
         info = next
+        // kept arranged by size or date: any change may move it
+        if (reorder) resort()
+        else if (keepArranged !== "none" && keepArranged !== "name") relayout()
     }
     // renamed (here or by any app): its spot and selection go with it, and it doesn't fade
     function renamedFile(from: string, to: string): void {
@@ -122,10 +129,12 @@ Singleton {
         if (renaming === from) renaming = to
     }
     // the paths shown, folders first, then by name
-    readonly property var paths: {
-        const showHidden = option("hidden")
-        return sorted(Object.keys(info).filter(p => showHidden || !info[p].hidden), "name")
-    }
+    // (sorted again only when that order can change: a file came or went, or changed its name, kind or hidden;
+    // a download growing changes only its size)
+    property var paths: []
+    readonly property bool showHidden: option("hidden")
+    onShowHiddenChanged: resort()
+    function resort(): void { paths = sorted(Object.keys(info).filter(p => showHidden || !info[p].hidden), "name") }
     // paths in an order: folders first, then by name, kind, date modified (newest first) or size
     // (largest first), then by name
     function sorted(list: list<string>, key: string): var {

@@ -4,6 +4,8 @@
 // folder, paste, arrange by, keep arranged, terminal, wallpaper, settings. Menus open with their
 // corner at the pointer. Questions: running a launcher that isn't trusted, deleting for good,
 // opening many files at once.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -14,21 +16,22 @@ import qs.surfaces
 Scope {
     id: root
 
-    function screen(name) { return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0] }
+    function screen(name: string): ShellScreen { return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0] }
 
-    // what the menu is for: files (none: the desktop) and the spot it opened at
-    property var files: []
+    // what the menu is for: files (none: the desktop) and the spot it opened at (var: { screen, x, y })
+    property list<string> files: []
     property var at: null
-    readonly property bool forFiles: files.length > 0
-    readonly property var first: forFiles ? Desktop.info[files[0]] ?? null : null
-    readonly property bool oneLauncher: files.length === 1 && Desktop.isLauncher(files[0])
+    readonly property bool forFiles: root.files.length > 0
+    readonly property var first: root.forFiles ? Desktop.info[root.files[0]] ?? null : null   // var: the file's info map
+    readonly property bool oneLauncher: root.files.length === 1 && Desktop.isLauncher(root.files[0])
     // the order kept, or the one to keep once "Keep arranged" is on
     readonly property string keep: Parts.option("desktop", "arrange")
     property string sortBy: "name"
 
     Connections {
         target: Desktop
-        function onMenuAsked(where) {
+        // where: { screen, x, y, paths, at }
+        function onMenuAsked(where: var): void {
             root.files = where.paths
             root.at = where.at
             let type = ""
@@ -40,7 +43,7 @@ Scope {
             apps.ask(type)
             menu.open(root.screen(where.screen), Qt.rect(where.x, where.y, 0, 0), "pointer")
         }
-        function onAsked(what, paths) {
+        function onAsked(what: string, paths: list<string>): void {
             prompt.what = what
             prompt.files = paths
             const s = root.screen(Desktop.placed[paths[0]]?.screen ?? "")
@@ -52,22 +55,24 @@ Scope {
     // a newer one waits for it, and an answer (it starts with its kind) for another kind is dropped
     Process {
         id: apps
-        property var list: []
+        property var list: []   // var: [{ id, name }]
         property string wanted: ""
         property string asked: ""
-        function ask(type) {
-            list = []
-            wanted = type
-            if (type && !running) start()
+        function ask(type: string): void {
+            apps.list = []
+            apps.wanted = type
+            if (type && !apps.running) apps.start()
         }
-        function start() {
-            asked = wanted
-            command = ["sh", "-c", 'echo "$1"; exec gio mime "$1"', "sh", wanted]
-            running = true
+        function start(): void {
+            apps.asked = apps.wanted
+            apps.command = ["sh", "-c", 'echo "$1"; exec gio mime "$1"', "sh", apps.wanted]
+            apps.running = true
         }
-        onExited: if (wanted && asked !== wanted) start()
+        onExited: if (apps.wanted && apps.asked !== apps.wanted) apps.start()
         stdout: StdioCollector {
+            id: mime
             onStreamFinished: {
+                const text = mime.text
                 if (text.slice(0, text.indexOf("\n")) !== apps.wanted) return
                 const ids = [...new Set(text.split("\n").filter(l => l.startsWith("\t")).map(l => l.trim()))]
                 apps.list = ids.map(id => ({ id, name: Apps.entry(id.replace(/\.desktop$/, ""))?.name ?? id })).slice(0, 4)
@@ -100,9 +105,10 @@ Scope {
             Repeater {
                 model: root.forFiles ? apps.list : []
                 Entry {
-                    required property var modelData
-                    text: "Open with " + modelData.name
-                    onClicked: Desktop.openWith(root.files, modelData.id)
+                    id: withApp
+                    required property var modelData   // var: { id, name }
+                    text: "Open with " + withApp.modelData.name
+                    onClicked: Desktop.openWith(root.files, withApp.modelData.id)
                 }
             }
             Entry {
@@ -165,13 +171,14 @@ Scope {
                                              { key: "modified", label: "Date modified" }, { key: "size", label: "Size" }]
                 // kept arranged: the order to keep; else they're sorted once
                 Entry {
-                    required property var modelData
-                    icon: root.keep === modelData.key ? Icons.check : ""
-                    text: modelData.label
+                    id: sortEntry
+                    required property var modelData   // var: { key, label }
+                    icon: root.keep === sortEntry.modelData.key ? Icons.check : ""
+                    text: sortEntry.modelData.label
                     onClicked: {
-                        root.sortBy = modelData.key
-                        if (root.keep !== "none") Parts.set("desktop", "arrange", modelData.key)
-                        else Desktop.arrange(modelData.key)
+                        root.sortBy = sortEntry.modelData.key
+                        if (root.keep !== "none") Parts.set("desktop", "arrange", sortEntry.modelData.key)
+                        else Desktop.arrange(sortEntry.modelData.key)
                     }
                 }
             }
@@ -206,8 +213,8 @@ Scope {
     Popover {
         id: prompt
         property string what: ""
-        property var files: []
-        readonly property string name: Desktop.label(files[0] ?? "")
+        property list<string> files: []
+        readonly property string name: Desktop.label(prompt.files[0] ?? "")
         cardWidth: 340
         padding: 18
 

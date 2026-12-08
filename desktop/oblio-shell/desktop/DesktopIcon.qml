@@ -6,6 +6,8 @@
 // name shows whole in a tooltip. Dragging takes the selection along (a badge counts it): onto another spot or screen,
 // into a folder, or out to an app; Ctrl held when the drag starts copies. A folder takes files
 // dropped on it. Icons fade in and out as files come and go (not when renamed).
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import Quickshell.Io
@@ -13,30 +15,32 @@ import Quickshell.Hyprland
 import qs.services
 import qs.controls
 import qs.surfaces
+import qs.desktop
 
 Item {
     id: cell
 
     // the file's path (services/Desktop.qml: paths are the icons' keys)
     required property string modelData
-    required property var window
+    required property DesktopWindow window
     // where the name is drawn: the screen's names layer (one shadow for all, DesktopWindow)
     required property Item names
-    readonly property string path: modelData
-    readonly property bool leaving: !Desktop.info[path] && Desktop.leaving[path] !== undefined
-    readonly property var file: Desktop.info[path] ?? Desktop.leaving[path]?.info ?? ({ name: "", isDir: false })
-    readonly property bool selected: Desktop.selection[path] === true
-    readonly property bool renaming: Desktop.renaming === path
+    readonly property string path: cell.modelData
+    readonly property bool leaving: !Desktop.info[cell.path] && Desktop.leaving[cell.path] !== undefined
+    // var: the file's info map
+    readonly property var file: Desktop.info[cell.path] ?? Desktop.leaving[cell.path]?.info ?? ({ name: "", isDir: false })
+    readonly property bool selected: Desktop.selection[cell.path] === true
+    readonly property bool renaming: Desktop.renaming === cell.path
     // the one selected icon shows its whole name (several would cover each other)
-    readonly property bool whole: selected && Desktop.selected.length === 1
+    readonly property bool whole: cell.selected && Desktop.selected.length === 1
 
     width: Desktop.cellWidth
     height: Desktop.cellHeight
     // a whole name or a tooltip may reach over the icons around it
-    z: whole || (tip.item?.open ?? false) || renaming ? 1 : 0
+    z: cell.whole || ((tip.item as Tooltip)?.open ?? false) || cell.renaming ? 1 : 0
 
     // its spot (services/Desktop.qml); it moves there once it has appeared where it was first put
-    readonly property var at: Desktop.placed[path]
+    readonly property var at: Desktop.placed[cell.path]   // var: { screen, x, y }
     property bool settled: false
     Behavior on x { enabled: cell.settled && !cell.lifted && !cell.carried; Anim {} }
     Behavior on y { enabled: cell.settled && !cell.lifted && !cell.carried; Anim {} }
@@ -44,36 +48,37 @@ Item {
     // carried with the pointer, it's only drawn moved (a translation: the GPU's work, nothing laid out
     // again). Let go, it stays exactly where it is on the screen while its new spot arrives under it
     // (lift), then glides the rest of the way, if any (an icon that had to find room)
-    readonly property bool carried: Desktop.carryPaths[path] === true
+    readonly property bool carried: Desktop.carryPaths[cell.path] === true
     property real liftX: 0
     property real liftY: 0
-    readonly property bool lifted: liftX !== 0 || liftY !== 0
+    readonly property bool lifted: cell.liftX !== 0 || cell.liftY !== 0
     property point heldAt
     transform: Translate {
         x: cell.carried ? Desktop.carryX : cell.liftX
         y: cell.carried ? Desktop.carryY : cell.liftY
     }
     onCarriedChanged: {
-        if (carried) return
-        liftX = Desktop.carryX
-        liftY = Desktop.carryY
-        heldAt = Qt.point(x + liftX, y + liftY)
+        if (cell.carried) return
+        cell.liftX = Desktop.carryX
+        cell.liftY = Desktop.carryY
+        cell.heldAt = Qt.point(cell.x + cell.liftX, cell.y + cell.liftY)
         // gone into a folder: it fades where it was let go (unless that failed: then it goes back)
         settle.interval = Desktop.landedInto ? 1500 : 40
         settle.restart()
     }
     // to a new spot: glides there, or (lifted) goes there unseen, the lift keeping it in place on the
     // screen; position first, while it's still lifted (no Behavior), then the lift, in one go
-    function follow() {
+    function follow(): void {
+        const at = cell.at
         if (!at) return
-        const lifting = lifted
-        x = at.x
-        y = at.y
+        const lifting = cell.lifted
+        cell.x = at.x
+        cell.y = at.y
         if (!lifting) return
-        liftX = heldAt.x - at.x
-        liftY = heldAt.y - at.y
+        cell.liftX = cell.heldAt.x - at.x
+        cell.liftY = cell.heldAt.y - at.y
     }
-    onAtChanged: follow()
+    onAtChanged: cell.follow()
     Timer {
         id: settle
         onTriggered: {
@@ -86,35 +91,36 @@ Item {
 
     // coming and going
     property real shown: 1
-    opacity: shown
-    scale: 0.9 + 0.1 * shown
+    opacity: cell.shown
+    scale: 0.9 + 0.1 * cell.shown
     Anim { id: appear; target: cell; property: "shown"; to: 1 }
     Anim { id: fade; target: cell; property: "shown"; to: 0 }
-    onLeavingChanged: if (leaving) fade.restart()
+    onLeavingChanged: if (cell.leaving) fade.restart()
     Component.onCompleted: {
-        follow()
-        if (Desktop.started && !Desktop.isQuiet(path)) {
-            shown = 0
+        cell.follow()
+        if (Desktop.started && !Desktop.isQuiet(cell.path)) {
+            cell.shown = 0
             appear.restart()
         }
-        Qt.callLater(() => settled = true)
+        Qt.callLater(() => cell.settled = true)
     }
 
-    readonly property bool launcher: !file.isDir && Desktop.isLauncher(path)
+    readonly property bool launcher: !cell.file.isDir && Desktop.isLauncher(cell.path)
     // an untrusted launcher shows its file's name and a plain icon (services/Desktop.qml trusted)
-    readonly property bool trusted: launcher && file.trusted === true
-    readonly property var entry: trusted ? Desktop.launchers[path] ?? null : null
+    readonly property bool trusted: cell.launcher && cell.file.trusted === true
+    readonly property var entry: cell.trusted ? Desktop.launchers[cell.path] ?? null : null   // var: the launcher's parsed map
     FileView {
+        id: launcherFile
         path: cell.trusted && !cell.leaving ? cell.path : ""
         watchChanges: true
-        onFileChanged: reload()
-        onLoaded: Desktop.setLauncher(cell.path, Desktop.launcher(text()))
+        onFileChanged: launcherFile.reload()
+        onLoaded: Desktop.setLauncher(cell.path, Desktop.launcher(launcherFile.text()))
     }
 
-    readonly property string picture: launcher ? "" : leaving ? Desktop.leaving[path].picture : Desktop.picture(path)
+    readonly property string picture: cell.launcher ? "" : cell.leaving ? Desktop.leaving[cell.path].picture : Desktop.picture(cell.path)
     // a picture that can't be read falls back to the icon
     property bool unreadable: false
-    onPictureChanged: unreadable = false
+    onPictureChanged: cell.unreadable = false
 
     // what marks a selection: the accent only, whatever the style's material
     component Mark: Rectangle {
@@ -125,7 +131,7 @@ Item {
     }
 
     // under the pointer, selected, or a folder (or launcher) something is dragged onto
-    readonly property bool dropTarget: drop.containsDrag || Desktop.carryOver === path
+    readonly property bool dropTarget: drop.containsDrag || Desktop.carryOver === cell.path
     Rectangle {
         anchors.centerIn: face
         width: Desktop.iconSize + 2 * Desktop.labelGap
@@ -159,12 +165,12 @@ Item {
             asynchronous: true
             smooth: true
             mipmap: true
-            sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
+            sourceSize: Qt.size(image.width * Screen.devicePixelRatio, image.height * Screen.devicePixelRatio)
             readonly property bool showsPicture: cell.picture !== "" && !cell.unreadable
-            source: showsPicture ? cell.picture
+            source: image.showsPicture ? cell.picture
                   : cell.entry ? Apps.icon(cell.entry.icon, "application-x-executable")
                   : Desktop.icon(cell.path)
-            onStatusChanged: if (status === Image.Error && showsPicture) cell.unreadable = true
+            onStatusChanged: if (image.status === Image.Error && image.showsPicture) cell.unreadable = true
         }
     }
 
@@ -239,7 +245,7 @@ Item {
     Loader {
         id: editor
         active: cell.renaming
-        readonly property real wide: item ? item.width : 0
+        readonly property real wide: editor.item ? (editor.item as Item).width : 0
         x: Math.max(-cell.x, Math.min((cell.width - wide) / 2, cell.window.width - cell.x - wide))
         anchors.top: face.bottom
         anchors.topMargin: Desktop.labelGap
@@ -257,11 +263,11 @@ Item {
                 alignment: TextInput.AlignHCenter
                 value: cell.launcher && cell.entry ? cell.entry.name : cell.file.name
                 onEdited: v => Desktop.rename(cell.path, v)
-                onEditingChanged: if (!editing && Desktop.renaming === cell.path) Desktop.renaming = ""
+                onEditingChanged: if (!box.editing && Desktop.renaming === cell.path) Desktop.renaming = ""
                 Component.onCompleted: {
-                    focusInput()
-                    const dot = cell.file.isDir || cell.entry ? -1 : value.lastIndexOf(".")
-                    select(0, dot > 0 ? dot : value.length)
+                    box.focusInput()
+                    const dot = cell.file.isDir || cell.entry ? -1 : box.value.lastIndexOf(".")
+                    box.select(0, dot > 0 ? dot : box.value.length)
                 }
             }
         }
@@ -272,18 +278,18 @@ Item {
     Item {
         id: dragger
         property bool copy: false
-        property var paths: []
+        property var paths: []   // var: a JS array, handed on in Desktop.dragging
         property url picture: image.source
         Drag.dragType: Drag.Automatic
-        Drag.supportedActions: copy ? Qt.CopyAction : Qt.CopyAction | Qt.MoveAction | Qt.LinkAction
-        Drag.proposedAction: copy ? Qt.CopyAction : Qt.MoveAction
-        Drag.mimeData: ({ "text/uri-list": paths.map(p => Desktop.info[p]?.uri ?? "").join("\r\n") + "\r\n", [Desktop.dragKey]: "1" })
-        Drag.imageSource: picture
+        Drag.supportedActions: dragger.copy ? Qt.CopyAction : Qt.CopyAction | Qt.MoveAction | Qt.LinkAction
+        Drag.proposedAction: dragger.copy ? Qt.CopyAction : Qt.MoveAction
+        Drag.mimeData: ({ "text/uri-list": dragger.paths.map(p => Desktop.info[p]?.uri ?? "").join("\r\n") + "\r\n", [Desktop.dragKey]: "1" })
+        Drag.imageSource: dragger.picture
         Drag.imageSourceSize: Qt.size(Desktop.iconSize, Desktop.iconSize)
         Drag.hotSpot: Qt.point(mouse.pressX - face.x, mouse.pressY - face.y)
-        Drag.onDragStarted: Desktop.dragging = { paths, held: cell.path, dx: mouse.pressX, dy: mouse.pressY, copy }
+        Drag.onDragStarted: Desktop.dragging = { paths: dragger.paths, held: cell.path, dx: mouse.pressX, dy: mouse.pressY, copy: dragger.copy }
         Drag.onDragFinished: {
-            Drag.active = false
+            dragger.Drag.active = false
             Qt.callLater(() => Desktop.dragging = null)
         }
     }
@@ -304,11 +310,11 @@ Item {
         property bool moved: false
         onPressed: m => {
             cell.window.takeKeys()
-            moved = false
-            pressX = m.x
-            pressY = m.y
-            mods = m.modifiers
-            wasSelected = cell.selected
+            mouse.moved = false
+            mouse.pressX = m.x
+            mouse.pressY = m.y
+            mouse.mods = m.modifiers
+            mouse.wasSelected = cell.selected
             if (m.button === Qt.RightButton) {
                 if (!cell.selected) Desktop.select(cell.path, "only")
                 cell.window.menuAt(cell.x + m.x, cell.y + m.y, Desktop.selected)
@@ -316,43 +322,43 @@ Item {
             }
             // Ctrl adds now and takes away on release (so Ctrl+drag can copy it), Shift selects a
             // range; a plain press on a selected icon keeps the rest for a drag
-            if (mods & Qt.ShiftModifier) Desktop.select(cell.path, "range")
-            else if (mods & Qt.ControlModifier) { if (!wasSelected) Desktop.select(cell.path, "add") }
-            else if (!wasSelected) Desktop.select(cell.path, "only")
-            dragger.copy = (mods & Qt.ControlModifier) !== 0
+            if (mouse.mods & Qt.ShiftModifier) Desktop.select(cell.path, "range")
+            else if (mouse.mods & Qt.ControlModifier) { if (!mouse.wasSelected) Desktop.select(cell.path, "add") }
+            else if (!mouse.wasSelected) Desktop.select(cell.path, "only")
+            dragger.copy = (mouse.mods & Qt.ControlModifier) !== 0
             dragger.paths = Desktop.selected
         }
         onPositionChanged: m => {
             if (!(m.buttons & Qt.LeftButton) || dragger.Drag.active) return
             // the pointer in the window (this item moves with it while carried)
-            const wx = cell.x + (carrying ? Desktop.carryX : 0) + m.x
-            const wy = cell.y + (carrying ? Desktop.carryY : 0) + m.y
-            const dx = wx - cell.x - pressX, dy = wy - cell.y - pressY
-            if (!carrying) {
+            const wx = cell.x + (mouse.carrying ? Desktop.carryX : 0) + m.x
+            const wy = cell.y + (mouse.carrying ? Desktop.carryY : 0) + m.y
+            const dx = wx - cell.x - mouse.pressX, dy = wy - cell.y - mouse.pressY
+            if (!mouse.carrying) {
                 if (Math.abs(dx) + Math.abs(dy) < Qt.styleHints.startDragDistance) return
-                carrying = moved = true
+                mouse.carrying = mouse.moved = true
                 Hyprland.refreshToplevels()
                 Desktop.carryStart(cell.window.name, dragger.paths, cell.path, dragger.copy)
             }
             // over an app's window or past the desktop's edge: a real drag takes over (apps, the
             // other screens)
             if (cell.window.leavesDesktop(wx, wy)) {
-                carrying = false
+                mouse.carrying = false
                 Desktop.carryCancel()
                 dragger.Drag.active = true
                 return
             }
             Desktop.carryMove(dx, dy, Desktop.iconAt(cell.window.name, wx, wy))
         }
-        onReleased: {
-            if (!carrying) return
-            carrying = false
+        onReleased: () => {
+            if (!mouse.carrying) return
+            mouse.carrying = false
             Desktop.carryEnd()
         }
         onClicked: m => {
-            if (moved || m.button !== Qt.LeftButton || mods & Qt.ShiftModifier) return
-            if (mods & Qt.ControlModifier) { if (wasSelected) Desktop.select(cell.path, "toggle") }
-            else if (wasSelected) Desktop.select(cell.path, "only")
+            if (mouse.moved || m.button !== Qt.LeftButton || mouse.mods & Qt.ShiftModifier) return
+            if (mouse.mods & Qt.ControlModifier) { if (mouse.wasSelected) Desktop.select(cell.path, "toggle") }
+            else if (mouse.wasSelected) Desktop.select(cell.path, "only")
         }
         onDoubleClicked: m => { if (m.button === Qt.LeftButton) Desktop.open(Desktop.selected) }
     }

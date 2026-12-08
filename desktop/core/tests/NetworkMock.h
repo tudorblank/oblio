@@ -101,7 +101,7 @@ public:
     [[nodiscard]] QDBusConnection &bus() const { return *m_control; }
 
     // a control call on the mock (org.oblio.MockNetwork), waited for
-    QDBusMessage control(const QString &method, const QVariantList &args = {}) const
+    [[nodiscard]] QDBusMessage control(const QString &method, const QVariantList &args = {}) const
     {
         QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.oblio.MockNetwork"),
                                                            QStringLiteral("/mock"),
@@ -109,7 +109,7 @@ public:
         call.setArguments(args);
         return m_control->call(call);
     }
-    QStringList list(const QString &method) const { return control(method).arguments().value(0).toStringList(); }
+    [[nodiscard]] QStringList list(const QString &method) const { return control(method).arguments().value(0).toStringList(); }
 
 private:
     [[nodiscard]] QString controlName() const { return QStringLiteral("mock-control-") + m_dir.path(); }

@@ -16,6 +16,8 @@ using Row = NetworkModel::Row;
 
 namespace {
 
+constexpr int kMaxBars = 4;
+
 Row row(int n, int strength = 1)
 {
     return Row{u"/net/%1"_s.arg(n), u"Net %1"_s.arg(n), NetworkModel::Security::Psk, strength, false, false};
@@ -25,7 +27,7 @@ QStringList paths(const NetworkModel &model)
 {
     QStringList out;
     for (int i = 0; i < model.rowCount(); ++i) {
-        out << model.data(model.index(i), NetworkModel::PathRole).toString();
+        out << model.data(model.index(i), NetworkModel::role(NetworkModel::Role::PathRole)).toString();
     }
     return out;
 }
@@ -62,7 +64,7 @@ private Q_SLOTS:
         QCOMPARE(changed.count(), 1);
         QCOMPARE(changed.at(0).at(0).toModelIndex().row(), 1);
         const auto roles = changed.at(0).at(2).value<QList<int>>();
-        QCOMPARE(roles, (QList<int>{NetworkModel::StrengthRole, NetworkModel::ConnectedRole}));
+        QCOMPARE(roles, (QList<int>{NetworkModel::role(NetworkModel::Role::StrengthRole), NetworkModel::role(NetworkModel::Role::ConnectedRole)}));
         QCOMPARE(reset.count(), 0);
     }
 
@@ -72,14 +74,15 @@ private Q_SLOTS:
         QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
         QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
         QSignalSpy count(&model, &NetworkModel::countChanged);
-        QRandomGenerator random(42);
+        constexpr quint32 kSeed = 42; // fixed: a failure repeats
+        QRandomGenerator random(kSeed);
         constexpr int kRounds = 300;
         constexpr int kPool = 12;
         for (int round = 0; round < kRounds; ++round) {
             QList<Row> rows;
             for (int n = 0; n < kPool; ++n) {
                 if (random.bounded(2) == 0) {
-                    rows << row(n, random.bounded(1, 5));
+                    rows << row(n, random.bounded(1, kMaxBars + 1));
                 }
             }
             std::shuffle(rows.begin(), rows.end(), random);
@@ -92,7 +95,7 @@ private Q_SLOTS:
             }
             QCOMPARE(paths(model), want);
             for (int i = 0; i < rows.size(); ++i) {
-                QCOMPARE(model.data(model.index(i), NetworkModel::StrengthRole).toInt(), rows.at(i).strength);
+                QCOMPARE(model.data(model.index(i), NetworkModel::role(NetworkModel::Role::StrengthRole)).toInt(), rows.at(i).strength);
             }
             QCOMPARE(count.count() - counted, before == model.count() ? 0 : 1);
         }

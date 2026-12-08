@@ -290,11 +290,14 @@ def ask_agent(inv, sender, n, done):
     owner = sender if sender in agents else next(iter(agents), None)
     if owner is None:
         return error(inv, IWD + ".NoAgent")
-    s["pending_agent"] = owner
+    request = {"owner": owner, "inv": inv, "canceled": False}
+    s["pending_agent"] = request
     s["state"] = "connecting"
     changed(DEV, IWD + ".Station", {"State": "connecting"})
 
     def answered(c, res):
+        if request["canceled"]:
+            return
         s["pending_agent"] = None
         try:
             pw = c.call_finish(res).unpack()[0]
@@ -498,10 +501,16 @@ def control(method, a, inv):
     elif method == "AskAgain":
         nets[a[0]].ask_again = True
     elif method == "CancelAgent":
-        owner = s["pending_agent"]
-        if owner:
-            conn.call(owner, agents[owner], AGENT_IF, "Cancel", GLib.Variant("(s)", (a[0],)), None,
-                      Gio.DBusCallFlags.NONE, -1, None, None)
+        # like iwd giving up on the agent: Cancel to the agent, Aborted to the Connect
+        request = s["pending_agent"]
+        if request:
+            request["canceled"] = True
+            s["pending_agent"] = None
+            conn.call(request["owner"], agents[request["owner"]], AGENT_IF, "Cancel", GLib.Variant("(s)", (a[0],)),
+                      None, Gio.DBusCallFlags.NONE, -1, None, None)
+            s["state"] = "connected" if s["connected"] else "disconnected"
+            changed(DEV, IWD + ".Station", {"State": s["state"]})
+            error(request["inv"], IWD + ".Aborted")
     elif method == "SetHang":
         s["hang"] = a[0]
     elif method == "SetPresent":

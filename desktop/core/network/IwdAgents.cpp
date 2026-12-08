@@ -15,9 +15,9 @@ namespace {
 const QLatin1StringView kCanceled = IwdApi::AgentCanceled;
 } // namespace
 
-PassphraseAgent::PassphraseAgent(const QDBusConnection &bus, QObject *parent)
+PassphraseAgent::PassphraseAgent(QDBusConnection bus, QObject *parent)
     : QObject(parent)
-    , m_bus(bus)
+    , m_bus(std::move(bus))
 {
 }
 

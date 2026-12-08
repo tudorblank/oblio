@@ -80,9 +80,9 @@ QList<Iwd::Ranked> rankedFrom(const QVariant &value)
 
 } // namespace
 
-Iwd::Iwd(const QDBusConnection &bus, Mode mode, QObject *parent)
+Iwd::Iwd(QDBusConnection bus, Mode mode, QObject *parent)
     : QObject(parent)
-    , m_bus(bus)
+    , m_bus(std::move(bus))
     , m_mode(mode)
 {
     m_signalRetry.setSingleShot(true);
@@ -254,9 +254,12 @@ void Iwd::onInterfacesAdded(const QDBusMessage &message)
     }
     const QString path = qdbus_cast<QDBusObjectPath>(args.at(0)).path();
     const Interfaces added = interfacesFrom(qdbus_cast<RawInterfaces>(args.at(1)));
-    Interfaces &object = m_objects[path];
+    auto object = m_objects.find(path);
+    if (object == m_objects.end()) {
+        object = m_objects.insert(path, {});
+    }
     for (auto it = added.cbegin(); it != added.cend(); ++it) {
-        object.insert(it.key(), it.value());
+        object->insert(it.key(), it.value());
     }
     const QString before = m_station;
     pickStation();
@@ -313,14 +316,15 @@ void Iwd::onPropertiesChanged(const QDBusMessage &message)
     if (object == m_objects.end() || !object->contains(iface)) {
         return;
     }
-    QVariantMap &values = (*object)[iface];
+    QVariantMap &values = object->find(iface).value();
     const bool wasScanning = values.value(u"Scanning"_s).toBool();
     const QString wasConnected = pathOf(values.value(u"ConnectedNetwork"_s));
     const QVariantMap changes = plain(qdbus_cast<QVariantMap>(args.at(1)));
     for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
         values.insert(it.key(), it.value());
     }
-    for (const QString &name : qdbus_cast<QStringList>(args.at(2))) {
+    const auto invalidated = qdbus_cast<QStringList>(args.at(2));
+    for (const QString &name : invalidated) {
         values.remove(name);
     }
     if (iface == Station || iface == Device) {
@@ -346,7 +350,7 @@ void Iwd::pickStation()
             devices.append(it.key());
         }
     }
-    std::sort(devices.begin(), devices.end());
+    std::ranges::sort(devices);
     QString pick;
     for (const QString &device : std::as_const(devices)) {
         if (active(property(device, Station, u"State"_s).toString())) {
@@ -355,15 +359,13 @@ void Iwd::pickStation()
         }
     }
     if (pick.isEmpty()) {
-        const auto powered = std::find_if(devices.cbegin(), devices.cend(), [this](const QString &device) {
-            return has(device, Station);
-        });
+        const auto powered = std::ranges::find_if(devices, [this](const QString &device) { return has(device, Station); });
         pick = powered != devices.cend() ? *powered : devices.value(0);
     }
     if (pick == m_station) {
         return;
     }
-    m_station = pick;
+    m_station = std::move(pick);
     m_ranked.clear();
     m_level = -1;
     ensureSignalAgent();

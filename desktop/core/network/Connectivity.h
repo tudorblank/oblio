@@ -78,10 +78,13 @@ public:
     Q_ENUM(Error)
 
     // how long a phase may last without iwd's answer
+    static constexpr int kConnectMs = 40000;  // association + handshake; iwd's own failures come well before
+    static constexpr int kPasswordMs = 90000; // the user typing a password iwd asked for
+    static constexpr int kActionMs = 10000;   // disconnect, forget, power
     struct Deadlines {
-        int connectMs = 40000;  // association + handshake; iwd's own failures come well before
-        int passwordMs = 90000; // the user typing a password iwd asked for
-        int actionMs = 10000;   // disconnect, forget, power
+        int connectMs = kConnectMs;
+        int passwordMs = kPasswordMs;
+        int actionMs = kActionMs;
     };
 
     explicit Connectivity(QObject *parent = nullptr);

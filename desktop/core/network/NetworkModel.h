@@ -25,7 +25,9 @@ public:
     enum class Security { Open, Psk, Enterprise };
     Q_ENUM(Security)
 
-    enum Role { PathRole = Qt::UserRole + 1, NameRole, SecurityRole, StrengthRole, KnownRole, ConnectedRole };
+    enum class Role { PathRole = Qt::UserRole + 1, NameRole, SecurityRole, StrengthRole, KnownRole, ConnectedRole };
+    Q_ENUM(Role)
+    [[nodiscard]] static constexpr int role(Role r) { return static_cast<int>(r); }
 
     struct Row {
         QString path;

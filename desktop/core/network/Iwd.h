@@ -49,7 +49,7 @@ public:
     // Connect waits for the agent, and so for the user: longer than iwd's own agent timeout (120 s)
     static constexpr int kConnectCallMs = 150000;
 
-    Iwd(const QDBusConnection &bus, Mode mode, QObject *parent);
+    Iwd(QDBusConnection bus, Mode mode, QObject *parent);
 
     [[nodiscard]] bool present() const { return m_synced; }
     [[nodiscard]] QVariant property(const QString &path, const QString &iface, const QString &name) const;

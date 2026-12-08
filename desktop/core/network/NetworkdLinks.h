@@ -22,7 +22,7 @@ class NetworkdLinks : public QObject
     Q_OBJECT
 
 public:
-    NetworkdLinks(const QDBusConnection &bus, QObject *parent);
+    NetworkdLinks(QDBusConnection bus, QObject *parent);
 
     [[nodiscard]] bool cable() const;
     [[nodiscard]] bool wired() const;

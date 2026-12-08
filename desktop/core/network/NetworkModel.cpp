@@ -4,6 +4,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <iterator>
 
 using namespace Qt::StringLiterals;
 
@@ -20,29 +21,31 @@ QVariant NetworkModel::data(const QModelIndex &index, int role) const
         return {};
     }
     const Row &row = m_rows.at(index.row());
-    switch (role) {
-    case Qt::DisplayRole:
-    case NameRole:
+    if (role == Qt::DisplayRole) {
         return row.name;
-    case PathRole:
-        return row.path;
-    case SecurityRole:
-        return static_cast<int>(row.security);
-    case StrengthRole:
-        return row.strength;
-    case KnownRole:
-        return row.known;
-    case ConnectedRole:
-        return row.connected;
-    default:
-        return {};
     }
+    switch (static_cast<Role>(role)) {
+    case Role::NameRole:
+        return row.name;
+    case Role::PathRole:
+        return row.path;
+    case Role::SecurityRole:
+        return static_cast<int>(row.security);
+    case Role::StrengthRole:
+        return row.strength;
+    case Role::KnownRole:
+        return row.known;
+    case Role::ConnectedRole:
+        return row.connected;
+    }
+    return {};
 }
 
 QHash<int, QByteArray> NetworkModel::roleNames() const
 {
-    return {{PathRole, "path"},         {NameRole, "name"}, {SecurityRole, "security"}, {StrengthRole, "strength"},
-            {KnownRole, "known"},       {ConnectedRole, "connected"}};
+    return {{role(Role::PathRole), "path"},         {role(Role::NameRole), "name"},
+            {role(Role::SecurityRole), "security"}, {role(Role::StrengthRole), "strength"},
+            {role(Role::KnownRole), "known"},       {role(Role::ConnectedRole), "connected"}};
 }
 
 NetworkModel::Security NetworkModel::securityOf(const QString &iwdType)
@@ -55,22 +58,22 @@ NetworkModel::Security NetworkModel::securityOf(const QString &iwdType)
 
 void NetworkModel::update(qsizetype at, const Row &row)
 {
-    Row &old = m_rows[at];
+    Row &old = *std::next(m_rows.begin(), at);
     QList<int> roles;
     if (old.name != row.name) {
-        roles << NameRole << Qt::DisplayRole;
+        roles << role(Role::NameRole) << Qt::DisplayRole;
     }
     if (old.security != row.security) {
-        roles << SecurityRole;
+        roles << role(Role::SecurityRole);
     }
     if (old.strength != row.strength) {
-        roles << StrengthRole;
+        roles << role(Role::StrengthRole);
     }
     if (old.known != row.known) {
-        roles << KnownRole;
+        roles << role(Role::KnownRole);
     }
     if (old.connected != row.connected) {
-        roles << ConnectedRole;
+        roles << role(Role::ConnectedRole);
     }
     if (roles.isEmpty()) {
         return;

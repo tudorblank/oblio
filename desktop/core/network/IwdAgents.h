@@ -24,7 +24,7 @@ class PassphraseAgent : public QObject, protected QDBusContext
     Q_CLASSINFO("D-Bus Interface", "net.connman.iwd.Agent")
 
 public:
-    PassphraseAgent(const QDBusConnection &bus, QObject *parent);
+    PassphraseAgent(QDBusConnection bus, QObject *parent);
 
     // iwd's unique bus name; requests from anything else are refused
     void setIwd(const QString &uniqueName) { m_iwd = uniqueName; }

@@ -22,6 +22,17 @@ using WifiState = Oblio::Core::Connectivity::WifiState;
 namespace {
 
 constexpr int kWaitMs = 5000;
+constexpr int kSettleMs = 100; // long enough for the mock to have answered anything already sent
+constexpr int kLateMs = 200;
+constexpr int kEarlyOnes = 5;
+// signals in 100ths of a dBm (iwd's unit), and the bars they show
+constexpr int kStrongest = -4000; // 4
+constexpr int kStronger = -5000;  // 4
+constexpr int kStrong = -5500;    // 4
+constexpr int kEdge = -6000;      // 4, right at the threshold
+constexpr int kGood = -6500;      // 3
+constexpr int kFair = -7000;      // 2
+constexpr int kWeak = -8000;      // 1
 const char *const kDeadBus = "unix:path=/nonexistent/oblio-test-bus";
 
 QString netPath(const QString &ssid, const QString &type)
@@ -42,7 +53,7 @@ int rowOf(const NetworkModel *model, const QString &path)
 QVariant role(const NetworkModel *model, const QString &path, NetworkModel::Role which)
 {
     const int row = rowOf(model, path);
-    return row < 0 ? QVariant() : model->data(model->index(row), which);
+    return row < 0 ? QVariant() : model->data(model->index(row), NetworkModel::role(which));
 }
 
 } // namespace
@@ -74,6 +85,12 @@ class TestConnectivity : public QObject
     {
         const QDBusMessage reply = m_mock->control(u"AddNetwork"_s, {ssid, type, signal, password, hidden, known});
         QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+    }
+
+    // a control call that must succeed
+    void tell(const QString &method, const QVariantList &args = {})
+    {
+        QCOMPARE(m_mock->control(method, args).type(), QDBusMessage::ReplyMessage);
     }
 
     // a scan, and the list it brings
@@ -153,8 +170,8 @@ private Q_SLOTS:
 
     void bars()
     {
-        QCOMPARE(Connectivity::bars(-4000), 4);
-        QCOMPARE(Connectivity::bars(-6000), 4);
+        QCOMPARE(Connectivity::bars(kStrongest), 4);
+        QCOMPARE(Connectivity::bars(kEdge), 4);
         QCOMPARE(Connectivity::bars(-6001), 3);
         QCOMPARE(Connectivity::bars(-6700), 3);
         QCOMPARE(Connectivity::bars(-7500), 2);
@@ -172,7 +189,7 @@ private Q_SLOTS:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"no D-Bus connection"_s));
         Connectivity c;
         QVERIFY(c.testBus().isEmpty());
-        QTest::qWait(100);
+        QTest::qWait(kSettleMs);
         QVERIFY(!c.available());
         QSignalSpy failed(&c, &Connectivity::actionFailed);
         c.connectNetwork(netPath(u"Home"_s, u"psk"_s), u"secret123"_s);
@@ -184,15 +201,15 @@ private Q_SLOTS:
     {
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"iwd is not running"_s));
         auto c = make(false);
-        QTest::qWait(200);
+        QTest::qWait(kLateMs);
         QVERIFY(!c->available());
         QCOMPARE(c->wifiState(), WifiState::NoDevice);
         QSignalSpy failed(c.get(), &Connectivity::actionFailed);
         c->disconnectWifi();
         QCOMPARE(failure(failed), Error::Unavailable);
         QCOMPARE(m_mock->list(u"Agents"_s).size(), 0);
-        add(u"Home"_s, u"psk"_s, -5500, u"secret123"_s);
-        m_mock->control(u"SetPresent"_s, {true});
+        add(u"Home"_s, u"psk"_s, kStrong, u"secret123"_s);
+        tell(u"SetPresent"_s, {true});
         QTRY_VERIFY_WITH_TIMEOUT(c->available(), kWaitMs);
         QCOMPARE(c->device(), u"wlan0"_s);
         QCOMPARE(c->wifiState(), WifiState::Disconnected);
@@ -202,10 +219,10 @@ private Q_SLOTS:
 
     void listsNetworksStrongestFirst()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
-        add(u"Home"_s, u"psk"_s, -5500, u"secret123"_s);
-        add(u"Corp"_s, u"8021x"_s, -8000);
-        add(u"Old"_s, u"wep"_s, -6500, u"abcdefgh"_s);
+        add(u"Cafe"_s, u"open"_s, kFair);
+        add(u"Home"_s, u"psk"_s, kStrong, u"secret123"_s);
+        add(u"Corp"_s, u"8021x"_s, kWeak);
+        add(u"Old"_s, u"wep"_s, kGood, u"abcdefgh"_s);
         auto c = make();
         const NetworkModel *model = c->networks();
         QTRY_COMPARE_WITH_TIMEOUT(model->count(), 4, kWaitMs);
@@ -215,53 +232,53 @@ private Q_SLOTS:
         }
         QCOMPARE(names, (QStringList{u"Home"_s, u"Old"_s, u"Cafe"_s, u"Corp"_s}));
         const QString home = netPath(u"Home"_s, u"psk"_s);
-        QCOMPARE(role(model, home, NetworkModel::StrengthRole).toInt(), 4);
-        QCOMPARE(role(model, netPath(u"Old"_s, u"wep"_s), NetworkModel::StrengthRole).toInt(), 3);
-        QCOMPARE(role(model, netPath(u"Cafe"_s, u"open"_s), NetworkModel::StrengthRole).toInt(), 2);
-        QCOMPARE(role(model, netPath(u"Corp"_s, u"8021x"_s), NetworkModel::StrengthRole).toInt(), 1);
-        QCOMPARE(role(model, home, NetworkModel::SecurityRole).toInt(), int(NetworkModel::Security::Psk));
-        QCOMPARE(role(model, netPath(u"Old"_s, u"wep"_s), NetworkModel::SecurityRole).toInt(),
-                 int(NetworkModel::Security::Psk));
-        QCOMPARE(role(model, netPath(u"Cafe"_s, u"open"_s), NetworkModel::SecurityRole).toInt(),
-                 int(NetworkModel::Security::Open));
-        QCOMPARE(role(model, netPath(u"Corp"_s, u"8021x"_s), NetworkModel::SecurityRole).toInt(),
-                 int(NetworkModel::Security::Enterprise));
-        QCOMPARE(role(model, home, NetworkModel::PathRole).toString(), home);
-        QCOMPARE(model->roleNames().value(NetworkModel::KnownRole), "known");
+        QCOMPARE(role(model, home, NetworkModel::Role::StrengthRole).toInt(), 4);
+        QCOMPARE(role(model, netPath(u"Old"_s, u"wep"_s), NetworkModel::Role::StrengthRole).toInt(), 3);
+        QCOMPARE(role(model, netPath(u"Cafe"_s, u"open"_s), NetworkModel::Role::StrengthRole).toInt(), 2);
+        QCOMPARE(role(model, netPath(u"Corp"_s, u"8021x"_s), NetworkModel::Role::StrengthRole).toInt(), 1);
+        QCOMPARE(role(model, home, NetworkModel::Role::SecurityRole).toInt(), static_cast<int>(NetworkModel::Security::Psk));
+        QCOMPARE(role(model, netPath(u"Old"_s, u"wep"_s), NetworkModel::Role::SecurityRole).toInt(),
+                 static_cast<int>(NetworkModel::Security::Psk));
+        QCOMPARE(role(model, netPath(u"Cafe"_s, u"open"_s), NetworkModel::Role::SecurityRole).toInt(),
+                 static_cast<int>(NetworkModel::Security::Open));
+        QCOMPARE(role(model, netPath(u"Corp"_s, u"8021x"_s), NetworkModel::Role::SecurityRole).toInt(),
+                 static_cast<int>(NetworkModel::Security::Enterprise));
+        QCOMPARE(role(model, home, NetworkModel::Role::PathRole).toString(), home);
+        QCOMPARE(model->roleNames().value(NetworkModel::role(NetworkModel::Role::KnownRole)), "known");
         QVERIFY(!c->scanning());
     }
 
     void appearDisappearRenameReorder()
     {
-        add(u"Home"_s, u"psk"_s, -5500, u"secret123"_s);
+        add(u"Home"_s, u"psk"_s, kStrong, u"secret123"_s);
         auto c = make();
         const NetworkModel *model = c->networks();
         QTRY_COMPARE_WITH_TIMEOUT(model->count(), 1, kWaitMs);
         // a new one shows after the scan that found it
-        add(u"Cafe"_s, u"open"_s, -5000);
+        add(u"Cafe"_s, u"open"_s, kStronger);
         scan(c.get());
         QTRY_COMPARE_WITH_TIMEOUT(model->count(), 2, kWaitMs);
         QCOMPARE(model->rows().at(0).name, u"Cafe"_s);
         // out of range: gone at once
         QSignalSpy removed(model, &QAbstractItemModel::rowsRemoved);
-        m_mock->control(u"RemoveNetwork"_s, {u"Cafe"_s});
+        tell(u"RemoveNetwork"_s, {u"Cafe"_s});
         QTRY_COMPARE_WITH_TIMEOUT(model->count(), 1, kWaitMs);
         QCOMPARE(removed.count(), 1);
         // a name change reaches the row, and only its name role
         QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
-        m_mock->control(u"Rename"_s, {u"Home"_s, u"Home 5G"_s});
+        tell(u"Rename"_s, {u"Home"_s, u"Home 5G"_s});
         QTRY_COMPARE_WITH_TIMEOUT(model->rows().at(0).name, u"Home 5G"_s, kWaitMs);
         QVERIFY(!changed.isEmpty());
         const auto roles = changed.constLast().at(2).value<QList<int>>();
-        QVERIFY(roles.contains(NetworkModel::NameRole));
-        QVERIFY(!roles.contains(NetworkModel::StrengthRole));
+        QVERIFY(roles.contains(NetworkModel::role(NetworkModel::Role::NameRole)));
+        QVERIFY(!roles.contains(NetworkModel::role(NetworkModel::Role::StrengthRole)));
         // stronger after a scan: moved up, not rebuilt
-        add(u"Shop"_s, u"open"_s, -8000);
+        add(u"Shop"_s, u"open"_s, kWeak);
         scan(c.get());
         QTRY_COMPARE_WITH_TIMEOUT(model->count(), 2, kWaitMs);
         QSignalSpy moved(model, &QAbstractItemModel::rowsMoved);
         QSignalSpy reset(model, &QAbstractItemModel::modelReset);
-        m_mock->control(u"SetSignal"_s, {u"Shop"_s, -4000});
+        tell(u"SetSignal"_s, {u"Shop"_s, kStrongest});
         scan(c.get());
         QTRY_COMPARE_WITH_TIMEOUT(model->rows().at(0).name, u"Shop"_s, kWaitMs);
         QCOMPARE(moved.count(), 1);
@@ -271,7 +288,7 @@ private Q_SLOTS:
 
     void connectOpen()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
+        add(u"Cafe"_s, u"open"_s, kFair);
         auto c = make();
         const QString cafe = netPath(u"Cafe"_s, u"open"_s);
         QTRY_COMPARE_WITH_TIMEOUT(c->networks()->count(), 1, kWaitMs);
@@ -283,21 +300,21 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(c->phase(), Phase::Idle, kWaitMs);
         QCOMPARE(c->wifiState(), WifiState::Connected);
         QCOMPARE(c->ssid(), u"Cafe"_s);
-        QVERIFY(role(c->networks(), cafe, NetworkModel::ConnectedRole).toBool());
+        QVERIFY(role(c->networks(), cafe, NetworkModel::Role::ConnectedRole).toBool());
         QCOMPARE(m_mock->control(u"LastPassphrase"_s).arguments().value(0).toString(), QString());
     }
 
     void connectWithPassword()
     {
-        add(u"Home"_s, u"psk"_s, -5500, u"secret123"_s);
+        add(u"Home"_s, u"psk"_s, kStrong, u"secret123"_s);
         auto c = make();
         const QString home = netPath(u"Home"_s, u"psk"_s);
         QTRY_COMPARE_WITH_TIMEOUT(c->networks()->count(), 1, kWaitMs);
-        QVERIFY(!role(c->networks(), home, NetworkModel::KnownRole).toBool());
+        QVERIFY(!role(c->networks(), home, NetworkModel::Role::KnownRole).toBool());
         QSignalSpy phases(c.get(), &Connectivity::phaseChanged);
         connectAndWait(c.get(), home, u"secret123"_s);
         QCOMPARE(m_mock->control(u"LastPassphrase"_s).arguments().value(0).toString(), u"secret123"_s);
-        QTRY_VERIFY_WITH_TIMEOUT(role(c->networks(), home, NetworkModel::KnownRole).toBool(), kWaitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(role(c->networks(), home, NetworkModel::Role::KnownRole).toBool(), kWaitMs);
         QCOMPARE(c->ssid(), u"Home"_s);
         QVERIFY(c->online());
         // never asked the user: Connecting then Idle
@@ -306,7 +323,7 @@ private Q_SLOTS:
 
     void wrongPasswordIsNotKept()
     {
-        add(u"Home"_s, u"psk"_s, -5500, u"secret123"_s);
+        add(u"Home"_s, u"psk"_s, kStrong, u"secret123"_s);
         auto c = make();
         const QString home = netPath(u"Home"_s, u"psk"_s);
         QTRY_COMPARE_WITH_TIMEOUT(c->networks()->count(), 1, kWaitMs);
@@ -333,7 +350,7 @@ private Q_SLOTS:
 
     void invalidPassword()
     {
-        add(u"Home"_s, u"psk"_s, -5500, u"secret123"_s);
+        add(u"Home"_s, u"psk"_s, kStrong, u"secret123"_s);
         auto c = make();
         QTRY_COMPARE_WITH_TIMEOUT(c->networks()->count(), 1, kWaitMs);
         QSignalSpy failed(c.get(), &Connectivity::actionFailed);
@@ -345,11 +362,11 @@ private Q_SLOTS:
     // a saved network whose password changed: iwd asks again, the user answers through connectNetwork
     void askedForPassword()
     {
-        add(u"Home"_s, u"psk"_s, -5500, u"secret123"_s, false, true);
+        add(u"Home"_s, u"psk"_s, kStrong, u"secret123"_s, false, true);
         auto c = make();
         const QString home = netPath(u"Home"_s, u"psk"_s);
-        QTRY_VERIFY_WITH_TIMEOUT(role(c->networks(), home, NetworkModel::KnownRole).toBool(), kWaitMs);
-        m_mock->control(u"AskAgain"_s, {u"Home"_s});
+        QTRY_VERIFY_WITH_TIMEOUT(role(c->networks(), home, NetworkModel::Role::KnownRole).toBool(), kWaitMs);
+        tell(u"AskAgain"_s, {u"Home"_s});
         c->connectNetwork(home, QString());
         QTRY_COMPARE_WITH_TIMEOUT(c->phase(), Phase::NeedsPassword, kWaitMs);
         // another action meanwhile is refused, the request keeps waiting
@@ -366,13 +383,13 @@ private Q_SLOTS:
 
     void agentCanceledByIwd()
     {
-        add(u"Home"_s, u"psk"_s, -5500, u"secret123"_s);
+        add(u"Home"_s, u"psk"_s, kStrong, u"secret123"_s);
         auto c = make();
         QTRY_COMPARE_WITH_TIMEOUT(c->networks()->count(), 1, kWaitMs);
         QSignalSpy failed(c.get(), &Connectivity::actionFailed);
         c->connectNetwork(netPath(u"Home"_s, u"psk"_s), QString());
         QTRY_COMPARE_WITH_TIMEOUT(c->phase(), Phase::NeedsPassword, kWaitMs);
-        m_mock->control(u"CancelAgent"_s, {u"timed-out"_s});
+        tell(u"CancelAgent"_s, {u"timed-out"_s});
         QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, kWaitMs);
         QCOMPARE(failure(failed), Error::Canceled);
         QCOMPARE(c->phase(), Phase::Idle);
@@ -381,9 +398,9 @@ private Q_SLOTS:
 
     void hiddenNetwork()
     {
-        add(u"Secret"_s, u"psk"_s, -6000, u"hiddenpass"_s, true);
+        add(u"Secret"_s, u"psk"_s, kEdge, u"hiddenpass"_s, true);
         auto c = make();
-        QTest::qWait(100);
+        QTest::qWait(kSettleMs);
         QCOMPARE(c->networks()->count(), 0);
         QSignalSpy failed(c.get(), &Connectivity::actionFailed);
         c->connectHidden(u"Nope"_s, QString());
@@ -399,8 +416,8 @@ private Q_SLOTS:
 
     void forgetAndDisconnect()
     {
-        add(u"Home"_s, u"psk"_s, -5500, u"secret123"_s, false, true);
-        add(u"Cafe"_s, u"open"_s, -7000);
+        add(u"Home"_s, u"psk"_s, kStrong, u"secret123"_s, false, true);
+        add(u"Cafe"_s, u"open"_s, kFair);
         auto c = make();
         const QString home = netPath(u"Home"_s, u"psk"_s);
         const QString cafe = netPath(u"Cafe"_s, u"open"_s);
@@ -419,7 +436,7 @@ private Q_SLOTS:
         connectAndWait(c.get(), home);
         c->forget(home);
         QCOMPARE(c->phase(), Phase::Forgetting);
-        QTRY_VERIFY_WITH_TIMEOUT(!role(c->networks(), home, NetworkModel::KnownRole).toBool(), kWaitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!role(c->networks(), home, NetworkModel::Role::KnownRole).toBool(), kWaitMs);
         QTRY_COMPARE_WITH_TIMEOUT(c->phase(), Phase::Idle, kWaitMs);
         QCOMPARE(c->wifiState(), WifiState::Disconnected);
         QCOMPARE(failed.count(), 1);
@@ -428,7 +445,7 @@ private Q_SLOTS:
 
     void power()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
+        add(u"Cafe"_s, u"open"_s, kFair);
         auto c = make();
         QTRY_COMPARE_WITH_TIMEOUT(c->networks()->count(), 1, kWaitMs);
         QVERIFY(c->powered());
@@ -449,29 +466,29 @@ private Q_SLOTS:
 
     void strengthFromSignalAgent()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
+        add(u"Cafe"_s, u"open"_s, kFair);
         auto c = make();
         QTRY_COMPARE_WITH_TIMEOUT(m_mock->list(u"SignalAgents"_s).size(), 1, kWaitMs);
         QVERIFY(m_mock->list(u"Calls"_s).contains(u"RegisterSignalLevelAgent -60,-67,-75"_s));
         const QString cafe = netPath(u"Cafe"_s, u"open"_s);
         connectAndWait(c.get(), cafe);
         QTRY_COMPARE_WITH_TIMEOUT(c->strength(), 2, kWaitMs);
-        m_mock->control(u"SendLevel"_s, {QVariant::fromValue(uchar(0))});
+        tell(u"SendLevel"_s, {QVariant::fromValue(static_cast<uchar>(0))});
         QTRY_COMPARE_WITH_TIMEOUT(c->strength(), 4, kWaitMs);
-        QCOMPARE(role(c->networks(), cafe, NetworkModel::StrengthRole).toInt(), 4);
-        m_mock->control(u"SendLevel"_s, {QVariant::fromValue(uchar(3))});
+        QCOMPARE(role(c->networks(), cafe, NetworkModel::Role::StrengthRole).toInt(), 4);
+        tell(u"SendLevel"_s, {QVariant::fromValue(static_cast<uchar>(3))});
         QTRY_COMPARE_WITH_TIMEOUT(c->strength(), 1, kWaitMs);
     }
 
     void iwdRestart()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
+        add(u"Cafe"_s, u"open"_s, kFair);
         auto c = make();
         QTRY_COMPARE_WITH_TIMEOUT(m_mock->list(u"Agents"_s).size(), 1, kWaitMs);
         QTRY_COMPARE_WITH_TIMEOUT(m_mock->list(u"SignalAgents"_s).size(), 1, kWaitMs);
         QSignalSpy available(c.get(), &Connectivity::availableChanged);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"iwd went away"_s));
-        m_mock->control(u"Restart"_s);
+        tell(u"Restart"_s);
         QTRY_COMPARE_WITH_TIMEOUT(available.count(), 2, kWaitMs);
         QVERIFY(c->available());
         QTRY_COMPARE_WITH_TIMEOUT(m_mock->list(u"Agents"_s).size(), 1, kWaitMs);
@@ -482,7 +499,7 @@ private Q_SLOTS:
 
     void enterpriseNeverAsks()
     {
-        add(u"Corp"_s, u"8021x"_s, -6000);
+        add(u"Corp"_s, u"8021x"_s, kEdge);
         auto c = make();
         QTRY_COMPARE_WITH_TIMEOUT(c->networks()->count(), 1, kWaitMs);
         QSignalSpy failed(c.get(), &Connectivity::actionFailed);
@@ -496,13 +513,13 @@ private Q_SLOTS:
 
     void busyAndDeadline()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
-        add(u"Shop"_s, u"open"_s, -7000);
+        add(u"Cafe"_s, u"open"_s, kFair);
+        add(u"Shop"_s, u"open"_s, kFair);
         auto c = make();
         QTRY_COMPARE_WITH_TIMEOUT(c->networks()->count(), 2, kWaitMs);
         constexpr int kShortMs = 300;
         c->setDeadlines({kShortMs, kShortMs, kShortMs});
-        m_mock->control(u"SetHang"_s, {true});
+        tell(u"SetHang"_s, {true});
         QSignalSpy failed(c.get(), &Connectivity::actionFailed);
         c->connectNetwork(netPath(u"Cafe"_s, u"open"_s), QString());
         c->connectNetwork(netPath(u"Shop"_s, u"open"_s), QString());
@@ -520,7 +537,7 @@ private Q_SLOTS:
     // one's agents leave with it (so never two after the reload)
     void oneAgentPerInstance()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
+        add(u"Cafe"_s, u"open"_s, kFair);
         auto first = make();
         QTRY_COMPARE_WITH_TIMEOUT(m_mock->list(u"Agents"_s).size(), 1, kWaitMs);
         QTRY_COMPARE_WITH_TIMEOUT(m_mock->list(u"SignalAgents"_s).size(), 1, kWaitMs);
@@ -554,31 +571,31 @@ private Q_SLOTS:
 
     void cableAndOnline()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
+        add(u"Cafe"_s, u"open"_s, kFair);
         auto c = make();
         QVERIFY(!c->cable());
-        m_mock->control(u"SetLink"_s, {u"enp2s0"_s, u"carrier"_s, u"routable"_s});
+        tell(u"SetLink"_s, {u"enp2s0"_s, u"carrier"_s, u"routable"_s});
         QTRY_VERIFY_WITH_TIMEOUT(c->wired(), kWaitMs);
         QVERIFY(c->cable());
         QVERIFY(c->online());
-        m_mock->control(u"SetLink"_s, {u"enp2s0"_s, u"carrier"_s, u"degraded"_s});
+        tell(u"SetLink"_s, {u"enp2s0"_s, u"carrier"_s, u"degraded"_s});
         QTRY_VERIFY_WITH_TIMEOUT(!c->wired(), kWaitMs);
         QVERIFY(c->cable());
         QVERIFY(!c->online());
         // Wi-Fi associated but not routable yet: not online (m10)
-        m_mock->control(u"SetLink"_s, {u"wlan0"_s, u"carrier"_s, u"degraded"_s});
+        tell(u"SetLink"_s, {u"wlan0"_s, u"carrier"_s, u"degraded"_s});
         connectAndWait(c.get(), netPath(u"Cafe"_s, u"open"_s));
-        QTest::qWait(100);
+        QTest::qWait(kSettleMs);
         QVERIFY(!c->online());
-        m_mock->control(u"SetLink"_s, {u"wlan0"_s, u"carrier"_s, u"routable"_s});
+        tell(u"SetLink"_s, {u"wlan0"_s, u"carrier"_s, u"routable"_s});
         QTRY_VERIFY_WITH_TIMEOUT(c->online(), kWaitMs);
-        m_mock->control(u"RemoveLink"_s, {u"enp2s0"_s});
+        tell(u"RemoveLink"_s, {u"enp2s0"_s});
         QTRY_VERIFY_WITH_TIMEOUT(!c->cable(), kWaitMs);
     }
 
     void readOnlyRefusesEverything()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
+        add(u"Cafe"_s, u"open"_s, kFair);
         qputenv("OBLIO_NETWORK_READONLY", "1");
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"read-only \\(OBLIO_NETWORK_READONLY\\)"_s));
         auto c = make();
@@ -594,7 +611,7 @@ private Q_SLOTS:
         c->scan();
         QCOMPARE(failed.count(), 3);
         QCOMPARE(failure(failed), Error::ReadOnly);
-        QTest::qWait(100);
+        QTest::qWait(kSettleMs);
         QCOMPARE(m_mock->list(u"Agents"_s).size(), 0);
         QCOMPARE(m_mock->list(u"SignalAgents"_s).size(), 0);
         QCOMPARE(m_mock->list(u"Calls"_s), QStringList());
@@ -605,15 +622,15 @@ private Q_SLOTS:
     // destroyed while its calls are still on the way: nothing runs late
     void destroyedEarly()
     {
-        add(u"Cafe"_s, u"open"_s, -7000);
-        for (int i = 0; i < 5; ++i) {
+        add(u"Cafe"_s, u"open"_s, kFair);
+        for (int i = 0; i < kEarlyOnes; ++i) {
             auto c = make(false);
             c->scan();
         }
         auto c = make();
         c->connectNetwork(netPath(u"Cafe"_s, u"open"_s), QString());
         c.reset();
-        QTest::qWait(200);
+        QTest::qWait(kLateMs);
         QTRY_COMPARE_WITH_TIMEOUT(m_mock->list(u"Agents"_s).size(), 0, kWaitMs);
     }
 };

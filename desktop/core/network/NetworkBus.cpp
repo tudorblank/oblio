@@ -3,6 +3,7 @@
 
 #include <QDBusPendingCallWatcher>
 #include <QLoggingCategory>
+#include <QUuid>
 
 using namespace Qt::StringLiterals;
 
@@ -12,9 +13,9 @@ Q_STATIC_LOGGING_CATEGORY(lcBus, "oblio.core.network", QtWarningMsg)
 
 namespace {
 
-QString uniqueName(quintptr self)
+QString uniqueName()
 {
-    return u"oblio-network-%1"_s.arg(self, 0, 16);
+    return u"oblio-network-"_s + QUuid::createUuid().toString(QUuid::Id128);
 }
 
 QDBusConnection open(const QString &name, const QString &testAddress)
@@ -29,7 +30,7 @@ QDBusConnection open(const QString &name, const QString &testAddress)
 } // namespace
 
 NetworkBus::NetworkBus()
-    : m_name(uniqueName(reinterpret_cast<quintptr>(this)))
+    : m_name(uniqueName())
     , m_testAddress(qEnvironmentVariable("OBLIO_NETWORK_BUS"))
     , m_connection(m_name)
 {

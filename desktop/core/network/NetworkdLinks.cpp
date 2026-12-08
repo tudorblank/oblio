@@ -31,9 +31,9 @@ constexpr QLatin1StringView kEther = "ether"_L1;
 
 } // namespace
 
-NetworkdLinks::NetworkdLinks(const QDBusConnection &bus, QObject *parent)
+NetworkdLinks::NetworkdLinks(QDBusConnection bus, QObject *parent)
     : QObject(parent)
-    , m_bus(bus)
+    , m_bus(std::move(bus))
 {
     if (!m_bus.isConnected()) {
         return;
@@ -63,26 +63,26 @@ NetworkdLinks::NetworkdLinks(const QDBusConnection &bus, QObject *parent)
 
 bool NetworkdLinks::cable() const
 {
-    return std::any_of(m_links.cbegin(), m_links.cend(), [](const Link &link) {
+    return std::ranges::any_of(m_links, [](const Link &link) {
         return link.type == kEther && (link.carrier == u"carrier"_s || link.operational == u"routable"_s);
     });
 }
 
 bool NetworkdLinks::wired() const
 {
-    return std::any_of(m_links.cbegin(), m_links.cend(),
+    return std::ranges::any_of(m_links,
                        [](const Link &link) { return link.type == kEther && link.operational == u"routable"_s; });
 }
 
 bool NetworkdLinks::knows(const QString &ifname) const
 {
-    return std::any_of(m_links.cbegin(), m_links.cend(),
+    return std::ranges::any_of(m_links,
                        [&ifname](const Link &link) { return link.name == ifname && !link.operational.isEmpty(); });
 }
 
 bool NetworkdLinks::routable(const QString &ifname) const
 {
-    return std::any_of(m_links.cbegin(), m_links.cend(), [&ifname](const Link &link) {
+    return std::ranges::any_of(m_links, [&ifname](const Link &link) {
         return link.name == ifname && link.operational == u"routable"_s;
     });
 }

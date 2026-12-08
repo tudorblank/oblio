@@ -16,7 +16,7 @@ BarWidget {
     popup: panel
     popupWidth: Theme.popupWidthPower
 
-    readonly property var actions: [
+    readonly property var actions: [   // var: maps with a run function
         { id: "suspend", icon: Icons.sleep, text: "Sleep", run: () => Session.suspend() },
         { id: "logout", icon: Icons.logout, text: "Log out", confirm: true, run: () => Session.logout() },
         { id: "reboot", icon: Icons.restart, text: "Restart", confirm: true, run: () => Session.reboot() },
@@ -33,15 +33,16 @@ BarWidget {
             Repeater {
                 model: w.actions
                 MenuEntry {
-                    required property var modelData
-                    readonly property bool asking: confirm.armed(modelData.id, "")
-                    icon: modelData.icon
-                    text: asking ? `Click again to ${modelData.text.toLowerCase()}` : modelData.text
-                    danger: asking
+                    id: action
+                    required property var modelData   // var: one of w.actions
+                    readonly property bool asking: confirm.armed(action.modelData.id, "")
+                    icon: action.modelData.icon
+                    text: action.asking ? `Click again to ${action.modelData.text.toLowerCase()}` : action.modelData.text
+                    danger: action.asking
                     onClicked: {
-                        if (modelData.confirm && !confirm.ask(modelData.id, "")) return
+                        if (action.modelData.confirm && !confirm.ask(action.modelData.id, "")) return
                         w.bar.closePopup()
-                        modelData.run()
+                        action.modelData.run()
                     }
                 }
             }

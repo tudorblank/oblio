@@ -11,8 +11,8 @@ import qs.services
 Item {
     id: w
 
-    required property var bar           // the Bar it sits on
-    required property var entry         // its settings: { uid, type, ...options }
+    required property Bar bar           // the Bar it sits on
+    required property var entry         // var: its settings, { uid, type, ...options }
     property real length: 0             // along the bar
     property bool island: true          // its own island when the bar is scattered
     property bool interactive: true     // hover highlight and clicks (scrolling works either way)
@@ -26,34 +26,35 @@ Item {
     signal activated(int button)
     signal scrolled(int steps)          // +1 up, -1 down
 
-    readonly property bool vertical: bar ? bar.vertical : false
-    readonly property real thickness: bar ? bar.thickness : 32
-    readonly property var m: BarWidgets.metrics(thickness)
+    readonly property bool vertical: w.bar ? w.bar.vertical : false
+    readonly property real thickness: w.bar ? w.bar.thickness : 32
+    readonly property var m: BarWidgets.metrics(w.thickness)   // var: the metrics map
     readonly property bool hovered: hover.hovered
-    readonly property bool popupOpen: bar !== null && bar.popupOwner === w
-    function opt(key) { return BarWidgets.option(entry, key) }
-    function openPopup() { if (bar && popup) bar.openPopup(w, popup, popupWidth) }
+    readonly property bool popupOpen: w.bar !== null && w.bar.popupOwner === w
+    function opt(key: string): var { return BarWidgets.option(w.entry, key) }
+    function openPopup(): void { if (w.bar && w.popup) w.bar.openPopup(w, w.popup, w.popupWidth) }
 
-    implicitWidth: vertical ? thickness : length
-    implicitHeight: vertical ? length : thickness
+    implicitWidth: w.vertical ? w.thickness : w.length
+    implicitHeight: w.vertical ? w.length : w.thickness
 
     HoverHandler { id: hover; enabled: w.interactive }
 
     MouseArea {
+        id: area
         anchors.fill: parent
         acceptedButtons: w.interactive ? Qt.LeftButton | Qt.MiddleButton | Qt.RightButton : Qt.NoButton
         cursorShape: w.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
         property real wheel: 0
         onClicked: m => {
             if (m.button === Qt.LeftButton && w.popup) w.openPopup()
-            else if (m.button === Qt.RightButton && !w.handlesRightClick && w.bar) w.bar.openMenu(this, m.x, m.y)
+            else if (m.button === Qt.RightButton && !w.handlesRightClick && w.bar) w.bar.openMenu(area, m.x, m.y)
             else w.activated(m.button)
         }
         onWheel: e => {
-            wheel += e.angleDelta.y
-            while (Math.abs(wheel) >= 120) {
-                w.scrolled(wheel > 0 ? 1 : -1)
-                wheel -= wheel > 0 ? 120 : -120
+            area.wheel += e.angleDelta.y
+            while (Math.abs(area.wheel) >= 120) {
+                w.scrolled(area.wheel > 0 ? 1 : -1)
+                area.wheel -= area.wheel > 0 ? 120 : -120
             }
         }
     }

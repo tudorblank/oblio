@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Services.Pipewire
 import qs.services
 import qs.controls
 import qs.bar
@@ -12,7 +13,7 @@ import qs.bar
 BarWidget {
     id: w
 
-    function glyph(v, m) { return Icons.volume[m || v <= 0 ? 0 : v < 0.34 ? 1 : v < 0.67 ? 2 : 3] }
+    function glyph(v: real, m: bool): string { return Icons.volume[m || v <= 0 ? 0 : v < 0.34 ? 1 : v < 0.67 ? 2 : 3] }
 
     length: Audio.output ? row.length : 0
     popup: panel
@@ -71,15 +72,15 @@ BarWidget {
                 PopupSlider {
                     id: appRow
                     required property int modelData
-                    readonly property var node: Audio.app(modelData)
-                    readonly property bool off: node && node.audio ? node.audio.muted : false
-                    visible: node !== null
+                    readonly property PwNode node: Audio.app(appRow.modelData)
+                    readonly property bool off: appRow.node && appRow.node.audio ? appRow.node.audio.muted : false
+                    visible: appRow.node !== null
                     icon: Icons.music
-                    image: Audio.appIcon(node)
-                    title: Audio.appName(node)
-                    detail: Audio.appMedia(node)
-                    value: node && node.audio ? Math.round(node.audio.volume * 100) : 0
-                    muted: off
+                    image: Audio.appIcon(appRow.node)
+                    title: Audio.appName(appRow.node)
+                    detail: Audio.appMedia(appRow.node)
+                    value: appRow.node && appRow.node.audio ? Math.round(appRow.node.audio.volume * 100) : 0
+                    muted: appRow.off
                     canMute: true
                     onMoved: v => Audio.setVolume(appRow.node, v / 100)
                     onToggled: Audio.toggleMute(appRow.node)

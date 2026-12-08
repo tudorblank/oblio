@@ -5,6 +5,8 @@
 // per widget (scattered). Fit length packs the islands together; fixed and full spread them out
 // (place()), and expanding spacers take the free room next to the first and the last island.
 // "Along" is x on a top/bottom bar and y on a side bar. A right click opens the bar's menu.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import qs.services
@@ -17,12 +19,12 @@ EdgePanel {
     prefix: "bar"
 
     // floating: one surface, or split into its islands
-    readonly property bool split: floating && o.barIslands === "sections"
-    readonly property bool spread: shape === "full" || o.barLength === "fixed"
-    readonly property var m: BarWidgets.metrics(thickness)
-    readonly property int laneGap: split ? m.gap : m.pad
-    padding: split ? 0 : floating ? m.gap : m.pad
-    drawSurface: !split
+    readonly property bool split: root.floating && Settings.opts.barIslands === "sections"
+    readonly property bool spread: root.shape === "full" || Settings.opts.barLength === "fixed"
+    readonly property var m: BarWidgets.metrics(root.thickness)   // var: the metrics map
+    readonly property int laneGap: root.split ? root.m.gap : root.m.pad
+    padding: root.split ? 0 : root.floating ? root.m.gap : root.m.pad
+    drawSurface: !root.split
 
     // the islands the bar draws when it's split: a section's, or a widget's
     component Island: Surface {
@@ -41,22 +43,22 @@ EdgePanel {
     }
     forceShown: popover.shown
 
-    // the islands' lanes in order, and those with something to show
-    readonly property var lanes: contentItem.children.filter(c => c.isLane === true).sort((a, b) => a.order - b.order)
-    readonly property var lanesShown: lanes.filter(l => l.natural > 0)
-    contentLength: lanesShown.reduce((n, l) => n + l.natural, 0) + Math.max(0, lanesShown.length - 1) * laneGap
+    // the islands' lanes in order, and those with something to show (var: JS arrays, filtered and sorted)
+    readonly property var lanes: root.contentItem.children.filter(c => c.isLane === true).sort((a, b) => a.order - b.order)
+    readonly property var lanesShown: root.lanes.filter(l => l.natural > 0)
+    contentLength: root.lanesShown.reduce((n, l) => n + l.natural, 0) + Math.max(0, root.lanesShown.length - 1) * root.laneGap
 
-    function openPopup(widget, component, width) {
+    function openPopup(widget: BarWidget, component: Component, width: real): void {
         popupContent.sourceComponent = component
         popover.cardWidth = width
-        popover.open(screen, screenRect(widget), edge, widget)
+        popover.open(root.screen, root.screenRect(widget), root.edge, widget)
     }
     // the bar's own menu, at the pointer
-    function openMenu(item, x, y) {
-        const r = screenRect(item)
+    function openMenu(item: Item, x: real, y: real): void {
+        const r = root.screenRect(item)
         popupContent.sourceComponent = barMenu
         popover.cardWidth = Theme.menuWidthBar
-        popover.open(screen, Qt.rect(r.x + x, r.y + y, 0, 0), edge, "bar-menu")
+        popover.open(root.screen, Qt.rect(r.x + x, r.y + y, 0, 0), root.edge, "bar-menu")
     }
     Component {
         id: barMenu
@@ -81,8 +83,8 @@ EdgePanel {
         onClicked: m => root.openMenu(this, m.x, m.y)
     }
 
-    function closePopup() { popover.close() }
-    // the widget whose popup is open
+    function closePopup(): void { popover.close() }
+    // the widget whose popup is open (var: Popover.owner is a widget or a name)
     readonly property var popupOwner: popover.shown ? popover.owner : null
 
     Popover {
@@ -98,22 +100,21 @@ EdgePanel {
     component Slot: Item {
         id: slot
         required property string modelData
-        property var lane
-        // the section is set right after the slot is made
-        readonly property bool scattered: lane ? lane.scattered : false
-        readonly property var entry: BarWidgets.entry(modelData)
-        readonly property var info: entry ? BarWidgets.info(entry.type) : null
-        readonly property var item: loader.item
-        readonly property bool shows: item !== null && item.length > 0
+        required property Lane lane
+        readonly property bool scattered: slot.lane.scattered
+        readonly property var entry: BarWidgets.entry(slot.modelData)       // var: the widget's settings map
+        readonly property var info: slot.entry ? BarWidgets.info(slot.entry.type) : null   // var: its catalog entry
+        readonly property BarWidget item: loader.item as BarWidget
+        readonly property bool shows: slot.item !== null && slot.item.length > 0
         // continuous: room around each widget for its hover highlight; scattered: inside its island
-        readonly property real pad: item && item.island ? (scattered ? root.m.padIsland : root.m.pad) * item.reveal : 0
-        readonly property real natural: shows ? item.length + 2 * pad : 0
-        readonly property bool stretchy: shows && item.expand && root.spread
-        readonly property bool expanding: stretchy && lane !== undefined && lane.grows
-        readonly property real along: natural + (expanding ? lane.extra : 0)
-        visible: shows
-        width: root.vertical ? root.thickness : along
-        height: root.vertical ? along : root.thickness
+        readonly property real pad: slot.item && slot.item.island ? (slot.scattered ? root.m.padIsland : root.m.pad) * slot.item.reveal : 0
+        readonly property real natural: slot.shows ? slot.item.length + 2 * slot.pad : 0
+        readonly property bool stretchy: slot.shows && slot.item.expand && root.spread
+        readonly property bool expanding: slot.stretchy && slot.lane.grows
+        readonly property real along: slot.natural + (slot.expanding ? slot.lane.extra : 0)
+        visible: slot.shows
+        width: root.vertical ? root.thickness : slot.along
+        height: root.vertical ? slot.along : root.thickness
 
         Island {
             visible: slot.scattered && slot.item !== null && slot.item.island
@@ -136,12 +137,12 @@ EdgePanel {
             height: root.vertical ? parent.height - 2 * slot.pad : parent.height
             // made with its bar, settings and section already set, so its first bindings see them
             readonly property string file: slot.info ? Qt.resolvedUrl("widgets/" + slot.info.file + ".qml") : ""
-            function make() {
-                if (file === "") source = ""
-                else setSource(file, { bar: root, entry: slot.entry, inScattered: slot.scattered })
+            function make(): void {
+                if (loader.file === "") loader.source = ""
+                else loader.setSource(loader.file, { bar: root, entry: slot.entry, inScattered: slot.scattered })
             }
-            onFileChanged: make()
-            Component.onCompleted: make()
+            onFileChanged: loader.make()
+            Component.onCompleted: loader.make()
         }
         Binding {
             when: loader.item !== null
@@ -161,16 +162,16 @@ EdgePanel {
         id: section
         required property string modelData
         readonly property bool isLane: true
-        readonly property int order: BarWidgets.islandUids.indexOf(modelData)
-        readonly property bool scattered: root.split && BarWidgets.island(modelData)?.style === "scattered"
+        readonly property int order: BarWidgets.islandUids.indexOf(section.modelData)
+        readonly property bool scattered: root.split && BarWidgets.island(section.modelData)?.style === "scattered"
         // a continuous island of a split bar is drawn as one, with room at its ends
-        readonly property bool boxed: root.split && !scattered
-        readonly property real pad: boxed ? root.m.gap : 0
+        readonly property bool boxed: root.split && !section.scattered
+        readonly property real pad: section.boxed ? root.m.gap : 0
         // how long it is without expanding spacers, how long it may get, and where it starts
         readonly property real natural: {
             let n = 0, c = 0
             for (const ch of grid.children) if (ch.natural > 0) { n += ch.natural; c++ }
-            return c > 0 ? n + (c - 1) * grid.spacing + 2 * pad : 0
+            return c > 0 ? n + (c - 1) * grid.spacing + 2 * section.pad : 0
         }
         readonly property bool stretchy: {
             for (const ch of grid.children) if (ch.stretchy) return true
@@ -181,17 +182,18 @@ EdgePanel {
             for (const ch of grid.children) if (ch.expanding) c++
             return c
         }
-        readonly property var placed: root.placement[modelData] ?? { at: 0, room: natural, grows: false, end: false }
-        readonly property bool grows: placed.grows
-        readonly property real room: placed.room
-        readonly property real extra: expanders > 0 ? Math.max(0, room - natural) / expanders : 0
-        readonly property real size: root.vertical ? height : width
+        // var: { at, room, grows, end }
+        readonly property var placed: root.placement[section.modelData] ?? { at: 0, room: section.natural, grows: false, end: false }
+        readonly property bool grows: section.placed.grows
+        readonly property real room: section.placed.room
+        readonly property real extra: section.expanders > 0 ? Math.max(0, section.room - section.natural) / section.expanders : 0
+        readonly property real size: root.vertical ? section.height : section.width
         // the last island keeps to the far end, however long its spacers make it
-        readonly property real at: placed.end ? root.span - size : placed.at
-        x: root.vertical ? 0 : at
-        y: root.vertical ? at : 0
-        width: root.vertical ? root.thickness : (natural > 0 ? grid.width + 2 * pad : 0)
-        height: root.vertical ? (natural > 0 ? grid.height + 2 * pad : 0) : root.thickness
+        readonly property real at: section.placed.end ? root.span - section.size : section.placed.at
+        x: root.vertical ? 0 : section.at
+        y: root.vertical ? section.at : 0
+        width: root.vertical ? root.thickness : (section.natural > 0 ? grid.width + 2 * section.pad : 0)
+        height: root.vertical ? (section.natural > 0 ? grid.height + 2 * section.pad : 0) : root.thickness
 
         Island {
             visible: section.boxed && section.natural > 0
@@ -220,9 +222,10 @@ EdgePanel {
     // and the ones between spread evenly (with three, the middle one centered), moved aside where
     // a neighbour is too long; a lone island in the middle. Free room next to the first and the last island is theirs to
     // stretch into (shared when both want the same room); the others keep their place.
-    readonly property real span: vertical ? contentItem.height : contentItem.width
+    readonly property real span: root.vertical ? root.contentItem.height : root.contentItem.width
+    // var: island uid -> { at, room, grows, end }
     readonly property var placement: {
-        const shown = lanesShown, n = shown.length, g = laneGap, S = span
+        const shown = root.lanesShown, n = shown.length, g = root.laneGap, S = root.span
         const len = shown.map(l => l.natural)
         const at = shown.map((l, i) => n === 1 ? (S - len[0]) / 2 : S * i / (n - 1) - len[i] * i / (n - 1))
         for (let i = 1; i < n - 1; i++) at[i] = Math.max(at[i], at[i - 1] + len[i - 1] + g)

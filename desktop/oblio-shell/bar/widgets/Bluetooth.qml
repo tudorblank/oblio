@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Bluetooth
 import qs.services
 import qs.controls
 import qs.bar
@@ -14,8 +15,8 @@ BarWidget {
     id: w
 
     readonly property bool on: Bt.on
-    readonly property var devices: Bt.devices
-    readonly property var connected: Bt.connected
+    readonly property list<BluetoothDevice> devices: Bt.devices
+    readonly property list<BluetoothDevice> connected: Bt.connected
 
     // looks for devices while the list is open
     onPopupOpenChanged: Bt.discover(w, popupOpen)
@@ -29,9 +30,9 @@ BarWidget {
         id: row
         widget: w
         icon: !w.on ? Icons.bluetoothOff : w.connected.length ? Icons.bluetoothConnected : Icons.bluetooth
-        readonly property var first: w.connected[0] ?? null
-        value: !first ? "" : [w.opt("name") ? first.name : "",
-                              w.opt("battery") && first.batteryAvailable ? Math.round(first.battery * 100) + "%" : ""].filter(s => s).join("  ")
+        readonly property BluetoothDevice first: w.connected[0] ?? null
+        value: !row.first ? "" : [w.opt("name") ? row.first.name : "",
+                              w.opt("battery") && row.first.batteryAvailable ? Math.round(row.first.battery * 100) + "%" : ""].filter(s => s).join("  ")
         showValue: !w.vertical
         color: w.on ? Theme.text : Theme.subtext
     }
@@ -40,18 +41,18 @@ BarWidget {
     component Device: ListRow {
         id: dev
         required property string modelData
-        readonly property var d: Bt.device(modelData)
-        readonly property int status: d ? Bt.status(d) : Bt.New
-        visible: d !== null
-        icon: d ? Icons.device(d.icon) : Icons.bluetooth
-        title: d ? (d.name || d.address) : ""
-        active: d !== null && d.connected
-        subtitle: !d ? ""
-            : status === Bt.Pairing ? "Pairing…"
-            : status === Bt.Connecting ? "Connecting…"
-            : status === Bt.Disconnecting ? "Disconnecting…"
-            : status === Bt.Connected ? "Connected" + (d.batteryAvailable ? ` · ${Math.round(d.battery * 100)}%` : "")
-            : status === Bt.Paired ? "" : "Click to pair"
+        readonly property BluetoothDevice d: Bt.device(dev.modelData)
+        readonly property int status: dev.d ? Bt.status(dev.d) : Bt.New
+        visible: dev.d !== null
+        icon: dev.d ? Icons.device(dev.d.icon) : Icons.bluetooth
+        title: dev.d ? (dev.d.name || dev.d.address) : ""
+        active: dev.d !== null && dev.d.connected
+        subtitle: !dev.d ? ""
+            : dev.status === Bt.Pairing ? "Pairing…"
+            : dev.status === Bt.Connecting ? "Connecting…"
+            : dev.status === Bt.Disconnecting ? "Disconnecting…"
+            : dev.status === Bt.Connected ? "Connected" + (dev.d.batteryAvailable ? ` · ${Math.round(dev.d.battery * 100)}%` : "")
+            : dev.status === Bt.Paired ? "" : "Click to pair"
         onClicked: Bt.activate(dev.modelData)
 
         IconButton {

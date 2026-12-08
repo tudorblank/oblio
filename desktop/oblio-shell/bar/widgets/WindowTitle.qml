@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The current app: the focused window's app icon and title, on the screen it's on. A side bar
 // shows the icon only.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell.Widgets
 import Quickshell.Hyprland
@@ -10,20 +12,20 @@ import qs.bar
 BarWidget {
     id: w
 
-    readonly property var window: Windows.active
-    readonly property var monitor: bar ? Hyprland.monitorFor(bar.screen) : null
-    readonly property bool here: window !== null && window.workspace !== null && monitor !== null
-                                 && window.workspace === monitor.activeWorkspace
-    readonly property string title: here ? window.title : ""
-    readonly property string appId: here ? Windows.appId(window) : ""
-    readonly property string iconSource: appId ? Apps.appIcon(appId, "application-x-executable") : ""
-    readonly property bool showIcon: opt("icon") || vertical
-    readonly property bool showTitle: opt("title") && !vertical
+    readonly property HyprlandToplevel window: Windows.active
+    readonly property HyprlandMonitor monitor: w.bar ? Hyprland.monitorFor(w.bar.screen) : null
+    readonly property bool here: w.window !== null && w.window.workspace !== null && w.monitor !== null
+                                 && w.window.workspace === w.monitor.activeWorkspace
+    readonly property string title: w.here ? w.window.title : ""
+    readonly property string appId: w.here ? Windows.appId(w.window) : ""
+    readonly property string iconSource: w.appId ? Apps.appIcon(w.appId, "application-x-executable") : ""
+    readonly property bool showIcon: w.opt("icon") || w.vertical
+    readonly property bool showTitle: w.opt("title") && !w.vertical
 
     interactive: false
-    length: !here ? 0 : vertical ? (showIcon ? m.icon : 0)
-        : Math.min((showIcon ? m.icon : 0) + (showIcon && showTitle ? m.gap : 0)
-                   + (showTitle ? Math.ceil(metrics.advanceWidth) + 1 : 0), opt("maxLength"))
+    length: !w.here ? 0 : w.vertical ? (w.showIcon ? w.m.icon : 0)
+        : Math.min((w.showIcon ? w.m.icon : 0) + (w.showIcon && w.showTitle ? w.m.gap : 0)
+                   + (w.showTitle ? Math.ceil(metrics.advanceWidth) + 1 : 0), w.opt("maxLength"))
 
     TextMetrics { id: metrics; font: label.font; text: w.title }
 

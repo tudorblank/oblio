@@ -9,9 +9,9 @@ Column {
 
     property string icon                // a Nerd Font glyph, or
     property string image: ""           // an icon file (apps)
-    property string title
+    required property string title
     property string detail
-    property real value
+    required property real value
     property bool muted: false
     property bool canMute: false
     signal moved(real value)

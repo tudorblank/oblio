@@ -44,7 +44,10 @@ written) and docs/PRACTICES-C.md (why).
 9. Sync (section 6), verify, tick AUDIT.md boxes + a log line, update AGENTS.md for anything that works differently,
    commit, remove the lane worktrees and branches.
 10. Push: pushes are made by the user, never by a lane or the coordinator
-    (`! git -C ~/oblio push origin main`). Say how many commits wait.
+    (`! git -C ~/oblio push origin main`). Say how many commits wait. After EVERY push check the workflows
+    (`gh run list --limit 3`): a failed Desktop run means no signed desktop release (3.1 and 3.2 went out unbuilt for
+    a day because nobody looked). New core build or test dependencies go into desktop.yml's core job in the same
+    commit; test them first with a bare environment (`env -i HOME=<scratch> PATH=/usr/bin ... ctest`).
 
 ## 4. When a session stops (usage limits, crashes)
 

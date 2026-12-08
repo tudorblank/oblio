@@ -19,7 +19,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.services
-import qs.controls
+import qs.surfaces
 
 Scope {
     id: root

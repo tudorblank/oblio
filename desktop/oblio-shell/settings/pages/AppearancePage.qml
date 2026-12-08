@@ -6,6 +6,7 @@ import QtQuick
 import Quickshell
 import qs.services
 import qs.controls
+import qs.surfaces
 import qs.settings
 
 Column {
@@ -70,6 +71,8 @@ Column {
             title: "Accent"
             description: "Window borders, selections, Oblio's controls, and apps that follow it"
             Swatches {
+                title: "Accent color"
+                colors: Theme.accentChoices
                 value: Theme.accentHex
                 onPicked: v => Settings.set("accent", v)
             }

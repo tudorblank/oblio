@@ -7,6 +7,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.services
 import qs.controls
+import qs.surfaces
 import qs.settings.pages
 
 Scope {
@@ -211,7 +212,11 @@ Scope {
                         width: 68
                         height: 68
 
-                        Avatar { size: 68 }
+                        Avatar {
+                            size: 68
+                            source: User.faceUrl
+                            initial: User.display
+                        }
 
                         Rectangle {
                             anchors.fill: parent

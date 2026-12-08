@@ -16,6 +16,7 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import qs.services
 import qs.controls
+import qs.surfaces
 
 Scope {
     id: root

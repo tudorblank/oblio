@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Accent colors, and a color picker for any other one.
+// A row of colors to pick from, and a color picker (titled `title`) for any other one.
 import QtQuick
 import QtQuick.Shapes
 import Quickshell
@@ -9,8 +9,8 @@ Row {
     id: sw
 
     property string value
-    property var colors: [Theme.defaultAccent, "#5b9cf5", "#a78bfa", "#f472b6", "#ef5350", "#fb923c", "#facc15", "#2dd4bf", "#e4e4e7"]
-    property string pickerTitle: "Accent color"
+    required property list<string> colors
+    required property string title
     signal picked(string value)
     // "theme" and other words aren't colors
     readonly property bool isHex: /^#[0-9a-fA-F]{6}$/.test(value)
@@ -109,7 +109,7 @@ Row {
 
     ColorPicker {
         id: picker
-        title: sw.pickerTitle
+        title: sw.title
         onPicked: v => sw.picked(v)
     }
 }

@@ -12,6 +12,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 import qs.services
 import qs.controls
+import qs.surfaces
 
 Item {
     id: cell

@@ -4,6 +4,7 @@
 import QtQuick
 import qs.services
 import qs.controls
+import qs.surfaces
 
 Rectangle {
     id: card
@@ -181,7 +182,7 @@ Rectangle {
             title: "Tint color"
             Swatches {
                 id: tints
-                pickerTitle: "Tint color"
+                title: "Tint color"
                 colors: Theme.dark ? ["#26262c", "#1e2a3a", "#2a1e33", "#1e3328", "#3a2a1e"]
                                    : ["#e8e8ec", "#dde6f2", "#eadff0", "#dcebe0", "#f0e6da"]
                 value: card.tintValue
@@ -219,7 +220,7 @@ Rectangle {
             title: "Outline color"
             Swatches {
                 id: outlineColors
-                pickerTitle: "Outline color"
+                title: "Outline color"
                 colors: [Theme.accentHex, "#ffffff", "#000000", "#9ca3af", "#5b9cf5"]
                 value: card.style.outlineColor
                 onPicked: v => card.set({ outlineColor: v })

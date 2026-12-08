@@ -9,6 +9,7 @@ import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.controls
+import qs.surfaces
 
 Scope {
     id: root

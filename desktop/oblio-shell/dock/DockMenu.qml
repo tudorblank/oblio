@@ -5,6 +5,7 @@
 import QtQuick
 import qs.services
 import qs.controls
+import qs.surfaces
 
 Popover {
     id: menu

@@ -10,6 +10,8 @@ Singleton {
     id: t
 
     readonly property string defaultAccent: SettingsSchema.option("accent").default
+    // the accent colors Settings offers (any other one through the picker)
+    readonly property list<string> accentChoices: [defaultAccent, "#5b9cf5", "#a78bfa", "#f472b6", "#ef5350", "#fb923c", "#facc15", "#2dd4bf", "#e4e4e7"]
     readonly property bool dark: Settings.opts.themeMode !== "light"
     readonly property color accent: /^#[0-9a-fA-F]{6}$/.test(Settings.opts.accent) ? Settings.opts.accent : defaultAccent
     readonly property string accentHex: String(accent).slice(0, 7)

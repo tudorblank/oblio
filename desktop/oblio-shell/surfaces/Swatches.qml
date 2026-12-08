@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A row of colors to pick from, and a color picker (titled `title`) for any other one.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Shapes
 import Quickshell
@@ -21,22 +23,23 @@ Row {
         model: sw.colors
 
         Rectangle {
+            id: swatch
             required property string modelData
-            readonly property bool selected: modelData.toLowerCase() === sw.value.toLowerCase()
+            readonly property bool selected: swatch.modelData.toLowerCase() === sw.value.toLowerCase()
             anchors.verticalCenter: parent.verticalCenter
             width: 26
             height: 26
             radius: 13
             color: "transparent"
             border.width: 2
-            border.color: selected ? Theme.text : "transparent"
+            border.color: swatch.selected ? Theme.text : "transparent"
 
             Rectangle {
                 anchors.centerIn: parent
                 width: 18
                 height: 18
                 radius: 9
-                color: parent.modelData
+                color: swatch.modelData
                 scale: area.containsMouse ? 1.12 : 1
 
                 Behavior on scale { NumberAnimation { duration: Theme.ms(140); easing.type: Easing.OutCubic } }
@@ -47,7 +50,7 @@ Row {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: sw.picked(parent.modelData)
+                onClicked: sw.picked(swatch.modelData)
             }
         }
     }
@@ -62,7 +65,7 @@ Row {
         radius: 13
         color: "transparent"
         border.width: 2
-        border.color: selected ? Theme.text : "transparent"
+        border.color: custom.selected ? Theme.text : "transparent"
 
         Item {
             anchors.centerIn: parent
@@ -103,7 +106,7 @@ Row {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: picker.open(sw.isHex ? sw.value : sw.colors[0] ?? "#ffffff", QsWindow.window?.screen)
+            onClicked: picker.open(sw.isHex ? sw.value : sw.colors[0] ?? "#ffffff", (QsWindow.window as QsWindow)?.screen ?? null)
         }
     }
 

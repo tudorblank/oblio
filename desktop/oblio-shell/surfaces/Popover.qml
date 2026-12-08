@@ -17,20 +17,21 @@ Scope {
     // (flipped to stay on screen)
     property rect target: Qt.rect(0, 0, 0, 0)
     property string edge: "top"
-    property var owner: null          // whoever opened it (the bar marks that widget as open)
+    property var owner: null          // whoever opened it (the bar marks that widget as open); var: a widget or a name
     default property alias content: inner.data
 
-    function open(screen, target, edge, owner) {
+    // owner may be left out
+    function open(screen: ShellScreen, target: rect, edge: string, owner: var): void {
         pop.target = target
         pop.edge = edge
         pop.owner = owner ?? null
         overlay.open(screen)
     }
-    function close() { overlay.close() }
+    function close(): void { overlay.close() }
     // on screen, fading out included: content can stay loaded until then
     readonly property bool showing: overlay.showing
 
-    onShownChanged: if (!shown) owner = null
+    onShownChanged: if (!pop.shown) pop.owner = null
 
     Overlay {
         id: overlay

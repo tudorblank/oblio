@@ -18,7 +18,7 @@ Scope {
 
     required property string part
     property string namespace: Parts.namespace(part)
-    property var screen: Quickshell.screens[0]
+    property ShellScreen screen: Quickshell.screens[0]
     property bool shown: false
     property bool exclusive: false
     property real dim: 0
@@ -28,17 +28,18 @@ Scope {
     readonly property alias window: win
     default property alias content: body.data
 
-    function focusedScreen() {
+    function focusedScreen(): ShellScreen {
         const name = Hyprland.focusedMonitor?.name ?? ""
         return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0]
     }
-    function open(screen) {
-        if (exclusive) Menus.closeAll()
-        ov.screen = screen ?? focusedScreen()
-        shown = true
+    // screen: null for the focused one
+    function open(screen: ShellScreen): void {
+        if (ov.exclusive) Menus.closeAll()
+        ov.screen = screen ?? ov.focusedScreen()
+        ov.shown = true
     }
-    function close() { shown = false }
-    function toggle() { shown ? close() : open() }
+    function close(): void { ov.shown = false }
+    function toggle(): void { if (ov.shown) ov.close(); else ov.open(null) }
 
     onShownChanged: shown ? Menus.add(ov) : Menus.remove(ov)
     Component.onDestruction: Menus.remove(ov)

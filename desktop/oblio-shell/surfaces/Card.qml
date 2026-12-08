@@ -11,7 +11,7 @@ Rectangle {
     required property string part
     property string namespace: Parts.namespace(part)
     property bool glass: true
-    readonly property var look: Styles.look(part)
+    readonly property var look: Styles.look(part)   // var: { tint, fill, line, lineWidth }
 
     radius: Theme.radius
     color: look.fill

@@ -20,20 +20,20 @@ Scope {
     readonly property string hex: String(current).slice(0, 7)
     signal picked(string hex)
 
-    function open(value, screen) {
-        initial = value
-        setHex(value)
+    function open(value: string, screen: ShellScreen): void {
+        cp.initial = value
+        cp.setHex(value)
         overlay.open(screen)
     }
-    function setHex(value) {
+    function setHex(value: string): void {
         const c = Qt.color(value)
-        if (c.hsvHue >= 0) hue = c.hsvHue
-        sat = c.hsvSaturation
-        val = c.hsvValue
+        if (c.hsvHue >= 0) cp.hue = c.hsvHue
+        cp.sat = c.hsvSaturation
+        cp.val = c.hsvValue
     }
-    function apply() {
-        picked(hex)
-        shown = false
+    function apply(): void {
+        cp.picked(cp.hex)
+        cp.shown = false
     }
 
     Overlay {
@@ -76,7 +76,7 @@ Scope {
 
                 // hue around the circle, white in the middle, darkened by brightness
                 Item {
-                    id: wheel
+                    id: ring
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 220
                     height: 220
@@ -88,7 +88,7 @@ Scope {
                         ShapePath {
                             strokeWidth: -1
                             fillGradient: ConicalGradient {
-                                centerX: wheel.r; centerY: wheel.r
+                                centerX: ring.r; centerY: ring.r
                                 angle: 0
                                 GradientStop { position: 0 / 6; color: "#ff0000" }
                                 GradientStop { position: 1 / 6; color: "#ffff00" }
@@ -98,17 +98,17 @@ Scope {
                                 GradientStop { position: 5 / 6; color: "#ff00ff" }
                                 GradientStop { position: 6 / 6; color: "#ff0000" }
                             }
-                            PathAngleArc { centerX: wheel.r; centerY: wheel.r; radiusX: wheel.r; radiusY: wheel.r; startAngle: 0; sweepAngle: 360 }
+                            PathAngleArc { centerX: ring.r; centerY: ring.r; radiusX: ring.r; radiusY: ring.r; startAngle: 0; sweepAngle: 360 }
                         }
                         ShapePath {
                             strokeWidth: -1
                             fillGradient: RadialGradient {
-                                centerX: wheel.r; centerY: wheel.r; centerRadius: wheel.r
-                                focalX: wheel.r; focalY: wheel.r
+                                centerX: ring.r; centerY: ring.r; centerRadius: ring.r
+                                focalX: ring.r; focalY: ring.r
                                 GradientStop { position: 0; color: "#ffffffff" }
                                 GradientStop { position: 1; color: "#00ffffff" }
                             }
-                            PathAngleArc { centerX: wheel.r; centerY: wheel.r; radiusX: wheel.r; radiusY: wheel.r; startAngle: 0; sweepAngle: 360 }
+                            PathAngleArc { centerX: ring.r; centerY: ring.r; radiusX: ring.r; radiusY: ring.r; startAngle: 0; sweepAngle: 360 }
                         }
                     }
                     Rectangle {
@@ -126,8 +126,8 @@ Scope {
                     }
 
                     Rectangle {
-                        x: wheel.r + Math.cos(cp.hue * 2 * Math.PI) * cp.sat * wheel.r - width / 2
-                        y: wheel.r - Math.sin(cp.hue * 2 * Math.PI) * cp.sat * wheel.r - height / 2
+                        x: ring.r + Math.cos(cp.hue * 2 * Math.PI) * cp.sat * ring.r - width / 2
+                        y: ring.r - Math.sin(cp.hue * 2 * Math.PI) * cp.sat * ring.r - height / 2
                         width: 20
                         height: 20
                         radius: 10
@@ -140,13 +140,14 @@ Scope {
                         anchors.fill: parent
                         cursorShape: Qt.CrossCursor
                         preventStealing: true
-                        function pick(m) {
-                            const dx = m.x - wheel.r, dy = m.y - wheel.r
-                            cp.sat = Math.min(1, Math.hypot(dx, dy) / wheel.r)
+                        id: ringArea
+                        function pick(m: MouseEvent): void {
+                            const dx = m.x - ring.r, dy = m.y - ring.r
+                            cp.sat = Math.min(1, Math.hypot(dx, dy) / ring.r)
                             cp.hue = ((Math.atan2(-dy, dx) / (2 * Math.PI)) + 1) % 1
                         }
-                        onPressed: m => pick(m)
-                        onPositionChanged: m => pick(m)
+                        onPressed: m => ringArea.pick(m)
+                        onPositionChanged: m => ringArea.pick(m)
                     }
                 }
 
@@ -183,9 +184,10 @@ Scope {
                         anchors.margins: -6
                         cursorShape: Qt.PointingHandCursor
                         preventStealing: true
-                        function pick(m) { cp.val = Math.max(0, Math.min(1, (m.x - 6 - 10) / (width - 12 - 20))) }
-                        onPressed: m => pick(m)
-                        onPositionChanged: m => pick(m)
+                        id: valueArea
+                        function pick(m: MouseEvent): void { cp.val = Math.max(0, Math.min(1, (m.x - 6 - 10) / (valueArea.width - 12 - 20))) }
+                        onPressed: m => valueArea.pick(m)
+                        onPositionChanged: m => valueArea.pick(m)
                     }
                 }
 

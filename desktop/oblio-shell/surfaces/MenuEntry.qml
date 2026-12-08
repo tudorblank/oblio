@@ -9,7 +9,7 @@ Rectangle {
     id: e
 
     property string icon: ""
-    property string text
+    required property string text
     property bool danger: false
     property bool dim: false
     // keeps the icon's room when there's none, so rows line up in a menu where only some have one

@@ -273,6 +273,9 @@ services/Network.qml        thin wrapper over oblio-core Connectivity (since 202
                            the real iwd in tests. Introspecting qs's system-bus names is denied to the user (policy). Bluetooth: Quickshell.Bluetooth. Notifications:
                            services/Notifications.qml: each notification -> a plain ENTRY (key, app, icon, summary,
                            body, image, time, critical, transient); history (non-transient, max 100, files-only
+                           images; since 2026-12-09 saved by oblio-core NotificationStore: {version:1, items, readAt},
+                           QSaveFile off the GUI thread, 100 ms write delay, a broken file moved to .bak-DATE, a newer
+                           or unreadable one held, the reloaded shell's store makes the old one flush first; was:
                            images) + readAt saved in statePath notifications.json; live[key] = the server object
                            while the app keeps it (actions); keepOnReload true since 2026-12-04 (re-linked to their
                            entries via PersistentProperties; history = plain property + FileView.setText, no JsonAdapter,
@@ -698,6 +701,13 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
   ask twice. Compute coordinates from a full-screen grim shot.
 - NEVER name a QML property on<Capital...>: QML takes it as a change handler (onAccentHex = handler for
   accentHex) and it silently stays empty. It once blanked the accent text color in GTK and Alacritty.
+- Brightness (since 2026-12-09, 3.4) = oblio-core Backlight: device by sysfs type (firmware > platform > raw, then the
+  lit panel), libudev events (no poll), writes via logind Session.SetBrightness (session/auto, one in flight, <= 1 per
+  16 ms), the -e4 curve in one place; binds send XF86MonBrightness keys as global shortcuts oblio-brightness-up/-down
+  (nothing while the shell is down; brightnessctl left setup's list). Tested live 2026-12-09: key -> raw 18611 ->
+  24258 -> back, bar followed. Exact restore: busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto
+  org.freedesktop.login1.Session SetBrightness ssu backlight amdgpu_bl1 RAW. TEST-ONLY env: OBLIO_BACKLIGHT_ROOT,
+  OBLIO_BACKLIGHT_BUS.
 - Shared shell pieces: services/Icons (every glyph), Apps (desktop entries + icons), Brightness,
   DockState; controls/ SectionLabel, Divider, PopupHeader, ListRow, PopupList, DragArea,
   PlusMark; surfaces/ MenuEntry; Theme type scale (textCaption..textHeading), controlHeight, disabledOpacity,

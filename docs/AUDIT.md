@@ -517,9 +517,9 @@ Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications 
   a scan), networkd Link properties, an iwd **agent** answering RequestPassphrase from memory, `NetworkModel` keyed by
   object path, `WifiState`/`Security` enums, busy phase + `actionFailed(code)`, no password row for enterprise,
   `available`. No timers, no processes. (IO-C1, IO-M1, IO-M16, IO-M17 network part, IO-m9, IO-m10, IO-m11, BAR-M3)
-- [ ] **3.3 Notifications**: `NotificationModel` + store (QSaveFile, debounced, versioned, corrupt -> .bak, no self
+- [x] **3.3 Notifications**: `NotificationModel` + store (QSaveFile, debounced, versioned, corrupt -> .bak, no self
   watch); the QML wrapper keeps the server, toasts and release policy. (IO-C2 final, IO-C3 final, IO-M7)
-- [ ] **3.4 Backlight**: device chosen by sysfs `type`, changes from udev/POLLPRI, writes through logind
+- [x] **3.4 Backlight**: device chosen by sysfs `type`, changes from udev/POLLPRI, writes through logind
   `SetBrightness` coalesced per frame, `setPercent/step`, the curve in one place; binds.lua goes through it
   (`brightness step`), no brightnessctl. (IO-M2, IO-M3, IO-M14, IO-m12, IO-m13)
 - [x] **3.5 SettingsStore, StyleModel, BarLayoutModel** (if 0.2/2.4 show the QML store is the cost): typed groups,
@@ -4025,3 +4025,13 @@ desktop/glass/
   while shown), +132 MiB open / +80 kept -> +33 / +17-24. Synced: log clean, settings.lua and settings.json unchanged,
   Wallpaper page drawn, second setup run a no-op. ST-M2 / SET-8 "final" (a typed C++ store) stay open only if wanted
   for structure. Risk: the gallery finds its Flickable by walking up parents (Phase 5 settings refactor: pass it in).
+- 2026-12-09: 3.3 and 3.4 done (lane 3C, merged 2ca6a71, synced). 3.3: only the store moved (NotificationStore; no
+  model: the history is 100 entries, a model would gain nothing measurable): QSaveFile, 100 ms write delay, version,
+  broken file -> .bak-DATE, reload handover; burst of 20: 20 -> 2 file writes, main thread 193-220 -> 132-148 ms. 3.4:
+  Backlight (sysfs type, udev, logind SetBrightness, curve in one place), brightness keys = global shortcuts, no
+  brightnessctl; idle with the widget 16-17.5 -> 2.2-2.4 ms main thread a minute, wakeups 7-8/s -> 0.7-0.8/s. Live:
+  shell without children, log clean, a real brightness key went through Hyprland -> shell -> logind -> screen and the
+  bar followed (udev), value restored exactly, second setup run a no-op. Findings IO-C2/C3 final, IO-M7 (no model by
+  decision), IO-M2, IO-M3, IO-M14, IO-m12, IO-m13. Risk: a SIGTERMed shell can lose the last 100 ms of history.
+  PHASE 3 tasks all done or dropped (3.6, 3.7). Each lane measured its "After" in MEASUREMENTS.md; the full re-measure
+  of every scenario is Phase 6. CI core job fixed 704f1cf (failed since 3.1): passes once pushed (to check).

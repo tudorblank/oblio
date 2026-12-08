@@ -59,7 +59,7 @@ Desktop numbers from Phase 0 (DESKTOP.md): idle 0 %, hover 4.7 % CPU, frames 3.3
 3. **Notification history** (services/Notifications.qml): JSON file written from JS; core: load/save off
    the main thread.
 4. Small ones, only if they show up in measurements: font lists (fc-list), Displays
-   (hyprctl monitors), Brightness (brightnessctl). User (getent) moved in 3.0 as the proof of the whole chain
+   (hyprctl monitors), Brightness (brightnessctl: done in 3.4). User (getent) moved in 3.0 as the proof of the whole chain
    (UserInfo), not for speed.
 
 Not moving: Bluetooth (Quickshell.Bluetooth is already native), PipeWire, Hyprland IPC (Quickshell

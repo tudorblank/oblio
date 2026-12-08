@@ -101,7 +101,7 @@ What it provides:
 | Login screen | `greetd` with Oblio's greeter (your lock screen wallpaper and accent, session picker, remembers your choice) |
 | Apps | `alacritty` (terminal), `nautilus` (files: extracts and compresses by itself, with `ffmpegthumbnailer` for video thumbnails and `gvfs` for trash, phones and network shares), `zen-browser-bin` (browser); finding and opening apps is the shell's own Search |
 | Desktop plumbing | `hyprpolkitagent` (password prompts), `xdg-desktop-portal-hyprland` (screen sharing), `xdg-desktop-portal-gtk` (file pickers), `xdg-utils` (opening links and files), `fuse2` (AppImages), `qt6-wayland`, `qt6-imageformats` (WebP wallpapers), `xorg-xhost` |
-| Tools | `grim` `slurp` `wl-clipboard` (screenshots), `hyprpicker` (color picker), `brightnessctl` `playerctl` (brightness and media keys), `ffmpeg` (H.264 video in the browser) |
+| Tools | `grim` `slurp` `wl-clipboard` (screenshots), `hyprpicker` (color picker), `playerctl` (media keys), `ffmpeg` (H.264 video in the browser) |
 | Look | `adw-gtk-theme` (GTK apps), WhiteSur icons (downloaded, see below), `papirus-icon-theme` (fallback icons), `capitaine-cursors`, `ttf-jetbrains-mono`, `inter-font`, `ttf-dejavu`, `noto-fonts-emoji` and `noto-fonts-cjk` (emoji, Chinese, Japanese, Korean), `ttf-nerd-fonts-symbols`, `breeze-icons` (login screen) |
 
 On another Arch-based system, the same desktop installs with:

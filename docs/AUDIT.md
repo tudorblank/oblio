@@ -3983,3 +3983,9 @@ desktop/glass/
   and fixed: desktop paste / copy-into-folder silently broken since 63cd158 (an id shadowing a property), DockMenu rows
   on a closed window, a desktop right-click payload with an empty typed list. PHASE 2 DONE, synced and verified
   (configerrors empty, log clean, live minimize/restore, second setup run a no-op). Next: Phase 3 (docs/RESTRUCTURE.md 7).
+- 2026-12-08: Phase 3 started. Measured before (docs/MEASUREMENTS.md "Before Phase 3"): file change -> icon ~310 ms,
+  26 full listings + 111 children per 30 s download, 300 ms desktop stall at start with 302 items (3.1); network poll
+  30-72 processes a minute, the shell's only steady children (3.2); notifications save/load under 1 ms (3.3 only for
+  robustness); backlight read 11 ms a minute (3.4, small); a style opacity preview costs 9.7 ms of JS, so a fast drag
+  drops to 41-50 fps now that rules follow it (3.5: profile first); glass on/off no difference (3.7 not for speed);
+  the wallpaper page keeps +72 MiB after closing with 200 pictures (3.8 ImageFolderModel or a GridView in QML).

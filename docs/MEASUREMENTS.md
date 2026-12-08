@@ -407,7 +407,7 @@ hours); the user may have been at the machine (Hyprland's busier minutes 1-2 and
 - SET-16 now: the first open costs +26.5 MiB RSS, +11 MiB stays after closing (was +34 / +22); later opens add
   about 15-20 MiB while open and give most back.
 
-### P5. StyleCard opacity slider fast drag (nested) — CONFIRMED, a regression
+### P5. StyleCard opacity slider fast drag (nested) — CONFIRMED, slower than the baseline
 
 `s5.sh`: Settings > Appearance, Default style's Opacity slider, a real pointer drag: press, 100 moves 8 ms apart,
 200 ms still, release. Probes count Settings.set calls (preview while dragged, a real one on release), saves of
@@ -432,8 +432,9 @@ The slow drag (15 moves 60 ms apart) did not run (a script error; not repeated).
   (117-120 ms per 50). Building the settings.lua text (`Hypr.luaPretty` of settings + styles, 2.7 kB) costs 2.3 ms
   each time (113 ms per 50); it is a binding (`HyprConfig.text`), so it is rebuilt on every change, preview or not.
 - 58-63 previews x 9.7 ms = about 560-610 ms of the 1.1 s drag spent in that one cascade: half of every frame's
-  budget, so the slider frames drop to 41-50/s. On 2026-12-03 a style apply was debounced (restarted 40 ms timer: 1 apply per fast drag); now
-  `stylesTimer` is started only when not running (16 ms), so a drag sends about 20 dispatches to Hyprland.
+  budget, so the slider frames drop to 41-50/s. On 2026-12-03 a style apply was debounced (restarted 40 ms timer: 1 apply per fast drag); since 1B.9
+  (Q-4, on purpose: window rules follow the drag) `stylesTimer` starts only when not running (16 ms), so a drag sends
+  about 20 dispatches to Hyprland. Live following is intended; the cost per preview is the problem.
 
 ### P3. 300 Desktop items and a growing download (nested) — CONFIRMED
 
@@ -646,12 +647,12 @@ audit's correctness items are separate reasons and are not weighed here).
 - **3.4 Backlight** — small: the 1 Hz read costs about 11 ms of main thread a minute and about 6 wakeups a second, no
   processes. Events (uevent/POLLPRI, already shown to work) remove that; writes through logind remove one
   `brightnessctl` per step (not measured). Worth doing as a small lane, not for a visible gain.
-- **3.5 SettingsStore / StyleModel** — the one clear performance problem in the shell's own code, and a regression since
-  2026-12-03: one style preview costs 9.7 ms of synchronous JS (a plain setting 2.4 ms; rebuilding the settings.lua
+- **3.5 SettingsStore / StyleModel** — the one clear performance problem in the shell's own code, made visible by the Q-4
+  fix (rules now follow the drag): one style preview costs 9.7 ms of synchronous JS (a plain setting 2.4 ms; rebuilding the settings.lua
   text 2.3 ms on every change), so a fast opacity drag runs at 41-50 frames/s with 14-19 slow frames, 38 % CPU, about
   830 ms of main thread, and sends 21-22 style rule sets to Hyprland instead of 1. Worth fixing; first find where the
-  9.7 ms goes (the settings.lua text binding rebuilt per preview and the 16 ms non-restarting `stylesTimer` are two
-  QML-side causes that may be enough), then decide whether the C++ store is needed.
+  9.7 ms goes (the settings.lua text binding rebuilt per preview is a QML-side cause that may be enough; the 16 ms
+  per-frame apply is intended), then decide whether the C++ store is needed.
 - **3.6 ThemeExporter + GreeterSync** — not measured (see above); it runs only on a theme change, so no speed case.
 - **3.7 WindowFx reader + GlassShape** — not worth it for speed: glass on vs off shows no difference in main-thread time
   or frames (open 54-56 vs 55-57 ms, scroll 65-75 vs 68-71 ms), and the channel delivers each message within 5-8 ms of

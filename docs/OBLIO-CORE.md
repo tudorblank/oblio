@@ -155,7 +155,8 @@ updated by removes/moves/inserts and per-role `dataChanged`, never a reset). ser
 - Facts (iwd 3.12): a wrong password answers Connect with `net.connman.iwd.Failed` (no own error name), so a
   Failed after our agent gave a password counts as WrongPassword; InvalidFormat = a malformed one (not 8-63
   characters); only one SignalLevelAgent per station: AlreadyExists right after a reload until the old connection
-  is gone (retried 6 x 500 ms); iwd releases the signal agent when Wi-Fi powers off (registered again on power on).
+  is gone (retried 6 x 500 ms). The signal agent belongs to the Station object, which goes away when Wi-Fi powers
+  off: Oblio registers it again when the Station comes back (the mock does the same; NOT TESTED on the real iwd).
 - Enum values with the same name in two enums of one class (Connecting, NoDevice) clash in QML: Connectivity sets
   `RegisterEnumClassesUnscoped false`, so QML writes `Connectivity.Phase.Connecting`.
 

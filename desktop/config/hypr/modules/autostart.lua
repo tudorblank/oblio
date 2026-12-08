@@ -17,6 +17,11 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("dbus-update-activation-environment --systemd " .. table.concat(names, " "))
     hl.exec_cmd("/usr/lib/hyprpolkitagent/hyprpolkitagent")
     hl.exec_cmd(oblio.qs)
+    -- without oblio-core the shell can't start (no bar, no dock): say why on screen, Hyprland's own notice
+    local core = io.open(oblio.paths.core .. "/Oblio/Core/qmldir")
+    if core then core:close() else
+        oblio.report("the shell needs oblio-core", "not built yet; run desktop/setup (or oblio-desktop --rebuild)")
+    end
     -- admin apps run with sudo/pkexec (GParted, ...) can open windows
     hl.exec_cmd("xhost +SI:localuser:root")
 end)

@@ -59,7 +59,7 @@ already draws Oblio's wallpaper, bar and dock, so Quickshell can do it.
 ### Where it lives
 - `services/Parts.qml`: a **`desktop` part** (name "Desktop", namespace `oblio-desktop`). From that
   entry alone: a style target (Appearance > Styles), Hyprland's rule for its layer (no_anim), and a
-  generated Settings page (settings/PartPage.qml) with its options:
+  generated Settings page (settings/kit/PartPage.qml) with its options:
   - `enabled` (toggle, default on), `placement` (free | grid, default free), `arrange` (none | name |
     kind | modified | size, default none), `keepArranged` (toggle: re-arrange when files change),
     `iconSize` (px), `spacing` (px), `labelLines` (1..3), `hidden` (show dotfiles, default off).
@@ -71,7 +71,7 @@ already draws Oblio's wallpaper, bar and dock, so Quickshell can do it.
   Keyboard `OnDemand` + the click hook in windows.lua (section 7: a click on the window Hyprland
   still counts as active doesn't take the keys back by itself).
 - `desktop/DesktopIcon.qml`: icon/thumbnail + label + selection.
-- Menus reuse controls/Popover.qml + MenuEntry; rename reuses controls/TextBox.qml.
+- Menus reuse surfaces/Popover.qml + MenuEntry; rename reuses controls/TextBox.qml.
 
 ### The folder and its items (built, Phase 1)
 - Desktop folder: `xdg-user-dir DESKTOP`; a folder equal to $HOME counts as none.
@@ -231,9 +231,9 @@ screen gets a DesktopWindow; layout waits until each has reported its area.
 
 ### Existing code to build on (read before writing)
 - `services/Parts.qml`: the part registry (copy the `search` entry's shape for `desktop`; options
-  schema → settings/PartPage.qml + settings/OptionRow.qml; values via Parts.option/Parts.set).
-- `controls/Card.qml`, `controls/Overlay.qml` (menus/overlays), `controls/Popover.qml` (right-click
-  menus: open(screen, rect, edge, owner)), `controls/MenuEntry.qml` (icon, text, danger, dim),
+  schema → settings/kit/PartPage.qml + settings/kit/OptionRow.qml; values via Parts.option/Parts.set).
+- `surfaces/Card.qml`, `surfaces/Overlay.qml` (menus/overlays), `surfaces/Popover.qml` (right-click
+  menus: open(screen, rect, edge, owner)), `surfaces/MenuEntry.qml` (icon, text, danger, dim),
   `controls/TextBox.qml` (rename), `controls/Spring.qml` + `controls/Anim.qml` + `Theme.ms` (motion).
 - `wallpaper/WallpaperWindow.qml`: the per-screen Background layer to mirror (Variants in shell.qml).
 - `settings/pages/WallpaperPage.qml`: FolderListModel (line ~266), DropArea with

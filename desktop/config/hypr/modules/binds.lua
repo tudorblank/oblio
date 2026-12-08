@@ -30,8 +30,8 @@ local function app(name, fallback, extra)
 end
 local terminal = { "alacritty" }
 local files    = { "nautilus", "--new-window" }
--- the shell's menus (services/Menus.qml), as Hyprland global shortcuts the shell listens to: no
--- process per key
+-- the shell's menus (services/Menus.qml) and brightness (services/Brightness.qml), as Hyprland global
+-- shortcuts the shell listens to: no process per key
 local function shell(name) return hl.dsp.global("quickshell:oblio-" .. name) end
 
 -- restarts the shell by hand (a crashed or stuck one): stops only this config's qs, waits for it,
@@ -62,7 +62,6 @@ local shot = "d=" .. shq(oblio.paths.pictures .. "/Screenshots")
 local region = run(shot .. 'grim -g "$(slurp)" "$f" && wl-copy < "$f"')
 local screen = run(shot .. 'grim "$f" && wl-copy < "$f"')
 
-local brightness = "brightnessctl -e4 -n2 set "
 -- media keys work while a shell menu is open and on the lock screen; these repeat while held
 local media = { locked = true, submap_universal = true }
 local held = { locked = true, repeating = true, submap_universal = true }
@@ -126,8 +125,8 @@ local binds = {
     { "XF86AudioLowerVolume",  run("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), "volume down", held },
     { "XF86AudioMute",         run("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), "mute", held },
     { "XF86AudioMicMute",      run("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), "mute the microphone", held },
-    { "XF86MonBrightnessUp",   run(brightness .. "5%+"), "brighter", held },
-    { "XF86MonBrightnessDown", run(brightness .. "5%-"), "darker", held },
+    { "XF86MonBrightnessUp",   shell("brightness-up"), "brighter", held },
+    { "XF86MonBrightnessDown", shell("brightness-down"), "darker", held },
     { "XF86AudioNext",  run("playerctl next"), "next track", media },
     { "XF86AudioPause", run("playerctl play-pause"), "play or pause", media },
     { "XF86AudioPlay",  run("playerctl play-pause"), "play or pause", media },

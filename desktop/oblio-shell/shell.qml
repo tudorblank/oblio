@@ -24,8 +24,9 @@ ShellRoot {
     //   Menus          leaves the menu keybind mode (binds.lua) if the shell restarted with a menu open
     //   Notifications  the notification server runs from the start, not when the bell first shows
     //   Battery        battery alerts work without the battery widget on the bar
+    //   Brightness     the brightness keys work without the brightness widget on the bar
     //   HyprConfig     Hyprland gets the settings as soon as the shell starts
-    readonly property list<QtObject> started: [SystemTheme, Menus, Notifications, Battery, HyprConfig]
+    readonly property list<QtObject> started: [SystemTheme, Menus, Notifications, Battery, Brightness, HyprConfig]
 
     Variants {
         model: Quickshell.screens

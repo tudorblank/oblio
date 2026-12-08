@@ -12,12 +12,9 @@ BarWidget {
 
     function glyph(p: real): string { return Icons.brightness[p < 34 ? 0 : p < 67 ? 1 : 2] }
 
-    Component.onCompleted: Brightness.hold(w)
-    Component.onDestruction: Brightness.release(w)
-
     length: Brightness.present ? row.length : 0
     popup: panel
-    onScrolled: s => Brightness.step(s > 0 ? 5 : -5)
+    onScrolled: s => Brightness.step(s > 0 ? Brightness.keyStep : -Brightness.keyStep)
 
     IconValue {
         id: row
@@ -34,7 +31,7 @@ BarWidget {
             title: "Brightness"
             detail: "Built-in screen"
             value: Brightness.percent
-            onMoved: v => Brightness.setPercent(v)
+            onMoved: v => Brightness.setPercent(Math.round(v))
         }
     }
 }

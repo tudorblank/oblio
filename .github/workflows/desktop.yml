@@ -26,10 +26,10 @@ jobs:
     steps:
       - name: Tools
         # pkgconf + glib2: files/ (GIO); shared-mime-info + desktop-file-utils: the launch tests' types and apps;
-        # dbus + python-gobject: the network tests' mock iwd on a private bus
+        # dbus + python-gobject: the network tests' mock iwd on a private bus; systemd-libs: libudev (backlight/)
         run: |
           pacman -Syu --noconfirm --needed cmake ninja gcc pkgconf glib2 qt6-base qt6-declarative \
-              shared-mime-info desktop-file-utils dbus python-gobject
+              shared-mime-info desktop-file-utils dbus python-gobject systemd-libs
           useradd -m builder
 
       - uses: actions/checkout@v5

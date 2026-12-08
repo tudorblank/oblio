@@ -2,7 +2,8 @@
 // Oblio's notification server. Each new notification is an entry: shown as a card for a while
 // (notifications/Toasts.qml) unless Do Not Disturb is on (critical ones still are), and kept in the
 // history the bar's bell lists, saved in the shell's state folder so it outlasts restarts, until
-// removed there. Transient ones (notices like the floating mode's) are only cards.
+// removed there (oblio-core NotificationStore writes the file: off the GUI thread, a broken one is moved
+// aside, never written over). Transient ones (notices like the floating mode's) are only cards.
 // An entry: key, app, icon, summary, body, image, time (ms), critical, transient. While the app
 // keeps its notification, live[key] is it: its actions work. The shell's own notices (battery,
 // desktop errors) come through post(): an entry at once, no D-Bus round trip, no actions.
@@ -11,8 +12,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Services.Notifications
+import Oblio.Core
 
 Singleton {
     id: root
@@ -26,8 +27,8 @@ Singleton {
     property var history: []
     property real readAt: 0
     readonly property int unread: history.filter(e => e.time > readAt).length
-    // the file didn't parse: it was copied to .bak and isn't written over until a new entry comes
-    property bool held: false
+    // the file is left alone (written by a newer Oblio, or unreadable): the history isn't saved
+    readonly property bool held: store.held
     property var toasts: []                      // entries shown as cards right now, newest first
     property var live: ({})                      // key -> the server's notification
     readonly property bool dnd: Settings.opts.notifyDnd
@@ -85,25 +86,14 @@ Singleton {
     }
     function markRead(): void { readAt = Date.now(); save() }
 
-    function save(): void {
-        if (!held) file.setText(JSON.stringify({ items: history, readAt }))
-    }
+    function save(): void { store.save(history, readAt) }
     property bool loaded: false
     function load(): void {
         if (loaded) return
         loaded = true
-        const text = file.text()
-        if (!text) return
-        try {
-            const d = JSON.parse(text)
-            if (!Array.isArray(d.items)) throw new Error("no items list")
-            history = d.items.filter(e => e && typeof e.key === "string" && typeof e.time === "number")
-            readAt = Number(d.readAt) || 0
-        } catch (err) {
-            held = true
-            backup.setText(text)
-            console.warn(`notifications: ${file.path} doesn't parse (${err.message}); kept as notifications.json.bak, history starts empty`)
-        }
+        const d = store.load()
+        history = d.items
+        readAt = d.readAt
     }
     Component.onCompleted: load()
     // runs an action of a live one (the default one when id is "default"); false when it's gone
@@ -141,7 +131,6 @@ Singleton {
         const all = [kept].concat(history.filter(h => h.key !== e.key))
         for (const h of all.slice(keep)) live[h.key]?.expire()
         history = all.slice(0, keep)
-        held = false
         save()
     }
     function show(e: var): void { toasts = [e].concat(toasts.filter(t => t.key !== e.key)) }
@@ -249,16 +238,9 @@ Singleton {
         }
     }
 
-    // nobody else writes it: no watching (own writes came back as changes and reverted newer entries)
-    FileView {
-        id: file
+    // nobody else writes it: not watched (own writes came back as changes and reverted newer entries)
+    NotificationStore {
+        id: store
         path: Quickshell.statePath("notifications.json")
-        blockLoading: true
-        printErrors: false
-    }
-    FileView {
-        id: backup
-        path: Quickshell.statePath("notifications.json.bak")
-        preload: false
     }
 }

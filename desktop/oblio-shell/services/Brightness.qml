@@ -1,60 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The built-in screen's backlight (the first /sys/class/backlight device), on the brightness
-// keys' curve (brightnessctl -e4). sysfs doesn't announce changes, so it reads it once a second
-// while something shows it (hold/release). Writes are throttled: a slider drag doesn't start a
-// process per step. A failed write leaves the value as it was (read back after each write).
+// The built-in screen's brightness: oblio-core Backlight (the device chosen by its sysfs type, changes seen
+// as kernel events, writes through logind, the perceptual curve). Exposes present, percent, setPercent(),
+// step(); the brightness keys reach it as Hyprland global shortcuts (binds.lua), no process per key, so they
+// work only while the shell runs. Fails: present is false without a usable backlight; a refused write leaves
+// the value as it was (Backlight logs why). Reload: the new shell's Backlight reads the device again.
 pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import Quickshell.Hyprland
+import Oblio.Core
 
 Singleton {
     id: root
 
-    Demand { id: shown }
-    function hold(who: QtObject): void { shown.hold(who) }
-    function release(who: QtObject): void { shown.release(who) }
-
-    property string device: ""
-    readonly property bool present: device !== "" && max > 0
-    readonly property real raw: parseInt(now.text()) || 0
-    readonly property real max: parseInt(top.text()) || 0
-    // brightnessctl -e4: percent = (raw / max)^(1/4)
-    readonly property real exponent: 4
-    readonly property int percent: max > 0 ? Math.round(Math.pow(raw / max, 1 / exponent) * 100) : 0
-
-    readonly property int poll: 1000        // ms between reads while shown
-    readonly property int throttleMs: 60    // at most one write per this
-    readonly property int settleMs: 120     // read back this long after a write
+    readonly property bool present: Backlight.available
+    readonly property int percent: Backlight.percent
+    readonly property int keyStep: 5   // percent per key press or scroll notch
 
     // 1..100 (never off: a black screen can't be fixed with the slider)
-    function setPercent(p: real): void { write(Math.max(1, Math.min(100, Math.round(p))) + "%") }
+    function setPercent(p: int): void { Backlight.setPercent(p) }
     // +n or -n percent
-    function step(n: int): void { write(Math.abs(n) + "%" + (n > 0 ? "+" : "-")) }
+    function step(n: int): void { Backlight.step(n) }
 
-    function write(arg: string): void {
-        pendingArg = arg
-        if (!throttle.running) throttle.start()
+    GlobalShortcut {
+        name: "oblio-brightness-up"
+        description: "Brighter"
+        onPressed: root.step(root.keyStep)
     }
-    property string pendingArg: ""
-
-    Process {
-        running: true
-        command: ["sh", "-c", "ls /sys/class/backlight | head -n1"]
-        stdout: StdioCollector { onStreamFinished: root.device = text.trim() }
+    GlobalShortcut {
+        name: "oblio-brightness-down"
+        description: "Darker"
+        onPressed: root.step(-root.keyStep)
     }
-    FileView { id: now; path: root.device ? `/sys/class/backlight/${root.device}/brightness` : ""; blockLoading: true }
-    FileView { id: top; path: root.device ? `/sys/class/backlight/${root.device}/max_brightness` : ""; blockLoading: true }
-    Timer { running: root.device !== "" && shown.active; interval: root.poll; repeat: true; onTriggered: now.reload() }
-
-    Timer {
-        id: throttle
-        interval: root.throttleMs
-        onTriggered: {
-            Quickshell.execDetached(["brightnessctl", "-e" + root.exponent, "-n2", "-d", root.device, "set", root.pendingArg])
-            reread.restart()
-        }
-    }
-    Timer { id: reread; interval: root.settleMs; onTriggered: now.reload() }
 }

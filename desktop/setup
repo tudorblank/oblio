@@ -72,7 +72,7 @@ packages=(
     ttf-jetbrains-mono           # monospace font
     grim slurp wl-clipboard      # screenshots
     hyprpicker                   # color picker
-    brightnessctl playerctl      # brightness and media keys
+    playerctl                    # media keys
     upower                       # battery in the bar
     ffmpeg                       # H.264/AAC video in the browser (Zen loads it at runtime)
     xorg-xhost                   # lets admin apps (GParted, ...) open windows

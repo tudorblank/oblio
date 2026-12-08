@@ -436,7 +436,7 @@ formats before splitting.
   nested sections (styles, barWidgets, parts, displays) stored through a plain property + `FileView.setText`; one
   set of defaults (accent, Default style). Parts and BarWidgets options use the same schema format.
   (ST-M8, ST-M9, ST-M12, ST-m2, SET-2, SET-11, SET-12, SET-32)
-- [ ] **2.5 Folder split and the typing sweep.**
+- [x] **2.5 Folder split and the typing sweep.**
   - `controls/` = primitives (Theme/Icons only); `surfaces/` = Overlay, Card, GlassShape, Popover, ColorPicker, Avatar;
     `settings/kit/` (SettingGroup, SettingRow, OptionRow, OptionList, SchemaPage, DraftBanner); page editors into
     `settings/bar/`, `settings/styles/`, `settings/edges/`. No import cycle (pages -> kit -> controls).
@@ -3977,3 +3977,9 @@ desktop/glass/
   directly and the compatibility keys removed, Windows page focus is one 3-way choice, Fonts service, popup width
   tokens, Styles default from the schema). docs/RESTRUCTURE.md added: how the restructure is run (lanes, worktrees,
   saving, resuming, syncing, next phases).
+- 2026-12-08: 2.5 done (surfaces/ split from controls/, settings/kit + bar/styles/edges editors, generic DraftBanner,
+  explicit start order in shell.qml; Bound, typed functions, required inputs and real types across services, controls,
+  surfaces and views). qmllint 472 -> 94 over Phase 2 (5 left in the shell, 89 in the greeter). Bugs found on the way
+  and fixed: desktop paste / copy-into-folder silently broken since 63cd158 (an id shadowing a property), DockMenu rows
+  on a closed window, a desktop right-click payload with an empty typed list. PHASE 2 DONE, synced and verified
+  (configerrors empty, log clean, live minimize/restore, second setup run a no-op). Next: Phase 3 (docs/RESTRUCTURE.md 7).

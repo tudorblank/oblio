@@ -147,6 +147,10 @@ desktop/greeter/            login screen: shell.qml/Login.qml/Backdrop.qml -> /u
                            apply-theme (OBLIO_LOCK_WALLPAPER). PAM: first hidden prompt gets the password, later
                            prompts show in the field (root.prompt). Test: copy to scratch, sed the /var/lib path, run
                            `timeout 7 qs -p DIR` (Overlay + exclusive keyboard for those seconds; Greetd unavailable).
+desktop/oblio-shell/       (since 2026-12-08: controls/ = primitives reading only Theme/Icons; surfaces/ = Overlay, Card,
+                           GlassShape, Popover, ColorPicker, Avatar, Swatches, MenuEntry; settings/kit/ = rows, groups,
+                           OptionRow/OptionList, SchemaPage, PartPage, DraftBanner; settings/bar|styles|edges = editors;
+                           every file Bound + typed: follow docs/CONVENTIONS.md)
 desktop/oblio-shell/       Quickshell shell -> ~/.config/oblio-shell, run as `qs -p ~/.config/oblio-shell` (oblio.qs
                            in env.lua). `//@ pragma ShellId oblio` pins the state dir to by-shell/oblio (default id
                            = md5 of the shell.qml path). Folders, imported as `import qs.<folder>` (singletons work):
@@ -544,6 +548,12 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
   "null", `int` truncates, `real` gives NaN for undefined, a wrong object type becomes null: parameters callers may omit
   stay `var` (with a comment). Typed parameters without a return type log "should be coerced to void" on every return
   of a value. ScriptModel `values` needs a JS array (typed lists fail); typed lists fail Array.isArray.
+- More typing facts (tested 2026-12-08): an empty typed `list<T>` inside a JS object sent through a `var` signal
+  argument arrives as undefined (send `Array.from(x)`); a typed QObject property becomes null when its object dies and
+  bindings re-run (guard with `?.`; a `var` kept the dead wrapper); a MouseArea id `mouse` (or `drag`) is shadowed by
+  the injected handler parameter (give handlers formal parameters); `locale` is not a property type; `as` works with a
+  file's own inline component; a child holding a property of its parent's type lints clean with `import qs.<own folder>`
+  (non-singletons only); qmllint can't see members of `PanelWindow.screen`: add `readonly property ShellScreen x: screen`.
 - An `id` inside a Process/Component that matches a property name of an outer object shadows it: `job = ...` then threw
   "not an lvalue" and desktop paste/copy-into-folder silently did nothing (fixed 2026-12-08 with qualified names).
 - FileView `reload()` without a watch keeps its last written text, and `setText` of the same text writes nothing:

@@ -338,6 +338,17 @@ Files (Nautilus)           plain Nautilus in the Oblio GTK theme (libadwaita: da
                            Icon: WhiteSur maps Nautilus (and thunar/system-file-manager) to file-manager.svg = Finder face,
                            which the user dislikes; setup links apps/scalable/org.gnome.Nautilus.svg to
                            preferences/32/org.xfce.filemanager.svg (the blue folder the dock showed for Thunar).
+oblio-quickshell (oblio-settings, 2026-12-08)  Quickshell uses private Qt API and must match the installed Qt; Arch/
+                           CachyOS didn't rebuild it for Qt 6.12.1. `check` = the X.Y.Z string in /usr/bin/quickshell
+                           vs qt6-base (0 match, 1 mismatch, 2 can't tell); `rebuild` = Arch's packaging for the
+                           INSTALLED version (tag with Cachy's .N, else without), pkgrel kept as installed (Arch's 1 <
+                           Cachy's 1.1 would be a downgrade; same version = reinstall, any later repo build replaces
+                           it), makepkg as the user in ~/.cache (2 jobs, -flto=2, ~5.5 min, ~1.7 GB), sudo pacman -U,
+                           check again; `restart` restarts the shell when its binary was replaced. oblio-update:
+                           pacman -Syu -> rebuild --no-restart -> oblio-desktop --rebuild -> restart. Hook
+                           oblio-quickshell.hook warns after a plain pacman -Syu (it can't build: pacman holds the lock).
+                           Source = git.outfoxxed.me only (down 2026-12-08 afternoon; the GitHub quickshell-mirror tree
+                           of v0.3.2 has the same NAR hash as nixpkgs' sha256-lPbqsy...: checked).
 tools/package-version      pkgver from git (last change date + change count); build-packages seds it into a copy.
 oblio-update (oblio-settings)  adds [oblio] to old pacman.confs, pacman -Syu, then the desktop: setup writes
                            ~/.local/state/oblio-desktop/version (commit, "-modified" from a dirty clone), compared with

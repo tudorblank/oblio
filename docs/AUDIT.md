@@ -4000,3 +4000,6 @@ desktop/glass/
   clazy findings (8 non-POD globals, 2 C-linkage functions returning C++ types) for 4.4; qmllint baseline 94 -> 170
   only because Quickshell 0.3.2 was built against Qt 6.12.0 and the system has 6.12.1 (Quickshell.Hyprland doesn't
   resolve in qmllint; qs warns at start): lower it again once Quickshell is rebuilt.
+- 2026-12-08: Quickshell guard (lane QS, not in the original plan; the user asked): oblio-quickshell check/rebuild/
+  restart in oblio-settings, oblio-update rebuilds Quickshell after pacman when it no longer matches Qt, a pacman hook
+  warns after a plain -Syu. A rebuilt quickshell 0.3.2-1.1 for Qt 6.12.1 was made for the laptop (322 s build).

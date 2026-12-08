@@ -33,7 +33,8 @@ CORE = "desktop/core"
 CXX_EXT = (".cpp", ".hpp", ".c", ".h")
 LUA_DIRS = ["desktop/config", "desktop/greeter"]
 SCRIPTS = ["desktop/setup", "desktop/oblio-shell/scripts/*", "base/packages/oblio-settings/oblio-desktop",
-           "base/packages/oblio-settings/oblio-update", "tools/*", "tools/installer/*"]
+           "base/packages/oblio-settings/oblio-update",
+           "base/packages/oblio-settings/oblio-quickshell", "tools/*", "tools/installer/*"]
 
 QMLLINT = "/usr/lib/qt6/bin/qmllint"
 

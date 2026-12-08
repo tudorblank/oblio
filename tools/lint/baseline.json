@@ -28,7 +28,7 @@
   "shellcheck": {
    "available": true,
    "version": "ShellCheck - shell script analysis tool",
-   "total": 25
+   "total": 24
   },
   "g++": {
    "available": true,
@@ -79,14 +79,11 @@
   "shellcheck:SC2153": 1,
   "shellcheck:SC2174": 2,
   "shellcheck:SC2336": 2,
-  "shellcheck:SC2337": 5
+  "shellcheck:SC2337": 4
  },
  "files": {
   "base/packages/oblio-settings/oblio-desktop": {
    "shellcheck:SC2174": 1
-  },
-  "base/packages/oblio-settings/oblio-update": {
-   "shellcheck:SC2337": 1
   },
   "desktop/glass/src/BackgroundDamageObserver.cpp": {
    "clang-tidy:bugprone-narrowing-conversions": 2,
@@ -299,5 +296,5 @@
    "shellcheck:SC2174": 1
   }
  },
- "total": 353
+ "total": 352
 }

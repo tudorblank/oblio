@@ -1,7 +1,9 @@
 name: Desktop
 # Packs desktop/ after every change to it as oblio-desktop-COMMIT.tar.gz, signs it with the key that signs
 # the packages (oblio-keyring) and publishes it in the "desktop" release, with latest.asc (the newest
-# commit, signed). oblio-desktop installs only what checks out against that key.
+# commit, signed). oblio-desktop installs only what checks out against that key. oblio-core (desktop/core)
+# is built and tested first, on Arch's current Qt: a desktop whose core doesn't build is never published
+# (the shell can't start without it).
 
 on:
   push:
@@ -18,7 +20,24 @@ concurrency:
   group: desktop
 
 jobs:
+  core:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed cmake ninja gcc qt6-base qt6-declarative
+
+      - uses: actions/checkout@v5
+
+      - name: Build and test oblio-core
+        run: |
+          # the tests' build: warnings are errors
+          cmake -S desktop/core -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBLIO_CORE_TESTS=ON
+          cmake --build build -j2
+          ctest --test-dir build --output-on-failure
+
   desktop:
+    needs: core
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

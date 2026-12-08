@@ -8,7 +8,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.services
 import qs.controls
 import qs.surfaces
@@ -34,13 +33,10 @@ Scope {
         function onMenuAsked(where: var): void {
             root.files = where.paths
             root.at = where.at
-            let type = ""
-            if (root.forFiles) {
-                // apps for the files' kind, when they're all one kind
-                const types = new Set(root.files.map(p => Desktop.info[p]?.type ?? ""))
-                if (types.size === 1 && !root.first?.isDir && !root.oneLauncher) type = [...types][0]
-            } else Desktop.checkPaste()
-            apps.ask(type)
+            // apps for the files' kind, when they're all one kind
+            const types = new Set(root.files.map(p => Desktop.info[p]?.type ?? ""))
+            root.apps = root.forFiles && types.size === 1 && !root.first?.isDir && !root.oneLauncher
+                ? Array.from(Desktop.appsFor([...types][0])).slice(0, 4) : []
             menu.open(root.screen(where.screen), Qt.rect(where.x, where.y, 0, 0), "pointer")
         }
         function onAsked(what: string, paths: list<string>): void {
@@ -51,34 +47,8 @@ Scope {
         }
     }
 
-    // the apps registered for a kind of file (gio mime lists them indented). One question at a time:
-    // a newer one waits for it, and an answer (it starts with its kind) for another kind is dropped
-    Process {
-        id: apps
-        property var list: []   // var: [{ id, name }]
-        property string wanted: ""
-        property string asked: ""
-        function ask(type: string): void {
-            apps.list = []
-            apps.wanted = type
-            if (type && !apps.running) apps.start()
-        }
-        function start(): void {
-            apps.asked = apps.wanted
-            apps.command = ["sh", "-c", 'echo "$1"; exec gio mime "$1"', "sh", apps.wanted]
-            apps.running = true
-        }
-        onExited: if (apps.wanted && apps.asked !== apps.wanted) apps.start()
-        stdout: StdioCollector {
-            id: mime
-            onStreamFinished: {
-                const text = mime.text
-                if (text.slice(0, text.indexOf("\n")) !== apps.wanted) return
-                const ids = [...new Set(text.split("\n").filter(l => l.startsWith("\t")).map(l => l.trim()))]
-                apps.list = ids.map(id => ({ id, name: Apps.entry(id.replace(/\.desktop$/, ""))?.name ?? id })).slice(0, 4)
-            }
-        }
-    }
+    // the apps registered for the files' kind, the default first
+    property var apps: []   // var: [{ id, name }]
 
     Popover {
         id: menu
@@ -103,7 +73,7 @@ Scope {
                 onClicked: Desktop.open(root.files)
             }
             Repeater {
-                model: root.forFiles ? apps.list : []
+                model: root.forFiles ? root.apps : []
                 Entry {
                     id: withApp
                     required property var modelData   // var: { id, name }

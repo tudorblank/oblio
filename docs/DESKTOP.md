@@ -73,12 +73,12 @@ already draws Oblio's wallpaper, bar and dock, so Quickshell can do it.
 - `desktop/DesktopIcon.qml`: icon/thumbnail + label + selection.
 - Menus reuse surfaces/Popover.qml + MenuEntry; rename reuses controls/TextBox.qml.
 
-### The folder and its items (built, Phase 1)
-- Desktop folder: `xdg-user-dir DESKTOP`; a folder equal to $HOME counts as none.
-- **All from GIO, like Files** (services/Desktop.qml): `setpriv --pdeathsig TERM -- gio monitor -d`
-  reports every change (contents too, renames), then ONE `gio info` over `* .[!.]* ..?*` (debounced
-  100 ms; 300 files 0.15 s) gives name, is-hidden (honours `.hidden`), time::modified, icon names
-  (most specific first, resolved by Apps.themed), content type, thumbnail::path/is-valid.
+### The folder and its items (built, Phase 1; on oblio-core since 3.1, section 9)
+- Desktop folder: `xdg-user-dir DESKTOP`; a folder equal to $HOME counts as none (since 3.1: UserDirs).
+- **All from GIO, like Files**: since 3.1 oblio-core's DesktopFolder (section 9). Before: `gio monitor -d`
+  reported every change, then ONE `gio info` over the whole folder (debounced 100 ms) gave name, is-hidden
+  (honours `.hidden`), time::modified, icon names (most specific first, resolved by Apps.themed), content
+  type, thumbnail::path/is-valid.
   FolderListModel was dropped: it starts over on every add/remove (every icon rebuilt) and never
   notices a file's contents changing.
 - Icons are keyed by path: `Desktop.paths` (folders first, natural name order, compareNames) through
@@ -88,8 +88,8 @@ already draws Oblio's wallpaper, bar and dock, so Quickshell can do it.
   `Quickshell.cachePath("thumbnails")/<md5(uri)>-<mtime>.png` (one batch process, stale ones
   pruned). NOT the shared cache: ffmpegthumbnailer writes the decoded path as Thumb::URI, so GLib
   calls it invalid. A picture that fails to decode falls back to its icon.
-- **`.desktop` files**: Name and Icon from FileView (Desktop.launcher); launched with `gio launch`
-  (Phase 3); untrusted ones (not executable) ask first.
+- **`.desktop` files**: Name and Icon read with the folder (since 3.1 by GKeyFile/GDesktopAppInfo in the core,
+  before by a FileView per icon); untrusted ones ask first (D1: executable AND metadata::trusted).
 
 ### Layout and positions (built, Phase 2)
 Built as below, with these specifics: options `placement` (Anywhere | Grid) and `arrange` ("Keep
@@ -332,3 +332,36 @@ Open (ask or decide):
   (OBLIO-CORE.md), which moves that I/O to C++ anyway.
 - nautilus / alacritty hard-coded here and in binds.lua: one place for "file manager" and "terminal"?
 - Untested: drags out of X11 apps, real multi-monitor, a real hand's drags (TODO.md).
+
+## 9. On oblio-core (Phase 3.1, 2026-12-08)
+
+The desktop's file I/O moved to oblio-core (desktop/core/files, docs/OBLIO-CORE.md); services/Desktop.qml keeps
+layout, positions, selection, carry and menus, and talks to five classes:
+- **DesktopFolder** (model): GIO on its own thread. Rows only after a whole listing; then one file at a time
+  (a change re-reads that file only, ~16 ms coalescing); a rename keeps its row (`renamed(from, to)`: the
+  icon's spot, selection and rename go with it, also for renames by other apps); a removed file stays `gone`
+  for the fade, then goes. The parent folder is watched (folder deleted and made again). Videos' thumbnails:
+  ffmpegthumbnailer one at a time (PDEATHSIG, `.part` + rename) into `Quickshell.cachePath("thumbnails")`,
+  `<md5(uri)>-<mtime usec>.png`; a valid shared thumbnail (Files') wins. A line break in a name shows as ↵.
+  Desktop.qml mirrors the rows into `info` per change (`changed(paths)` + `get(path)`), and re-sorts `paths`
+  only when a file comes, goes, or changes name, kind or hidden.
+- **FileOps**: one job queue on its own thread: copy, move, trash, delete, rename, new folder/file, trust
+  (chmod + metadata::trusted), a launcher's Name. Free names "x (2).ext" on the disk; copies (and moves to
+  another disk) go whole into `.oblio-part-<pid>-XXXXXX` in the target and are renamed into place; `placed`
+  comes before that rename, so the icon lands on its spot. A reload or quit cancels and removes the part
+  folder; a killed shell's part folders are swept at the next start (dead pid). Trash/delete only inside the
+  folder they were asked for.
+- **Launch**: open (default app), a launcher (D1 checked again in C++, or after "Trust and Run"), open with,
+  apps for a type (the menu's "Open with"), Show in Files (FileManager1 over D-Bus), a command in a folder
+  (terminal, Files for folders). Started apps are detached (not the shell's children). Failures -> a notice.
+- **FileClipboard**: Files' format + uri-list + text via Qt's clipboard; read only while the desktop holds
+  the keys (a key, or the right-click that opens the menu, takes them first).
+- **UserDirs**: the Desktop folder from user-dirs.dirs, followed live.
+
+Behaviour changes: none meant, except: renames by other apps keep the icon's spot; failures say what GIO
+said (e.g. a .txt whose default app is a terminal app: GLib knows no terminal for it, "Unable to find
+terminal required for application"; the old `gio open` failed the same way, silently). Tested nested
+(`.local-dev/phase3/3A`): every action above, a 300-file burst, outside renames, folder moved away and
+back, 10 reloads flat (0 children), SIGTERM mid-copy, reload mid-copy. Numbers: docs/MEASUREMENTS.md
+"After 3.1". Left for 5.6: icons still read the shared `info` map (about 8 ms of bindings per change with 300
+icons); delegates from model roles would make a change cost one icon.

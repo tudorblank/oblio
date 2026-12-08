@@ -5,7 +5,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Qt.labs.folderlistmodel
 import Quickshell.Widgets
 import qs.services
 import qs.controls
@@ -17,6 +16,19 @@ Column {
 
     readonly property var edited: Wallpaper.edited   // var: the draft's map
     readonly property string dragKey: "oblio/wallpaper"
+    // the folder's pictures are listed and drawn only while Settings shows this page
+    readonly property bool live: page.Window.window?.visible ?? false
+    onLiveChanged: Wallpaper.need(page, page.live)
+    Component.onCompleted: Wallpaper.need(page, page.live)
+    Component.onDestruction: Wallpaper.release(page)
+    // the Settings page's Flickable this page scrolls in (the gallery draws only the tiles it shows)
+    readonly property Flickable scroller: {
+        for (let p = page.parent; p; p = p.parent) {
+            const f = p as Flickable
+            if (f) return f
+        }
+        return null
+    }
 
     // the picture a drop carries: one from the folder below, or a file from a file manager
     function dropped(drop: DragEvent): string {
@@ -40,6 +52,8 @@ Column {
             // decoded small; 0 would mean full size, so never below 64
             sourceSize: Qt.size(Math.max(64, thumb.decode), Math.max(36, Math.round(thumb.decode * 9 / 16)))
             asynchronous: true
+            // a tile that scrolls away gives its picture back (the shared cache kept all of them)
+            cache: false
             opacity: picture.status === Image.Ready ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.ms(160) } }
         }
@@ -245,25 +259,27 @@ Column {
         Item {
             id: gallery
             width: parent.width
-            height: (pictures.count ? grid.height : empty.implicitHeight) + 32
+            height: (gallery.count ? gallery.rows * (gallery.tileHeight + gallery.gap) - gallery.gap : empty.implicitHeight) + 32
             readonly property real gap: 12
             readonly property int columns: Math.max(2, Math.floor((width - 32 + gap) / (150 + gap)))
             readonly property real tile: (width - 32 - (columns - 1) * gap) / columns
+            readonly property real tileHeight: Math.round(gallery.tile * 9 / 16)
+            readonly property int count: Wallpaper.pictureCount
+            readonly property int rows: Math.ceil(gallery.count / gallery.columns)
+            // the scrolled page's visible part, in the tiles' coordinates (16 below the gallery's top)
+            readonly property real offset: {
+                // read again when the page's height or the gallery's place in its group changes: nothing else moves it
+                void (page.height + gallery.y)
+                return page.scroller ? gallery.mapToItem(page.scroller.contentItem, 0, 16).y : 0
+            }
+            readonly property real viewTop: page.scroller ? page.scroller.contentY - gallery.offset : 0
+            readonly property real viewBottom: page.scroller ? gallery.viewTop + page.scroller.height : 0
 
             Divider { inset: 16; space: 1 }
 
-            FolderListModel {
-                id: pictures
-                folder: Paths.toUrl(Wallpaper.folder)
-                nameFilters: Paths.imageExtensions.map(e => "*." + e)
-                caseSensitive: false
-                showDirs: false
-                showHidden: false
-            }
-
             Text {
                 id: empty
-                visible: !pictures.count
+                visible: !gallery.count
                 anchors.centerIn: parent
                 width: parent.width - 32
                 horizontalAlignment: Text.AlignHCenter
@@ -275,61 +291,68 @@ Column {
                 lineHeight: 1.2
             }
 
-            Flow {
+            // only the rows on screen: as tall as the part of the gallery shown, scrolled with the page,
+            // so each tile sits where a full grid would put it. Cells take the gap on their right and
+            // bottom: one more gap of width than the tiles, outside the last column
+            GridView {
                 id: grid
+                readonly property real fullHeight: gallery.rows * cellHeight
+                readonly property real shownTop: Math.max(0, Math.min(gallery.viewTop, grid.fullHeight))
                 x: 16
-                y: 16
-                width: parent.width - 32
-                spacing: gallery.gap
+                y: 16 + grid.shownTop
+                width: gallery.width - 32 + gallery.gap
+                height: Math.max(0, Math.min(gallery.viewBottom, grid.fullHeight) - grid.shownTop)
+                contentY: grid.shownTop
+                interactive: false
+                cellWidth: gallery.tile + gallery.gap
+                cellHeight: gallery.tileHeight + gallery.gap
+                cacheBuffer: 3 * grid.cellHeight
+                reuseItems: true
+                model: page.live ? Wallpaper.pictures : null
 
-                Repeater {
-                    model: pictures
+                delegate: Item {
+                    id: tile
+                    required property string filePath
+                    readonly property bool used: Wallpaper.used(tile.filePath)
+                    width: gallery.tile
+                    height: gallery.tileHeight
 
-                    Item {
-                        id: tile
-                        required property string filePath
-                        required property string fileName
-                        readonly property bool used: Wallpaper.used(tile.filePath)
-                        width: gallery.tile
-                        height: Math.round(tile.width * 9 / 16)
+                    Thumb {
+                        anchors.fill: parent
+                        radius: Theme.inner(10)
+                        path: tile.filePath
+                        opacity: tileArea.carrying ? 0.4 : 1
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.inner(10)
+                        color: tileArea.containsMouse && !tileArea.carrying ? Theme.tint("#ffffff", 0.08) : "transparent"
+                        border.width: tile.used ? 2 : 1
+                        border.color: tile.used ? Theme.accent : Theme.hairline
+                    }
 
-                        Thumb {
-                            anchors.fill: parent
-                            radius: Theme.inner(10)
-                            path: tile.filePath
-                            opacity: tileArea.carrying ? 0.4 : 1
+                    DragArea {
+                        id: tileArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: tileArea.carrying ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                        onClicked: if (!tileArea.dragged) Wallpaper.edit({ desktop: tile.filePath })
+                        onDragStarted: at => {
+                            const p = tileArea.mapToItem(page, at.x, at.y)
+                            ghost.path = tile.filePath
+                            ghost.width = tile.width
+                            ghost.grab = Qt.point(at.x, at.y)
+                            ghost.x = p.x - at.x
+                            ghost.y = p.y - at.y
+                            ghost.Drag.active = true
                         }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Theme.inner(10)
-                            color: tileArea.containsMouse && !tileArea.carrying ? Theme.tint("#ffffff", 0.08) : "transparent"
-                            border.width: tile.used ? 2 : 1
-                            border.color: tile.used ? Theme.accent : Theme.hairline
+                        onDragMoved: at => {
+                            const p = tileArea.mapToItem(page, at.x, at.y)
+                            ghost.x = p.x - ghost.grab.x
+                            ghost.y = p.y - ghost.grab.y
                         }
-
-                        DragArea {
-                            id: tileArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: tileArea.carrying ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                            onClicked: if (!tileArea.dragged) Wallpaper.edit({ desktop: tile.filePath })
-                            onDragStarted: at => {
-                                const p = tileArea.mapToItem(page, at.x, at.y)
-                                ghost.path = tile.filePath
-                                ghost.width = tile.width
-                                ghost.grab = Qt.point(at.x, at.y)
-                                ghost.x = p.x - at.x
-                                ghost.y = p.y - at.y
-                                ghost.Drag.active = true
-                            }
-                            onDragMoved: at => {
-                                const p = tileArea.mapToItem(page, at.x, at.y)
-                                ghost.x = p.x - ghost.grab.x
-                                ghost.y = p.y - ghost.grab.y
-                            }
-                            onDropped: { ghost.Drag.drop(); ghost.Drag.active = false }
-                            onDragCanceled: ghost.Drag.active = false
-                        }
+                        onDropped: { ghost.Drag.drop(); ghost.Drag.active = false }
+                        onDragCanceled: ghost.Drag.active = false
                     }
                 }
             }

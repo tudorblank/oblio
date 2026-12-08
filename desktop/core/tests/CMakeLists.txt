@@ -14,3 +14,9 @@ oblio_core_test(tst_fileops)
 oblio_core_test(tst_launch)
 # a GUI test (the clipboard) without a display
 set_tests_properties(tst_launch PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+oblio_core_test(tst_networkmodel)
+oblio_core_test(tst_connectivity)
+# the mock iwd (Python + Gio) on a private bus; the test skips when dbus-daemon or python-gobject is missing
+find_package(Qt6 REQUIRED COMPONENTS DBus)
+target_link_libraries(tst_connectivity PRIVATE Qt6::DBus)
+target_compile_definitions(tst_connectivity PRIVATE OBLIO_MOCK_IWD="${CMAKE_CURRENT_SOURCE_DIR}/mock_iwd.py")

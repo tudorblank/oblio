@@ -47,6 +47,7 @@ add_subdirectory(user)
 add_subdirectory(files)
 add_subdirectory(network)
 add_subdirectory(notifications)
+add_subdirectory(backlight)
 
 install(TARGETS oblio_core LIBRARY DESTINATION qml/Oblio/Core)
 install(FILES ${qml_dir}/Oblio/Core/qmldir ${qml_dir}/Oblio/Core/oblio_core.qmltypes DESTINATION qml/Oblio/Core)

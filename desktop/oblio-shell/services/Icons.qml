@@ -57,18 +57,18 @@ Singleton {
     readonly property string previous: "\u{f04ae}"
 
     // sound and screen
-    readonly property var volume: ["\u{f0581}", "\u{f057f}", "\u{f0580}", "\u{f057e}"]   // muted, low, medium, high
+    readonly property list<string> volume: ["\u{f0581}", "\u{f057f}", "\u{f0580}", "\u{f057e}"]   // muted, low, medium, high
     readonly property string mic: "\u{f036c}"
     readonly property string micOff: "\u{f036d}"
-    readonly property var brightness: ["\u{f00de}", "\u{f00df}", "\u{f00e0}"]            // low, medium, high
+    readonly property list<string> brightness: ["\u{f00de}", "\u{f00df}", "\u{f00e0}"]            // low, medium, high
 
     // battery: by tens, empty .. full
-    readonly property var battery: ["\u{f008e}", "\u{f007a}", "\u{f007b}", "\u{f007c}", "\u{f007d}", "\u{f007e}",
+    readonly property list<string> battery: ["\u{f008e}", "\u{f007a}", "\u{f007b}", "\u{f007c}", "\u{f007d}", "\u{f007e}",
                                     "\u{f007f}", "\u{f0080}", "\u{f0081}", "\u{f0082}", "\u{f0079}"]
     readonly property string charging: "\u{f0084}"
 
     // network
-    readonly property var wifi: ["\u{f092f}", "\u{f091f}", "\u{f0922}", "\u{f0925}", "\u{f0928}"]   // 0..4 bars
+    readonly property list<string> wifi: ["\u{f092f}", "\u{f091f}", "\u{f0922}", "\u{f0925}", "\u{f0928}"]   // 0..4 bars
     readonly property string wifiOff: "\u{f05aa}"
     readonly property string wifiOn: "\u{f05a9}"
     readonly property string ethernet: "\u{f0200}"
@@ -78,7 +78,7 @@ Singleton {
     readonly property string bluetooth: "\u{f00af}"
     readonly property string bluetoothOff: "\u{f00b2}"
     readonly property string bluetoothConnected: "\u{f00b1}"
-    function device(kind) {
+    function device(kind: string): string {
         return /headset|headphone/.test(kind) ? "\u{f02cb}" : /mouse/.test(kind) ? "\u{f037d}"
             : /keyboard/.test(kind) ? "\u{f030c}" : /phone/.test(kind) ? "\u{f011c}"
             : /gaming|joystick/.test(kind) ? "\u{f0297}" : /audio|speaker/.test(kind) ? "\u{f04c3}"

@@ -20,15 +20,16 @@ Singleton {
     readonly property bool discoverable: root.adapter !== null && root.adapter.discoverable
     readonly property bool discovering: root.adapter !== null && root.adapter.discovering
     readonly property string name: root.adapter ? root.adapter.name : ""
-    readonly property var devices: root.adapter ? root.adapter.devices.values : []
-    readonly property var connected: root.devices.filter(d => d.connected)
-    function device(address: string): var { return root.devices.find(d => d.address === address) ?? null }
+    readonly property list<BluetoothDevice> devices: root.adapter ? root.adapter.devices.values : []
+    readonly property list<BluetoothDevice> connected: root.devices.filter(d => d.connected)
+    function device(address: string): BluetoothDevice { return root.devices.find(d => d.address === address) ?? null }
 
     function setOn(v: bool): void { if (root.adapter) root.adapter.enabled = v }
     function setDiscoverable(v: bool): void { if (root.adapter) root.adapter.discoverable = v }
 
     // what a device is doing (the views word it)
     enum Status { Pairing, Connecting, Disconnecting, Connected, Paired, New }
+    // var: qmllint can't resolve the type of BluetoothDevice.state
     function status(d: var): int {
         return d.pairing ? Bt.Pairing : d.state === BluetoothDeviceState.Connecting ? Bt.Connecting
             : d.state === BluetoothDeviceState.Disconnecting ? Bt.Disconnecting : d.connected ? Bt.Connected

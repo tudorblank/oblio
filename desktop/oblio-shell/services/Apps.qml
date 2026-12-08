@@ -10,7 +10,7 @@ import Quickshell.Hyprland
 
 Singleton {
     // the desktop entry for an id, or the best guess from an app id or name
-    function entry(id) {
+    function entry(id: string): DesktopEntry {
         // read for its change signal: entries load after start and byId() isn't reactive
         void DesktopEntries.applications.values
         if (!id) return null
@@ -18,7 +18,8 @@ Singleton {
     }
     // something an Image can show for an icon name, a path, or an app id/name; the fallback
     // icon name when none is found ("" for nothing)
-    function icon(name, fallback) {
+    // var: name and fallback may be missing (undefined), which a string parameter would turn into "undefined"
+    function icon(name: var, fallback: var): string {
         if (name) {
             if (name.startsWith("/")) return "file://" + name
             if (/^(file|image|https?):/.test(name)) return name
@@ -30,8 +31,8 @@ Singleton {
         return fallback ? Quickshell.iconPath(fallback, true) : ""
     }
     // the first of some icon names the theme has (a file type's names, most specific first)
-    function themed(names, fallback) {
-        for (const n of names ?? []) {
+    function themed(names: list<string>, fallback: string): string {
+        for (const n of names) {
             const p = Quickshell.iconPath(n, true)
             if (p) return p
         }
@@ -55,15 +56,16 @@ Singleton {
     function key(appId: string): string { return appId.toLowerCase() }
 
     // an app's own icon, by its desktop entry first
-    function appIcon(id, fallback) {
+    function appIcon(id: string, fallback: string): string {
         const e = entry(id)
         return icon(e && e.icon ? e.icon : id, fallback)
     }
 
     // the apps that match what's typed, best first: the name starting with it, then a word of the
     // name, then anywhere in the name, then the generic name, keywords or description
-    function search(text) {
-        const q = String(text ?? "").trim().toLowerCase()
+    // var: a JS array of DesktopEntry (ScriptModel takes no typed list)
+    function search(text: string): var {
+        const q = text.trim().toLowerCase()
         if (!q) return []
         const rank = e => {
             const name = (e.name ?? "").toLowerCase()
@@ -85,6 +87,7 @@ Singleton {
 
     // the apps there are, by name: the window class each opens (cls), installed ones and open
     // windows of any other
+    // var: a list of plain { cls, name } objects
     readonly property var installed: {
         const seen = new Set(), l = []
         const add = (cls, name) => {

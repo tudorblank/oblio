@@ -7,8 +7,8 @@ import QtQuick
 QtObject {
     id: root
 
-    // var: any QML objects (widgets, popups), compared by identity
-    property var holders: []
+    // any QML objects (widgets, popups), compared by identity
+    property list<QtObject> holders: []
     readonly property bool active: holders.length > 0
 
     function hold(who: QtObject): void { if (!root.holders.includes(who)) root.holders = root.holders.concat([who]) }

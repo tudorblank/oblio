@@ -11,22 +11,23 @@ import Quickshell.Hyprland
 Singleton {
     id: root
 
-    property var panels: []
-    function add(panel) { panels = panels.concat([panel]) }
-    function remove(panel) { panels = panels.filter(p => p !== panel) }
+    // EdgePanel scopes (QtObject: importing qs.edges here would be a cycle)
+    property list<QtObject> panels: []
+    function add(panel: QtObject): void { root.panels = root.panels.concat([panel]) }
+    function remove(panel: QtObject): void { root.panels = root.panels.filter(p => p !== panel) }
 
     // how far into the screen the panels along one edge reach, shown or hidden: side panels keep
     // clear of them in every mode (a hidden panel slides back in over that space)
-    function occupied(screenName, edge) {
+    function occupied(screenName: string, edge: string): real {
         let n = 0
-        for (const p of panels)
+        for (const p of root.panels)
             if (p.screen && p.screen.name === screenName && p.edge === edge && !p.empty) n += p.extent
         return n
     }
 
     // Hyprland has no event for windows being moved or resized: while any panel hides
     // smartly, ask for window positions right after each event and twice a second
-    readonly property int watchers: panels.filter(p => p.watching).length
+    readonly property int watchers: root.panels.filter(p => p.watching).length
     Timer {
         running: root.watchers > 0
         interval: 500
@@ -41,6 +42,6 @@ Singleton {
     Connections {
         target: Hyprland
         enabled: root.watchers > 0
-        function onRawEvent(event) { soon.restart() }
+        function onRawEvent(event: HyprlandEvent): void { soon.restart() }
     }
 }

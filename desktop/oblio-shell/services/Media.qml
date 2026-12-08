@@ -11,7 +11,7 @@ import Quickshell.Services.Mpris
 Singleton {
     id: root
 
-    readonly property var players: Mpris.players.values
+    readonly property list<MprisPlayer> players: Mpris.players.values
     readonly property MprisPlayer player: root.players.find(p => p.isPlaying) ?? root.players[0] ?? null
     readonly property bool playing: root.player !== null && root.player.isPlaying
     readonly property string title: root.player ? (root.player.trackTitle || root.player.identity || "") : ""

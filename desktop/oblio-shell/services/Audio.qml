@@ -25,7 +25,7 @@ Singleton {
     Demand { id: listing }
     function hold(who: QtObject): void { listing.hold(who) }
     function release(who: QtObject): void { listing.release(who) }
-    readonly property var apps: listing.active ? Pipewire.nodes.values.filter(n => n.isStream && n.isSink && n.audio) : []
+    readonly property list<PwNode> apps: listing.active ? Pipewire.nodes.values.filter(n => n.isStream && n.isSink && n.audio) : []
     PwObjectTracker { objects: root.apps }
     function app(id: int): PwNode { return root.apps.find(n => n.id === id) ?? null }
     // an app stream's name, icon and what it plays (its properties can be empty)

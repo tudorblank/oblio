@@ -39,6 +39,8 @@ class Connectivity : public QObject
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
+    // enum values only as Connectivity.Phase.Idle: WifiState, Phase and Error share names
+    Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(bool available READ available NOTIFY availableChanged FINAL)
     Q_PROPERTY(QString device READ device NOTIFY deviceChanged FINAL)
     Q_PROPERTY(bool powered READ powered NOTIFY poweredChanged FINAL)

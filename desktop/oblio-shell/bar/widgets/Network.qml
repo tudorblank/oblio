@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Cable and Wi-Fi (services/Network.qml): the icon says which and how strong. The popup turns
 // Wi-Fi on or off and lists the networks in range: click one to connect (a new secured one asks
-// for its password). Disconnecting and forgetting have their own buttons and ask for a second
-// click: a stray click never drops the connection.
+// for its password first; a saved one asks only if iwd says its password no longer works).
+// Disconnecting and forgetting have their own buttons and ask for a second click: a stray click
+// never drops the connection.
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import qs.services
 import qs.controls
 import qs.bar
@@ -19,8 +19,6 @@ BarWidget {
         : Network.status === Network.WifiOff ? Icons.wifiOff
         : Network.status === Network.CableDown ? Icons.cableUnplugged : Icons.wifi[0]
 
-    Component.onCompleted: Network.hold(w)
-    Component.onDestruction: Network.release(w)
     onPopupOpenChanged: Network.listing(w, popupOpen)
 
     length: row.length
@@ -41,8 +39,32 @@ BarWidget {
 
         Column {
             id: list
-            property string asking: ""          // the network whose password is being typed
+            property string asking: ""          // the network (path) whose password is being typed
             ConfirmAction { id: confirm }       // disconnect / forget: clicked once
+            // a wrong or malformed password: its field opens again
+            Connections {
+                target: Network
+                function onFailed(failure: int, path: string): void {
+                    if (failure === Network.WrongPassword || failure === Network.InvalidPassword) list.asking = path
+                }
+            }
+            function words(failure: int, name: string): string {
+                switch (failure) {
+                case Network.NoFailure:
+                case Network.Canceled: return ""
+                case Network.Busy: return "Still busy with the last step"
+                case Network.WrongPassword: return `Wrong password for ${name}`
+                case Network.InvalidPassword: return "A Wi-Fi password has 8 to 63 characters"
+                case Network.TimedOut: return `${name || "Wi-Fi"} didn't answer in time`
+                case Network.NotFound: return `${name || "That network"} is out of range`
+                case Network.Unsupported: return `${name} needs an enterprise setup, not available in Oblio yet`
+                case Network.NoWifiDevice: return "No Wi-Fi device"
+                case Network.NoService: return "The Wi-Fi service (iwd) isn't running"
+                case Network.NotAllowed: return "Not allowed"
+                case Network.Blocked: return "Network actions are off in this session"
+                default: return "That didn't work"
+                }
+            }
             spacing: 2
             topPadding: 4
             bottomPadding: 4
@@ -51,8 +73,8 @@ BarWidget {
                 title: "Wi-Fi"
                 subtitle: Network.wifi === Network.NoDevice ? "No Wi-Fi device"
                     : Network.wifi === Network.Off ? "Off"
+                    : Network.connecting ? `Connecting to ${Network.busyName}…`
                     : Network.wifi === Network.Connected ? `Connected to ${Network.ssid}`
-                    : Network.busy ? `Connecting to ${Network.busy}…`
                     : Network.scanning ? "Looking for networks…" : "Not connected"
                 Toggle {
                     visible: Network.device !== ""
@@ -70,16 +92,16 @@ BarWidget {
                 active: Network.wired
             }
 
-            Divider { visible: Network.wifiPowered && Network.networks.length > 0 }
+            Divider { visible: Network.wifiPowered && Network.networks.count > 0 }
 
             Text {
-                visible: Network.error !== ""
+                visible: text !== ""
                 x: 12
                 width: parent.width - 24
                 topPadding: 4
                 bottomPadding: 4
                 textFormat: Text.PlainText
-                text: Network.error
+                text: list.words(Network.failure, Network.failedName)
                 wrapMode: Text.Wrap
                 color: Theme.danger
                 font.family: Theme.fontUi
@@ -94,37 +116,45 @@ BarWidget {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 spacing: 2
-                // keyed by name: rows (and a password being typed) survive every poll
-                model: ScriptModel { values: Network.networks.map(n => n.name) }
+                // rows keyed by iwd's object path: they (and a password being typed) survive every change
+                model: Network.networks
 
                 delegate: Column {
                     id: net
-                    required property string modelData
-                    // var: the network's map from the service
-                    readonly property var n: Network.networks.find(x => x.name === net.modelData) ?? ({ name: net.modelData })
-                    readonly property bool asking: list.asking === net.modelData
-                    readonly property string armed: confirm.armedFor(net.modelData)
-                    readonly property bool open: net.n.security === Network.Open
+                    required property string path
+                    required property string name
+                    required property int security
+                    required property int strength
+                    required property bool known
+                    required property bool connected
+                    // iwd waits for this network's password (a saved one whose password changed)
+                    readonly property bool iwdAsks: Network.asking && Network.busyPath === net.path
+                    readonly property bool asking: list.asking === net.path || net.iwdAsks
+                    readonly property string armed: confirm.armedFor(net.path)
+                    // open and enterprise networks take no password here
+                    readonly property bool needsPassword: net.security === Network.Psk && !net.known
                     width: nets.width
 
                     ListRow {
-                        icon: Icons.wifi[net.n.strength ?? 0]
-                        title: net.modelData
+                        icon: Icons.wifi[net.strength]
+                        title: net.name
                         subtitle: net.armed === "disconnect" ? "Click again to disconnect"
                             : net.armed === "forget" ? "Click again to forget it"
-                            : Network.busy === net.modelData ? "Connecting…"
-                            : net.n.connected ? "Connected" : net.n.known ? "Saved" : ""
+                            : net.iwdAsks ? "Password needed"
+                            : Network.connecting && Network.busyPath === net.path ? "Connecting…"
+                            : net.connected ? "Connected" : net.known ? "Saved" : ""
                         subtitleColor: net.armed ? Theme.danger : Theme.subtext
-                        active: net.n.connected === true
-                        clickable: !net.n.connected
+                        active: net.connected
+                        clickable: !net.connected
                         onClicked: {
                             confirm.reset()
-                            if (net.n.known || net.open) Network.connect(net.modelData)
-                            else list.asking = net.asking ? "" : net.modelData
+                            if (net.iwdAsks) Network.cancelPassword()
+                            else if (net.needsPassword) list.asking = net.asking ? "" : net.path
+                            else Network.connect(net.path, "")
                         }
 
                         Text {
-                            visible: !net.open
+                            visible: net.security !== Network.Open
                             anchors.verticalCenter: parent.verticalCenter
                             text: Icons.lock
                             color: Theme.subtext
@@ -132,20 +162,20 @@ BarWidget {
                             font.pixelSize: 12
                         }
                         IconButton {
-                            visible: net.n.connected === true
+                            visible: net.connected
                             size: 26
                             icon: Icons.disconnect
-                            onClicked: if (confirm.ask("disconnect", net.modelData)) Network.disconnect()
+                            onClicked: if (confirm.ask("disconnect", net.path)) Network.disconnect()
                         }
                         IconButton {
-                            visible: net.n.known === true
+                            visible: net.known
                             size: 26
                             icon: Icons.forget
-                            onClicked: if (confirm.ask("forget", net.modelData)) Network.forget(net.modelData)
+                            onClicked: if (confirm.ask("forget", net.path)) Network.forget(net.path)
                         }
                     }
 
-                    // a new secured network: its password
+                    // a new secured network's password, or the one iwd asks for
                     Row {
                         visible: net.asking
                         x: 12
@@ -156,8 +186,10 @@ BarWidget {
                             id: pass
                             width: net.width - 24 - connectButton.width - 8
                             password: true
+                            // only Enter or the button sends it, never leaving the field
+                            applyOnLeave: false
                             placeholder: "Password"
-                            onEdited: v => { if (v) { Network.connect(net.modelData, v); reset(); list.asking = "" } }
+                            onEdited: v => { if (v) { Network.connect(net.path, v); reset(); list.asking = "" } }
                             onVisibleChanged: if (visible) focusInput()
                         }
                         Button {

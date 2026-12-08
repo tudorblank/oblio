@@ -39,7 +39,11 @@ Desktop numbers from Phase 0 (DESKTOP.md): idle 0 %, hover 4.7 % CPU, frames 3.3
 
 ## What moves, in order
 
-1. **Desktop files** (services/Desktop.qml, 960 lines, the most I/O):
+1. **Desktop files** — **done in 3.1** (desktop/core/files: DesktopFolder, FolderWorker, FileEntry, Thumbnails,
+   FileOps, Launch, FileClipboard, UserDirs; tests tst_desktopfolder, tst_fileops, tst_launch; docs/DESKTOP.md
+   section 9). Each class: GIO only off the GUI thread (own thread or the thread pool), results posted back
+   queued; destroyed with its engine (a reload cancels and joins). The plan, kept for the record
+   (services/Desktop.qml, 960 lines, the most I/O):
    - today: `gio monitor -d` on the folder + its parent (two processes, setpriv-wrapped), one
      `gio info` over the whole folder after every change, parsed in JS; thumbnails by
      ffmpegthumbnailer processes; file actions via `gio`, `sh`, `awk`; clipboard via wl-copy/wl-paste.
@@ -107,6 +111,22 @@ ASan + UBSan (leaks are errors). CI (`.github/workflows/desktop.yml`, job `core`
 current Qt before the desktop is packed and signed. `tools/lint/run` builds it in its cache for qmllint
 (`Oblio.Core` resolves) and runs clang-tidy and clazy over it. Checklist for a new class:
 docs/CONVENTIONS.md "Add an oblio-core class".
+
+### Facts found in 3.1 (tested)
+- GLib caches a folder's `.hidden` for seconds: the folder worker reads `.hidden` itself.
+- `g_desktop_app_info_new_from_keyfile` accepts `Hidden=true` and a missing `Exec`: checked by hand;
+  `g_key_file_get_locale_for_key` answers "C" for an untranslated key (that's plain `Name`).
+- GLib finds an app's MIME types through its folder's `mimeinfo.cache` (update-desktop-database), not by
+  reading the entries: an app in ~/.local/share/applications without the cache is not "for" any type.
+- GLib's terminal list for `Terminal=true` apps has no Alacritty (it tries xdg-terminal-exec first).
+- GIO's in-process modules (gvfs, libproxy) cost the shell about +25 MiB RSS and a few threads, measured
+  against the old `gio` child processes.
+- Tests that use GIO or the clipboard set HOME/XDG_*, `GIO_USE_VFS=local`, a dead `DBUS_SESSION_BUS_ADDRESS` and
+  no `QT_QPA_PLATFORMTHEME` BEFORE the application object exists: a QGuiApplication loads the gtk3 platform
+  theme, which reads the real session bus and folders (one test run did open a Files window on the host
+  that way; tests/TestEnv.h).
+- QFileSystemWatcher drops a file that is replaced by a rename (user-dirs.dirs): UserDirs re-adds it, 100 ms
+  after the last change.
 
 ## Decisions (made with the user)
 

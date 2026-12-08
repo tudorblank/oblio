@@ -488,6 +488,46 @@ growing by 64 KB every 50 ms for 20 s (`.part`, renamed at the end), watched for
 | Frames | 2, 2 ms apart, none slow | 2, 2-4 ms apart |
 | qs CPU over the 2 s | 2.5 % | 2.5-3.5 % |
 
+### After 3.1: Desktop files on oblio-core (nested, 2026-12-08, lane 3A) — CONFIRMED
+
+Same nested conditions and scripts as P3, P3b, P4 and PS above (lane copies in `.local-dev/phase3/3A/`: `sA3.sh`,
+`sA3b.sh`, `s4.sh`, `sS.sh`, probes moved to the new code by `probes3a.py`: `listed` = a whole listing, `sync` = the
+JS that takes one batch of changes into `info`, measured to the end of the event-loop turn, bindings included).
+The Desktop code measured above is the same at 2a1cf73 and at the lane's base 799086b.
+
+| | Before (P3/P3b/P4/PS) | After 3.1 |
+|---|---|---|
+| File change -> first frame showing its icon (10 runs) | 305 / 314 / 327 ms | **40 / 49 / 59 ms** (in `info` at 17-18 ms) |
+| Delete -> first frame (fade starts) | 326 ms | 56 ms |
+| 300 items appear: all in `info` | 393 ms, 1 listing | 140 ms, 4 batches, 0 listings (JS 176 ms) |
+| qs RSS before / after the 300 icons (MiB) | 468 / 518 | 462 / 525 |
+| qs CPU, 10 s around the burst | 3.1 % | 5.4 % |
+| qs CPU idle with 300 items | 0.20 % | 0.00 % |
+| Download 30 s: whole re-listings | 26 | **0** (27 single-file changes) |
+| Download 30 s: desktop child processes | 111 | **0** (7 seen: the network widget's `busctl`/`networkctl`) |
+| Download 30 s: qs main-thread time | 1,252 ms (48 ms per listing) | **446 ms** (JS 8.5 ms per change) |
+| Download 30 s: qs CPU | 4.3 % | 1.7 % |
+| Startup, 302 items: listing in JS | about 700 ms | 219-248 ms (JS 28-29 ms) |
+| Startup, 302 items: icons drawn | 874-892 ms | **433-463 ms** (in the desktop's first frame) |
+| Startup: first frame of wallpaper/bar/desktop | 411-414 ms | 413-442 ms |
+| Startup: desktop stall while icons are built | 298-314 ms (+136-140 earlier) | none (the 138-140 ms gap after the first frame remains) |
+| Startup: main thread / CPU first 10 s | 448-466 ms / 0.74-0.77 s | 424-440 ms / 0.74-0.77 s |
+| Select all (run 1; code unchanged) | 22-26 ms, frame +36-40 ms | 24 ms, frame +38 ms |
+| 10 shell reloads, 302 items | fds 64, threads 64, 2 `gio` children (base, same session) | fds 66 flat, threads 71 flat, 0 children |
+| qs RSS after a reload, 47 items | about 463 MiB (base, same session) | about 490 MiB |
+
+- The change path is now: GFileMonitor event -> 16 ms coalescing -> that one file read on the worker thread ->
+  queued to the GUI thread -> `sync` (1 new path: 16-27 ms of JS and bindings, a new file re-sorts and lays out all
+  302) -> the icon. Most of what is left is every icon's bindings re-reading the shared `info` map;
+  task 5.6 (delegates from model roles) removes that.
+- The first version re-sorted all 301 paths and re-ran the layout on every change (19 ms per change in the
+  download, 769 ms main thread); `paths` is now sorted again only when a file comes, goes, or changes name,
+  kind or hidden (446 ms).
+- RSS is about +25 MiB and threads +7 against the base in the same session: GIO's modules (gvfs, libproxy) load
+  in-process, and the folder, file-ops and GLib pool threads, against two `gio monitor` children before.
+- The burst's 5.4 % CPU (vs 3.1 %) is 300 single-file reads in the worker plus 4 batches of JS instead of one
+  listing; it ends with the burst (idle 0.00 %).
+
 ### P8. Minimize and restore, empty Desktop vs 302 items (nested) — CONFIRMED
 
 `s8.sh`: an `alacritty` window (floating 600x300) through the worktree's windows Lua (`oblio.minimize` /

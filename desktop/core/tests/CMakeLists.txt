@@ -9,3 +9,4 @@ function(oblio_core_test name)
 endfunction()
 
 oblio_core_test(tst_userinfo)
+oblio_core_test(tst_desktopfolder)

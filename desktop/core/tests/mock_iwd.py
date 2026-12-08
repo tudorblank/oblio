@@ -451,6 +451,11 @@ def power(on):
         for n in nets.values():
             unshow(n)
         s["powered"] = False
+        # like iwd: the signal agent goes with the station, told by Release
+        if signal_agent:
+            conn.call(signal_agent["owner"], signal_agent["path"], SIGNAL_IF, "Release", GLib.Variant("(o)", (DEV,)),
+                      None, Gio.DBusCallFlags.NONE, -1, None, None)
+            signal_agent.clear()
         removed(DEV, [IWD + ".Station"])
         changed(DEV, IWD + ".Device", {"Powered": False})
     else:

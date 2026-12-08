@@ -453,6 +453,7 @@ private Q_SLOTS:
         QCOMPARE(c->phase(), Phase::Powering);
         QTRY_VERIFY_WITH_TIMEOUT(!c->powered(), kWaitMs);
         QTRY_COMPARE_WITH_TIMEOUT(c->phase(), Phase::Idle, kWaitMs);
+        QCOMPARE(m_mock->list(u"SignalAgents"_s).size(), 0);
         QCOMPARE(c->wifiState(), WifiState::Off);
         QCOMPARE(c->networks()->count(), 0);
         QCOMPARE(c->device(), u"wlan0"_s);

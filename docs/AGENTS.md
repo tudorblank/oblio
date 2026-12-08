@@ -193,11 +193,11 @@ Battery                    services/Battery.qml (singleton, started from shell.q
 Wallpaper                  services/Wallpaper.qml (draft/edited/dirty/apply like Displays; pick() opens QtQuick.Dialogs
                            FileDialog/FolderDialog = GTK's chooser via QT_QPA_PLATFORMTHEME, window class "qs", floated
                            by windowrules; SettingsPanel hides while Wallpaper.picking). wallpaper/WallpaperWindow.qml =
-                           Background layer "oblio-wallpaper" per screen, crossfade. (since 2026-12-09, 3.8: the folder model lives in Wallpaper.qml (pictures, pictureCount, need/release; exists only
-                           while the page is shown); the gallery is a GridView as tall as the visible part, following
-                           the Settings page's Flickable (found by walking up parents); thumbnails cache: false)
-                           settings/pages/WallpaperPage.qml:
-                           two slots (DropArea keys oblio/wallpaper + text/uri-list), folder grid (FolderListModel,
+                           Background layer "oblio-wallpaper" per screen, crossfade. settings/pages/WallpaperPage.qml:
+                           two slots (DropArea keys oblio/wallpaper + text/uri-list), folder grid (since 2026-12-09:
+                           a GridView as tall as the visible part, following the Settings page's Flickable (found by
+                           walking up parents), thumbnails cache: false; the FolderListModel lives in Wallpaper.qml:
+                           pictures, pictureCount, need/release, only while the page is shown;
                            DragArea + a ghost Thumb with Drag.active/drop()). misc force_default_wallpaper 0, no logo.
                            Settings keys wallpaper, wallpaperLock (the lock picture), lockWallpaper same|own, wallpaperFolder.
 Profile + colors           services/User.qml (name, getent full name, ~/.face copy via FileDialog, version bumps faceUrl

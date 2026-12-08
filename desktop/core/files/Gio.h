@@ -7,6 +7,7 @@
 #include <QString>
 
 #include <memory>
+#include <utility>
 
 namespace Oblio::Core::Gio {
 
@@ -21,6 +22,50 @@ struct Unref {
 // owns one reference
 template<typename T>
 using Ref = std::unique_ptr<T, Unref>;
+
+// shares a reference: copies take one more, each holder drops its own
+template<typename T>
+class Shared
+{
+public:
+    Shared() = default;
+    // takes over a reference the caller holds
+    explicit Shared(T *object)
+        : m_object(object)
+    {
+    }
+    Shared(const Shared &other)
+        : m_object(other.m_object != nullptr ? static_cast<T *>(g_object_ref(other.m_object)) : nullptr)
+    {
+    }
+    Shared &operator=(const Shared &other)
+    {
+        if (this != &other) {
+            Shared copy(other);
+            std::swap(m_object, copy.m_object);
+        }
+        return *this;
+    }
+    Shared(Shared &&other) noexcept
+        : m_object(std::exchange(other.m_object, nullptr))
+    {
+    }
+    Shared &operator=(Shared &&other) noexcept
+    {
+        std::swap(m_object, other.m_object);
+        return *this;
+    }
+    ~Shared()
+    {
+        if (m_object != nullptr) {
+            g_object_unref(m_object);
+        }
+    }
+    [[nodiscard]] T *get() const { return m_object; }
+
+private:
+    T *m_object = nullptr;
+};
 
 struct Free {
     void operator()(gpointer memory) const { g_free(memory); }

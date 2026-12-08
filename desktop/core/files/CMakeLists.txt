@@ -12,6 +12,9 @@ target_sources(oblio_core PRIVATE
     FolderWorker.h FolderWorker.cpp
     Thumbnails.h Thumbnails.cpp
     UserDirs.h UserDirs.cpp
+    FileOps.h FileOps.cpp
+    Launch.h Launch.cpp
+    FileClipboard.h FileClipboard.cpp
 )
 target_include_directories(oblio_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oblio_core PUBLIC Qt6::Gui PUBLIC PkgConfig::GIO PRIVATE Qt6::DBus)

@@ -10,3 +10,7 @@ endfunction()
 
 oblio_core_test(tst_userinfo)
 oblio_core_test(tst_desktopfolder)
+oblio_core_test(tst_fileops)
+oblio_core_test(tst_launch)
+# a GUI test (the clipboard) without a display
+set_tests_properties(tst_launch PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)

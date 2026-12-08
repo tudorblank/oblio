@@ -181,18 +181,24 @@ Singleton {
     }
     readonly property var styles: ({ blur: blur, layers: layerRules, windows: windowRules, presets: presets })
 
-    // settings.lua: one text, the same data as live
-    readonly property string text: "-- written by Oblio's settings (SUPER+I), edits here get overwritten\nreturn "
-        + Hypr.luaPretty({ version: format, settings: settings, monitors: monitors, styles: styles }) + "\n"
+    // settings.lua: one text, the same data as live. Built only when it's about to be written: as a
+    // binding it was rebuilt for every input that changed (4 times per style preview, 2.1 ms each)
+    function text(): string {
+        return "-- written by Oblio's settings (SUPER+I), edits here get overwritten\nreturn "
+            + Hypr.luaPretty({ version: root.format, settings: root.settings, monitors: root.monitors, styles: root.styles }) + "\n"
+    }
     readonly property bool ready: Settings.ready && !Settings.readOnly && Glass.probed
     property string written: ""
     function write(): void {
         writeTimer.stop()
-        if (!ready || text === written) return
-        written = text
-        hyprFile.setText(text)
+        if (!ready) return
+        const t = text()
+        if (t === written) return
+        written = t
+        hyprFile.setText(t)
     }
-    onTextChanged: if (ready) writeTimer.restart()
+    function queueWrite(): void { if (ready) writeTimer.restart() }
+    onMonitorsChanged: queueWrite()
     onReadyChanged: if (ready) { write(); applySettings() }
     Timer {
         id: writeTimer
@@ -220,7 +226,7 @@ Singleton {
                 // and setText() of that same text writes nothing
                 hyprFile.path = ""
                 hyprFile.path = root.file
-                if (hyprFile.text() !== root.text) {
+                if (hyprFile.text() !== root.text()) {
                     root.written = ""
                     root.write()
                 }
@@ -231,7 +237,10 @@ Singleton {
     }
 
     // live: windows, input and animations
-    onSettingsChanged: if (ready && !settingsTimer.running) settingsTimer.start()
+    onSettingsChanged: {
+        queueWrite()
+        if (ready && !settingsTimer.running) settingsTimer.start()
+    }
     function applySettings(): void {
         error = ""
         Hypr.checked("settings", "oblio.apply_settings(" + Hypr.lua(settings) + ")")
@@ -250,7 +259,7 @@ Singleton {
         const layer = n => Styles.parts.some(p => n === "oblio-style-" + p.id)
         applied = { layers: names.filter(layer), windows: names.filter(n => !layer(n)) }
     }
-    onStylesChanged: queueStyles()
+    onStylesChanged: { queueStyles(); queueWrite() }
     Connections {
         target: Settings
         function onReadyChanged(): void { root.queueStyles() }

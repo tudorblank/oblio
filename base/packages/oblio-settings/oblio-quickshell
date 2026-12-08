@@ -126,7 +126,7 @@ rebuild() {
     work="$(mktemp -d "$cache/oblio-quickshell.XXXXXX")"
     trap 'rm -rf "$work"' EXIT
 
-    if [[ -n $built ]]; then
+    if ((rc == 1)); then
         msg "Rebuilding Quickshell $installed for Qt $qt (it was built for Qt $built)"
     else
         msg "Rebuilding Quickshell $installed for Qt ${qt:-?}"

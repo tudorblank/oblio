@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // HyprConfig: the only writer of Hyprland's settings. It composes plain data from Settings (windows,
-// input, animations), Styles (blur, one named rule per target, oblio-glass presets) and the kept
+// input, animations, the terminal and file manager binds.lua starts), Styles (blur, one named rule per target, oblio-glass presets) and the kept
 // monitors, writes it to ~/.config/hypr/settings.lua as one returned Lua table (modules/apply.lua applies
 // it at every config load) and sends the same tables live through Hypr. The file is written only
 // when its text changes, once Settings is read and oblio-glass was looked for (so the rules are the
@@ -31,7 +31,7 @@ Singleton {
         return "rgba(" + h(c.r) + h(c.g) + h(c.b) + h(c.a) + ")"
     }
 
-    // windows, input and animations: what modules/apply.lua's apply_settings takes
+    // windows, input, animations and apps: what modules/apply.lua's apply_settings takes
     readonly property var settings: {
         const o = Settings.opts
         return {
@@ -65,7 +65,18 @@ Singleton {
                 },
             },
             animations: { enabled: o.animations, factor: round(Theme.speedFactor, 3) },
+            apps: apps,
         }
+    }
+    // the apps chosen in Settings, as their command lines, for binds.lua; one not installed (or
+    // desktop entries not read yet) is left out and binds.lua starts its own default
+    readonly property var apps: {
+        const r = {}
+        for (const k of ["terminal", "fileManager"]) {
+            const c = Array.from(Apps.command(Settings.opts[k]))
+            if (c.length) r[k] = c
+        }
+        return r
     }
 
     // Settings > Display: one rule per kept monitor, every field given

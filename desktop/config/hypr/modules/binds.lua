@@ -9,8 +9,6 @@ local mod = oblio.vm and "ALT" or "SUPER"
 local alt = oblio.vm and "CONTROL" or "ALT"
 local shq = oblio.shq
 
-local terminal = "alacritty"
-local files    = "nautilus --new-window"
 local browser  = 'gtk-launch "$(xdg-settings get default-web-browser)"' -- the default browser
 
 -- pixels a window grows or shrinks per key press
@@ -19,6 +17,19 @@ local RESIZE_STEP = 40
 local ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 0.3, 1.0, 3.0
 
 local function run(cmd) return hl.dsp.exec_cmd(cmd) end
+-- the terminal or file manager chosen in Settings (oblio.settings.apps, from settings.lua), read at
+-- each press; fallback = the command line without one; extra = arguments after it
+local function app(name, fallback, extra)
+    return function()
+        local apps = oblio.settings and oblio.settings.apps or {}
+        local words = {}
+        for _, a in ipairs(apps[name] or fallback) do words[#words + 1] = shq(a) end
+        for _, a in ipairs(extra or {}) do words[#words + 1] = shq(a) end
+        hl.exec_cmd(table.concat(words, " "))
+    end
+end
+local terminal = { "alacritty" }
+local files    = { "nautilus", "--new-window" }
 -- the shell's menus (services/Menus.qml), as Hyprland global shortcuts the shell listens to: no
 -- process per key
 local function shell(name) return hl.dsp.global("quickshell:oblio-" .. name) end
@@ -59,8 +70,8 @@ local repeating = { repeating = true }
 
 local binds = {
     -- apps
-    { "MOD + Return", run(terminal), "terminal" },
-    { "MOD + E",      run(files),    "files" },
+    { "MOD + Return", app("terminal", terminal), "terminal" },
+    { "MOD + E",      app("fileManager", files), "files" },
     { "MOD + W",      run(browser),  "web browser" },
     { "MOD + R",      shell("search"),   "search" },
     { "MOD + I",      shell("settings"), "settings" },
@@ -103,7 +114,7 @@ local binds = {
     { "MOD + code:82", function() zoom(-ZOOM_STEP) end, "zoom out (keypad -)", repeating },
 
     -- tools
-    { "CONTROL + SHIFT + Escape", run(terminal .. " -e btop"), "task manager" },
+    { "CONTROL + SHIFT + Escape", app("terminal", terminal, { "-e", "btop" }), "task manager" },
     { "MOD + SHIFT + I", run("hyprpicker -a -n"), "color picker (copies the color)" },
     { "MOD + SHIFT + R", restart_shell, "restart the shell", { submap_universal = true } },
     { "MOD + S",     region, "screenshot of a region" },

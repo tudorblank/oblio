@@ -14,11 +14,25 @@ local function each(list, fn, what, errors)
 end
 local function raise(errors) if #errors > 0 then error(table.concat(errors, "; "), 0) end end
 
--- { config = <hl.config table>, animations = { enabled, factor } }: factor = how long animations
--- take against their own pace (modules/animations.lua)
+-- a list of strings, or nil
+local function argv(v)
+    if type(v) ~= "table" or #v == 0 then return nil end
+    for _, a in ipairs(v) do if type(a) ~= "string" then return nil end end
+    return v
+end
+
+-- { config = <hl.config table>, animations = { enabled, factor }, apps = { terminal, fileManager } }:
+-- factor = how long animations take against their own pace (modules/animations.lua); apps = command
+-- lines (argument lists) binds.lua starts, kept in oblio.settings.apps
 function oblio.apply_settings(t)
     local errors = {}
     each({ t.config }, hl.config, "config", errors)
+    if type(t.apps) == "table" then
+        local apps = {}
+        for k, v in pairs(t.apps) do apps[k] = argv(v) end
+        oblio.settings = oblio.settings or {}
+        oblio.settings.apps = apps
+    end
     local a = t.animations
     if a and oblio.animate then
         each({ a }, function(x) oblio.animate(x.factor or 1, x.enabled ~= false) end, "animations", errors)

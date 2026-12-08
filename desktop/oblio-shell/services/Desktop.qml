@@ -503,7 +503,7 @@ Singleton {
     // an app chosen in Settings (a desktop entry id: terminal, fileManager) by its own command
     // (field codes dropped), with args, in a folder ("": the shell's)
     function runApp(id: string, args: list<string>, dir: string, failure: string): void {
-        const command = Array.from(Apps.entry(id)?.command ?? []).filter(a => !/^%[a-zA-Z]$/.test(a))
+        const command = Array.from(Apps.command(id))
         if (!command.length) return tell(failure, `No app “${id}” is installed`)
         Quickshell.execDetached(dir ? { command: command.concat(args), workingDirectory: dir } : command.concat(args))
     }

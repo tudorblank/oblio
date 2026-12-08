@@ -47,6 +47,10 @@ Singleton {
         e.execute()
         return true
     }
+    // an app's own command line (its desktop entry's, field codes like %U dropped); [] when there's none
+    function command(id: string): list<string> {
+        return Array.from(entry(id)?.command ?? []).filter(a => !/^%[a-zA-Z]$/.test(a))
+    }
     // the one rule that says two app ids are the same app (window classes and desktop ids differ in case)
     function key(appId: string): string { return appId.toLowerCase() }
 

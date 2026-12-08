@@ -3,8 +3,11 @@
 // picture, and its actions while the app still keeps it. Clicking it runs its default action
 // (without one: seen()); × is closed(). remaining (0..1, a card on its own) draws how long it has
 // left as a line along its bottom, shrinking to the left.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell.Widgets
+import Quickshell.Services.Notifications
 import qs.services
 import qs.controls
 import qs.surfaces
@@ -16,20 +19,22 @@ Card {
     // on its own (a toast) it's glass when menus are; in the bell's list it's a card on glass
     glass: !compact
 
-    required property var entry
+    required property var entry         // var: a notification entry map (services/Notifications.qml)
     property bool compact: false        // in the list: fewer lines
     property real remaining: -1         // -1: no countdown
     readonly property bool hovered: hover.hovered
-    readonly property var buttons: Notifications.live[entry.key] ? Notifications.actions(entry.key) : []
+    // var: a JS array of the app's NotificationActions
+    readonly property var buttons: Notifications.live[card.entry.key] ? Notifications.actions(card.entry.key) : []
     // the body's markup without pictures (they'd be fetched) and with links only to the web or mail
-    function link(url) { return /^(https?:|mailto:)/i.test(String(url).trim()) }
-    function safe(text) {
+    function link(url: string): bool { return /^(https?:|mailto:)/i.test(url.trim()) }
+    // text: var, the body may be missing
+    function safe(text: var): string {
         return String(text ?? "").replace(/<img\b[^>]*>?/gi, "").replace(/<a\b([^>]*)>?/gi, (all, attrs) => {
             const m = /\bhref\s*=\s*(["']?)([^"'\s>]*)\1/i.exec(attrs)
-            return m && link(m[2]) ? all : ""
+            return m && card.link(m[2]) ? all : ""
         })
     }
-    readonly property bool clickable: Notifications.live[entry.key]?.actions.some(a => a.identifier === "default") ?? false
+    readonly property bool clickable: Notifications.live[card.entry.key]?.actions.some(a => a.identifier === "default") ?? false
     signal closed()
     signal seen()
 
@@ -150,9 +155,10 @@ Card {
             Repeater {
                 model: card.buttons
                 Button {
-                    required property var modelData
-                    text: modelData.text
-                    onClicked: Notifications.invoke(card.entry.key, modelData.identifier)
+                    id: action
+                    required property NotificationAction modelData
+                    text: action.modelData?.text ?? ""
+                    onClicked: Notifications.invoke(card.entry.key, action.modelData.identifier)
                 }
             }
         }

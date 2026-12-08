@@ -4,6 +4,8 @@
 // while the pointer is on it, then folds away; critical ones stay until closed. The window keeps
 // one size (the screen's side) and takes the pointer only on the cards: a layer resized every
 // frame of a fold is what made closing a card jerky.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
@@ -39,21 +41,21 @@ PanelWindow {
             // the card, folding its room away as it goes
             Item {
                 id: toast
-                required property var modelData
-                readonly property bool critical: modelData.critical
+                required property var modelData   // var: a notification entry map
+                readonly property bool critical: toast.modelData.critical
                 property bool leaving: false
                 property string reason: "expired"
-                function leave(why) { reason = why; leaving = true }
+                function leave(why: string): void { toast.reason = why; toast.leaving = true }
                 // the app replaced it: the new text gets its full time again
-                readonly property int rev: modelData.rev ?? 0
+                readonly property int rev: toast.modelData.rev ?? 0
                 onRevChanged: {
-                    leaving = false
-                    if (!critical) countdown.restart()
+                    toast.leaving = false
+                    if (!toast.critical) countdown.restart()
                 }
                 width: list.width
-                height: leaving ? 0 : card.height
-                clip: leaving
-                opacity: leaving ? 0 : 1
+                height: toast.leaving ? 0 : card.height
+                clip: toast.leaving
+                opacity: toast.leaving ? 0 : 1
 
                 Behavior on height { Anim {} }
                 Behavior on opacity { Anim {} }
@@ -67,7 +69,7 @@ PanelWindow {
                 NotificationCard {
                     id: card
                     entry: toast.modelData
-                    remaining: toast.critical ? -1 : timeLeft
+                    remaining: toast.critical ? -1 : card.timeLeft
                     property real timeLeft: 1
                     onClosed: toast.leave("dismissed")
                     onSeen: toast.leave("dismissed")

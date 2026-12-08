@@ -98,9 +98,9 @@ Singleton {
         { key: "focusMode", label: "Focus", kind: "choice", default: "clickScroll",
           choices: [{ value: "hover", label: "Follows the mouse" }, { value: "clickScroll", label: "Click, scroll follows" },
                     { value: "click", label: "Click" }],
-          describe: v => v === "hover" ? "Hovering a window focuses it for the keyboard"
-              : v === "click" ? "Click a window to type in it or scroll it"
-              : "Click a window to type in it; scrolling reaches the window under the pointer" },
+          describe: v => v === "hover" ? "Hovering a window focuses it"
+              : v === "click" ? "Click a window to type or scroll in it"
+              : "Scrolling reaches the window under the pointer" },
         { key: "layout", label: "Layout", about: "How tiled windows share the screen", kind: "choice", default: "dwindle",
           choices: [{ value: "dwindle", label: "Dwindle" }, { value: "master", label: "Master" }, { value: "scrolling", label: "Scrolling" }] },
         { key: "gapsIn", label: "Gaps between windows", kind: "number", default: 5, from: 0, to: 30, unit: " px" },

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The user's picture in a circle, or their initial on the accent when there's none.
+// A picture (source) in a circle, or an initial on the accent when there's none.
 import QtQuick
 import Quickshell.Widgets
 import qs.services
@@ -8,6 +8,8 @@ ClippingRectangle {
     id: a
 
     property int size: 64
+    required property url source
+    required property string initial
     readonly property bool hasPicture: picture.status === Image.Ready
 
     width: size
@@ -27,7 +29,7 @@ ClippingRectangle {
     Text {
         anchors.centerIn: parent
         visible: !a.hasPicture
-        text: User.display.charAt(0).toUpperCase()
+        text: a.initial.charAt(0).toUpperCase()
         color: Theme.accentFg
         font.family: Theme.fontUi
         font.pixelSize: Math.round(a.size * 0.42)
@@ -37,7 +39,7 @@ ClippingRectangle {
     Image {
         id: picture
         anchors.fill: parent
-        source: User.faceUrl
+        source: a.source
         fillMode: Image.PreserveAspectCrop
         sourceSize: Qt.size(a.size * 2, a.size * 2)
         asynchronous: true

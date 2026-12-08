@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Every setting Oblio keeps (services/Settings.qml), once: its kind, default, range or choices, label and
 // about, in the option format of services/Schema.qml. Settings takes its defaults and checks from here,
-// Settings pages draw their rows from here (settings/OptionList.qml).
+// Settings pages draw their rows from here (settings/kit/OptionList.qml).
 // version: the settings file's format; migrate() brings an older file's data up to it.
 pragma Singleton
 
@@ -28,7 +28,7 @@ Singleton {
               describe: (v, o) => v === "autohide" ? `Hidden until the pointer touches the ${edge(o)} edge`
                   : v === "smart" ? `Hides while a window reaches into it; the ${edge(o)} edge brings it back`
                   : "Always on screen; windows keep their gap from it" },
-            // drawn by settings/ShapePicker.qml
+            // drawn by settings/edges/ShapePicker.qml
             { key: p + "Shape", label: "Shape", kind: "choice", default: "floating",
               choices: [{ value: "floating", label: "Floating" }, { value: "attached", label: "Attached" }, { value: "full", label: "Full" }] },
             { key: p + "Roundness", label: "Roundness", about: "From square corners to fully round ends", kind: "number",

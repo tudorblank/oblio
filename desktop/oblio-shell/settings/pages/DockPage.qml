@@ -2,7 +2,8 @@
 // Settings > Dock: the edge panel settings (EdgeSettings), then what only the dock has.
 import QtQuick
 import qs.services
-import qs.settings
+import qs.settings.kit
+import qs.settings.edges
 
 Column {
     spacing: Theme.groupSpacing

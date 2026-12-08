@@ -3,7 +3,9 @@
 // Its look is a style (Appearance).
 import QtQuick
 import qs.services
-import qs.settings
+import qs.settings.kit
+import qs.settings.bar
+import qs.settings.edges
 
 Column {
     spacing: Theme.groupSpacing

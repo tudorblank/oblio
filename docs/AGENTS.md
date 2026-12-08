@@ -150,8 +150,11 @@ desktop/greeter/            login screen: shell.qml/Login.qml/Backdrop.qml -> /u
 desktop/oblio-shell/       Quickshell shell -> ~/.config/oblio-shell, run as `qs -p ~/.config/oblio-shell` (oblio.qs
                            in env.lua). `//@ pragma ShellId oblio` pins the state dir to by-shell/oblio (default id
                            = md5 of the shell.qml path). Folders, imported as `import qs.<folder>` (singletons work):
-                           services/ (Settings, Theme, Displays), controls/, dock/ (Dock, DockItem, DockMenu),
-                           settings/ (SettingsPanel, SettingGroup, SettingRow), settings/pages/ (one file per page).
+                           services/ (Settings, Theme, Displays), controls/ (primitives: Theme + Icons only), surfaces/
+                           (Overlay, Card, GlassShape, Popover, MenuEntry, ColorPicker, Swatches, Avatar: read services),
+                           dock/ (Dock, DockItem, DockMenu), settings/ (SettingsPanel), settings/kit/ (SettingGroup,
+                           SettingRow, OptionRow, OptionList, SchemaPage, PartPage, DraftBanner), settings/pages/ (one
+                           file per page), settings/bar|styles|edges/ (page editors). Nested folders: qs.settings.kit.
                            Dock drag: one list pinned + "|" + others (shownList), drop left of "|" pins; nothing pinned
                            = no "|" (first pin via right-click). Under each icon one dot per window (max 4; accent when focused, faint when all minimized), no badge. Settings.qml applies Hyprland choices live (hyprctl
                            dispatch hl.config) and writes ~/.config/hypr/settings.lua (dofile'd: no auto-reload, which
@@ -168,7 +171,7 @@ desktop/oblio-shell/bar/    Bar.qml (EdgePanel on any edge). ISLANDS = groups of
                            scattered = one per widget). BarWidget.qml (base: `length` along the bar, `vertical`, entry,
                            opt(), popup, handlesRightClick, activated/scrolled), IconValue.qml, widgets/*.qml one per type.
                            Catalog + editing in services/BarWidgets.qml (add/move/remove widgets, addIsland/removeIsland/
-                           moveIsland/setStyle); settings/BarLayout.qml = editor (island rows: style, move, delete; drag
+                           moveIsland/setStyle); settings/bar/BarLayout.qml = editor (island rows: style, move, delete; drag
                            chips between islands; Add island). Tested 1/2/3/4 islands, full/fixed/fit, left edge.
                            Island spacing (px) = Grid spacing, only BETWEEN widgets. BarWidget.reveal (0..1) scales the
                            slot's padding: a widget that comes and goes animates reveal + length (Media: lingers 1.5 s after
@@ -190,7 +193,7 @@ Wallpaper                  services/Wallpaper.qml (draft/edited/dirty/apply like
                            Settings keys wallpaper, wallpaperLock (the lock picture), lockWallpaper same|own, wallpaperFolder.
 Profile + colors           services/User.qml (name, getent full name, ~/.face copy via FileDialog, version bumps faceUrl
                            "?v=N" so images reload; apply-theme copies ~/.face -> greeter users/NAME/avatar),
-                           controls/Avatar.qml, sidebar header in SettingsPanel (hover = Edit). controls/ColorPicker.qml:
+                           surfaces/Avatar.qml, sidebar header in SettingsPanel (hover = Edit). surfaces/ColorPicker.qml:
                            own overlay window (wheel = Shapes ConicalGradient + RadialGradient, hue 0 at 3 o'clock going
                            counter-clockwise = atan2(-dy, dx)); Swatches' rainbow swatch opens it; Enter in its hex
                            field applies.
@@ -273,7 +276,7 @@ Bar scale                  BarWidgets.metrics(thickness) = THE ONLY ratios on th
 services/Menus.qml          open shell menus -> Hyprland submap "oblio-menu" (binds.lua: SUPER+Q/I close; Escape leaves
                            it when no oblio-* layer exists = the shell is gone; SUPER+SHIFT+R restarts the shell by hand,
                            ALT+SHIFT+R in a VM: no automatic restart, user decision D5);
-                           controls/Popover.qml = full-screen overlay + card (used by bar widgets, DockMenu).
+                           surfaces/Popover.qml = full-screen overlay + card (used by bar widgets, DockMenu).
 desktop/oblio-shell/edges/  the desktop-space engine. EdgePanel.qml (Scope, per screen): settings by prefix
                            (Settings.opts.<prefix>Edge/Shape/Roundness/Length/LengthPercent/Mode/Size; bar and dock
                            never share an edge: Settings.keepEdgesApart; look = Styles.look(prefix), namespace
@@ -286,7 +289,7 @@ desktop/oblio-shell/edges/  the desktop-space engine. EdgePanel.qml (Scope, per 
                            Surface.qml: shape only (fill + line given), drawn for the bottom edge and rotated; glass goes here.
                            Content (Dock, Bar) = children in contentItem + contentLength. Tested: gaps equal on all
                            sides (gaps_out + 2 px border), every shape on bar and dock, left/right dock (vertical drag),
-                           aspects, autohide, smart. Settings: settings/EdgeSettings.qml shared by BarPage/DockPage,
+                           aspects, autohide, smart. Settings: settings/edges/EdgeSettings.qml shared by BarPage/DockPage,
                            ShapePicker draws previews with Surface.
 Styles (2026-11-25)        services/Styles.qml = the ONE source of material/opacity/tint (no look settings on Bar/Dock/
                            Windows pages any more; inactiveOpacity and the blur toggle are gone). USER RULES (they
@@ -307,7 +310,7 @@ Styles (2026-11-25)        services/Styles.qml = the ONE source of material/opac
                            a override" + no_blur, class "(?i)^(X)$", "apps" = negative:(?i)^(own classes)$ so rules
                            never overlap. Applied live (Hyprland.dispatch, gone ones sent with enabled = false) and
                            written into settings.lua (Settings.writeHypr, also on load). Genie flies window pictures
-                           at Styles.appOpacity(appId). UI: settings/StyleCard.qml (one per style, chips, rename,
+                           at Styles.appOpacity(appId). UI: settings/styles/StyleCard.qml (one per style, chips, rename,
                            trash) + TargetPicker.qml (PopupList with a search header). Theme.panel removed; Theme.popup
                            is only for lists/labels drawn INSIDE a surface (PopupList, tooltips, banners).
                            Tested live on the laptop: new style, search, add app (translucent + blur), solid (no blur),
@@ -352,7 +355,7 @@ desktop/glass/             oblio-glass Hyprland plugin (fork of hyprglass, BSD-3
                            modules/glass.lua loads it (enabled=false: windows
                            only by tag oblio_glass_enabled + oblio_glass_preset_<style>). Shell: services/Glass.qml
                            (probe `hyprctl -j plugin list` on start + configreloaded, sends shapes per ns@screen at most
-                           once a frame) + controls/GlassShape.qml (anchors.fill a card; reads rect + strength = product
+                           once a frame) + surfaces/GlassShape.qml (anchors.fill a card; reads rect + strength = product
                            of ancestor opacities after each frameSwapped). Styles: material glass when Glass.available
                            (else draws as blur); glass style -> og.style("oblio-style-<uid>", pomme + tint + blur +
                            refraction%/25), surfaces draw no fill; launcher (rofi) = full shape. Live on the laptop
@@ -401,10 +404,10 @@ Parts + overlays (2026-11-26)  services/Parts.qml = THE registry of shell parts 
                            own layer, floor, subtitle, options schema like BarWidgets'). Styles.parts = Parts.list; each
                            part's named layer rule also carries no_anim (windowrules.lua keeps only wallpaper + fx).
                            Option values: Settings.opts.parts[part][key], Parts.option() falls back to the schema
-                           default, Parts.set(). A part with options gets a Settings page (settings/PartPage.qml,
-                           rows = settings/OptionRow.qml, also used by the bar editor). controls/Overlay.qml = the ONE
+                           default, Parts.set(). A part with options gets a Settings page (settings/kit/PartPage.qml,
+                           rows = settings/kit/OptionRow.qml, also used by the bar editor). surfaces/Overlay.qml = the ONE
                            full-screen overlay window (part, shown/open(screen?)/close/toggle, exclusive closes other
-                           menus, dim, fading item, hidden; Menus registration; focused screen). controls/Card.qml =
+                           menus, dim, fading item, hidden; Menus registration; focused screen). surfaces/Card.qml =
                            a part-styled card + GlassShape (glass: false for cards inside cards). Popover, ColorPicker,
                            SettingsPanel, DockPreviews, NotificationCard use them. Menus.request(part, action, arg)
                            + signal requested (Settings: open/toggle page; Search: toggle/open/close);
@@ -632,9 +635,9 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
 - NEVER name a QML property on<Capital...>: QML takes it as a change handler (onAccentHex = handler for
   accentHex) and it silently stays empty. It once blanked the accent text color in GTK and Alacritty.
 - Shared shell pieces: services/Icons (every glyph), Apps (desktop entries + icons), Brightness,
-  DockState; controls/ SectionLabel, Divider, MenuEntry, PopupHeader, ListRow, PopupList, DragArea,
-  PlusMark; Theme type scale (textCaption..textHeading), controlHeight, disabledOpacity, accentText
-  (readable accent on light surfaces), rounded(). apply-theme gets Theme's values as OBLIO_* env vars.
+  DockState; controls/ SectionLabel, Divider, PopupHeader, ListRow, PopupList, DragArea,
+  PlusMark; surfaces/ MenuEntry; Theme type scale (textCaption..textHeading), controlHeight, disabledOpacity,
+  accentText (readable accent on light surfaces), rounded(). apply-theme gets Theme's values as OBLIO_* env vars.
 - windows.lua keeps its state in $XDG_RUNTIME_DIR/oblio-windows.lua (reloads start a fresh Lua
   state); the windows.lua actions (an explicit list, not desktop_keys) save after running (tested: minimize, hyprctl
   reload, restore). Since 2026-12-04: written to a temp file + rename, loaded with loadfile(..., "t", {}) (never run as

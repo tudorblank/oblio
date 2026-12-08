@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Glass: the shell's side of oblio-glass (desktop/glass), the Hyprland plugin that draws blur and glass.
 // The plugin draws it behind the shapes the shell sends for each layer surface; GlassShape items
-// (controls/GlassShape.qml) register here, and their shapes go out per layer and screen, live, once
+// (surfaces/GlassShape.qml) register here, and their shapes go out per layer and screen, live, once
 // per frame while anything moves (coalesced, never held back) and only when they changed. available: the plugin is loaded and active
 // (a Hyprland update pauses it until setup builds it again); without it Hyprland's blur draws them.
 pragma Singleton

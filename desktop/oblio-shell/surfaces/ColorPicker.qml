@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Shapes
 import Quickshell
 import qs.services
+import qs.controls
 
 Scope {
     id: cp

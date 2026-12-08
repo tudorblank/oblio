@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Settings > Appearance: light/dark, accent, styles, fonts, animations. Mode, accent and fonts apply
 // to the shell, GTK apps, browsers, icons, the terminal and Hyprland (services/SystemTheme.qml);
-// styles are the look of the shell's parts and of apps (services/Styles.qml, settings/StyleCard.qml).
+// styles are the look of the shell's parts and of apps (services/Styles.qml, settings/styles/StyleCard.qml).
 import QtQuick
 import Quickshell
 import qs.services
 import qs.controls
-import qs.settings
+import qs.surfaces
+import qs.settings.kit
+import qs.settings.styles
 
 Column {
     id: page
@@ -70,6 +72,8 @@ Column {
             title: "Accent"
             description: "Window borders, selections, Oblio's controls, and apps that follow it"
             Swatches {
+                title: "Accent color"
+                colors: Theme.accentChoices
                 value: Theme.accentHex
                 onPicked: v => Settings.set("accent", v)
             }

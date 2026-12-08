@@ -9,7 +9,7 @@ import QtQuick
 import Quickshell
 import qs.services
 import qs.edges
-import qs.controls
+import qs.surfaces
 
 EdgePanel {
     id: root

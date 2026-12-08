@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import qs.services
 import qs.controls
+import qs.settings.kit
 
 Item {
     id: ed

@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.services
+import qs.settings.kit
 
 Column {
     id: es

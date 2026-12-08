@@ -309,6 +309,132 @@ Two generated 800x450 PNGs set one after the other through `qs ipc call settings
 - Side note (nested only, not checked on real outputs): the nested shell also kept a wallpaper window for the
   disabled `WAYLAND-1` output (1280x720).
 
+## Before Phase 3 (2026-12-08, main 2a1cf73)
+
+Fresh "before" numbers for Phase 3 (the shell's I/O into the C++ module, docs/AUDIT.md 3.0-3.8), on main after Phases
+1-2 (folder split, typing sweep, channel v1, Settings store). Same machine, same scripts and the same nested
+conditions as the baseline above, so the columns compare; where a scenario existed on 2026-12-03 its number is in the
+column "baseline (2026-12-03)".
+
+### Method (what changed since the baseline)
+
+- Scripts: copies of `.local-dev/measure/` and `.local-dev/phase0-lab/` in `.local-dev/phase3/3M/` (local), with the
+  probe anchors moved to the Phase 2 layout (`probes3m.py`, `frames.py`, `netsafe.py`).
+- Nested session (`3M/session.sh`): the baseline's conditions: headless output `SPIKE` 1600x900 at 60 Hz, Hyprland
+  animations off, no oblio-glass, a fresh HOME (default settings: default bar, Default style = blur), private D-Bus.
+  Its Hyprland config is the baseline's small one plus the worktree's `lib.oblio`, `windowrules`, `windows/*`,
+  `apply` and `display` (no `animations.lua`, so `oblio.motion` stays 1 like the baseline's windows.lua copy). New: a
+  private `XDG_RUNTIME_DIR` (`/tmp/o3M`), so the channel `oblio-fx` and the qs sockets are the session's own. Test
+  shell copy `/tmp/oblio-3M-shell`: apply-theme and Session stubbed, network actions blocked, probes added.
+- New measure: **main-thread time** = CPU time of the qs main thread (`/proc/PID/task/PID/schedstat`, ns), over the
+  window given. It is where all QML/JS runs; the render and image threads are not in it.
+- Benches: some costs are too small for one probe (Date.now() has 1 ms steps), so a test IPC (`qs ipc call m3 ...`)
+  repeats them N times on the main thread and the time is divided by N.
+- Nested numbers are relative, as before: compare with the baseline's nested numbers, never with the live scenario 1.
+- The qs in the nested session uses 410-480 MiB RSS against about 411-420 MiB on 2026-12-03 (same conditions).
+
+### P1. Idle, 10 minutes, the user's bar (LIVE) — CONFIRMED
+
+2026-12-08 13:26-13:36, `baseline.sh -m 10` against the running session (read-only, `/proc` only). Two terminals
+open. The host qs had been restarted 9 minutes before (so nothing of it was in swap yet, unlike the baseline's 3.5
+hours); the user may have been at the machine (Hyprland's busier minutes 1-2 and 8-10).
+
+| Per-minute samples (min / mean / max) | qs | baseline qs | Hyprland | baseline Hyprland |
+|---|---|---|---|---|
+| CPU (% of one core) | 0.13 / 0.15 / 0.20 | 0.08 / 0.14 / 0.30 | 0.42 / 1.13 / 3.00 | 0.02 / 0.23 / 0.67 |
+| RSS (MiB) | 502.7 / 503.2 / 503.6 | 65.6 / 69.8 / 72.6 | 59.3 (flat) | 55.6 / 56.0 / 56.0 |
+| PSS (MiB) | 430.3 / 430.8 / 431.2 | 43.4 / 60.5 / 64.8 | 41.8 (flat) | 36.0 / 47.3 / 48.6 |
+| Swapped out (zram, MiB) | 0 | 225.4 / 225.8 / 227.8 | 73.2 (flat) | 77.9 |
+| Open fds | 76 (flat) | 76 (flat) | 171 (flat) | 166-172 |
+| Threads | 72 (flat) | 70 (flat) | 26 (flat) | 25 (flat) |
+| Context switches /s | 20.2 / 22.1 / 25.7 | 8.9 / 15.1 / 39.4 | 37.1 / 101.0 / 253.7 | 3.9 / 17.3 / 45.6 |
+
+- Children of qs: **159 in 600 s (15.9 per minute)**: `busctl` 78, `networkctl` 58, 23 that exited before they could
+  be read. Same as the baseline (160, 16 per minute) and all from the network timer (3 commands every 6 s = 30 per
+  minute by the code; the 5 ms poll sees about half). **Brightness: 0 children** (the widget reads sysfs in-process;
+  `brightnessctl` runs only on a change, none happened). Hyprland: 0 children. System-wide forks + clones: 1,250.
+- qs context switches by thread (mean /s): main 8.7, a QThread 6.4, Wayland events 4.7, thread pool 1.7. About 7 /s
+  more than the baseline in total; the 1 Hz brightness read accounts for about 6 /s of it (scenario PB).
+- Memory: about 503 MiB resident and nothing swapped, against about 70 MiB resident + 226 MiB swapped (about 295 in
+  all) on 2026-12-03 after 3.5 hours. The two can't be compared: a fresh qs has not been pushed to zram yet. Hyprland
+  is about the same (59 resident + 73 swapped).
+- The measuring script used 11.4 % of one core (169 polls /s).
+
+### PS. Shell startup (nested) — CONFIRMED
+
+`sS.sh`: 4 restarts of the nested qs only (by its exact command line), start time from the script that starts it.
+
+| | Desktop: 1 note | baseline (1 note) | Desktop: 302 items | baseline (302) |
+|---|---|---|---|---|
+| Start -> first frame of wallpaper, bar, desktop | 408-411 ms (same frame) | 431-443 ms | 411-414 ms | 450 ms |
+| -> first dock frame | 418-421 ms | 439-447 ms | 419-425 ms | n/a |
+| Desktop listing arrives | about 530 ms | n/a | about 700 ms (reader starts at 523 ms) | 733 ms |
+| Icons drawn (first desktop frame after the listing) | 537-541 ms | n/a | **874-892 ms** | 911 ms |
+| Desktop stall (no frame) while the icons are built | 102-103 ms | n/a | **298-314 ms** (plus 136-140 ms earlier) | 423 ms |
+| CPU time in the first 10 s (all threads) | 0.47-0.49 s | 0.57-0.58 s | 0.74-0.77 s | n/a |
+| Main-thread time in the first 10 s | 242-247 ms | n/a | 448-466 ms | n/a |
+| RSS / PSS 10 s after start (MiB) | 409-415 / 288-295 | 415-420 / 322-327 | 463-478 / 342-357 | n/a |
+| Threads / fds | 68-69 / 67-68 | 70-71 / 68-69 | 69-72 / 68-71 | n/a |
+
+- The `getent passwd` for the profile name (services/User.qml) starts at +339 ms and answers at +418 ms: in the
+  middle of startup, but the process wait is off the main thread; its parse is one line.
+- 302 Desktop items add about 210 ms of main-thread time and 0.27 s of CPU to startup, and the desktop window shows
+  nothing new for about 300 ms while the icons are created (Q-5: 423 ms on 2026-12-03). The listing itself (gio info of
+  302 files) takes about 180 ms in its own processes; its parse in JS 5-6 ms and the apply (the `info` assignment and
+  the bindings it runs) 19-21 ms.
+
+### P6. Settings open and scroll (nested) — CONFIRMED
+
+`s6.sh` right after a fresh start, `s6scroll.sh` (20 notches over Appearance, 0.1 s apart).
+
+| | First open | baseline | Second open | baseline |
+|---|---|---|---|---|
+| ipc call returns | 24 ms | 37 ms | 24 ms | n/a |
+| ipc call -> first Settings frame | 54 ms | 74 ms | 45 ms | 61 ms |
+| Open animation | 16 frames, mean 15.7, max 17 ms, none slow | 16 frames, max 17 ms | 16 frames, max 18 ms | max 19 ms |
+| Main-thread time, 3 s from the call | 16.2 ms | n/a | 12.6 ms | n/a |
+| qs RSS before -> open -> closed (MiB) | 411.5 -> 438.0 -> 422.8 | 414.1 -> 447.6 -> 435.7 | 422.8 -> 443.4 -> 428.8 | 435.7 -> 450.7 -> 438.2 |
+| qs PSS before -> open -> closed (MiB) | 290.7 -> 310.6 -> 300.4 | 321.0 -> 348.7 -> 340.9 | 300.4 -> 316.0 -> 306.4 | 340.9 -> 353.0 -> 344.6 |
+| Threads open / closed | 75 / 68 | 73 / 66 | 75 / 68 | 73 / 66 |
+
+| Scroll, 20 notches in 2.7 s | Value | baseline |
+|---|---|---|
+| Frames | 176 in 2.92 s (60/s) | 185 in 3.07 s |
+| Interval mean / p95 / max | 16.7 / 18 / 21 ms | 16.7 / 19 / 27 ms |
+| Slow frames | 0 | 2 |
+| qs CPU / nested Hyprland CPU | 6.7 % / 3.2 % | 14.7 % / 5.5 % |
+
+- SET-16 now: the first open costs +26.5 MiB RSS, +11 MiB stays after closing (was +34 / +22); later opens add
+  about 15-20 MiB while open and give most back.
+
+### P5. StyleCard opacity slider fast drag (nested) — CONFIRMED, a regression
+
+`s5.sh`: Settings > Appearance, Default style's Opacity slider, a real pointer drag: press, 100 moves 8 ms apart,
+200 ms still, release. Probes count Settings.set calls (preview while dragged, a real one on release), saves of
+settings.json, style applies (`HyprConfig.applyStyles`, one `Hypr.checked` dispatch each) and settings.lua writes.
+The slow drag (15 moves 60 ms apart) did not run (a script error; not repeated).
+
+| | Drag right (30 -> 97 %) | Drag left (97 -> 18 %) | baseline right / left |
+|---|---|---|---|
+| Frames while moving | 56 in 1.12 s (50/s) | 45 in 1.10 s (41/s) | about 61/s both |
+| Interval mean / p95 / max | 20.4 / 31 / 107 ms | 24.9 / 37 / 189 ms | 16.8 / 22 / 25 and 16.7 / 22 / 27 ms |
+| Slow frames (> 25 ms) while moving | **14** | **19** | 0 and 2 |
+| qs CPU / nested Hyprland CPU (2.5 s window) | **38.4 %** / 2.8 % | **38.8 %** / 2.4 % | 24.8 % / 4.4 %, 24.4 % / 4.4 % |
+| Main-thread time (drag + 1.5 s) | **832 ms** | **853 ms** | n/a |
+| Settings changes | 58 previews + 1 real | 63 previews + 1 real | 63 / 69 (each a save-timer restart) |
+| settings.json writes | 1, at release (4,391 bytes, write under 1 ms) | 1 | 1 / 1 |
+| Style applies = Hyprland dispatches | **22** (first 115 ms after the press, then about every 50 ms) | **21** | **1** / 1 (after the pointer stopped) |
+| settings.lua writes | 1 | 1 | n/a |
+| Saved value = shown value | yes (97) | yes (18) | yes |
+
+- Bench (`m3 styleBench`, Settings closed): one preview change of a style's opacity costs **9.7 ms** of main-thread
+  JS (484-490 ms per 50), synchronously, before anything is drawn. A plain setting's preview (`gapsIn`) costs 2.4 ms
+  (117-120 ms per 50). Building the settings.lua text (`Hypr.luaPretty` of settings + styles, 2.7 kB) costs 2.3 ms
+  each time (113 ms per 50); it is a binding (`HyprConfig.text`), so it is rebuilt on every change, preview or not.
+- 58-63 previews x 9.7 ms = about 560-610 ms of the 1.1 s drag spent in that one cascade: half of every frame's
+  budget, so the slider frames drop to 41-50/s. On 2026-12-03 a style apply was debounced (restarted 40 ms timer: 1 apply per fast drag); now
+  `stylesTimer` is started only when not running (16 ms), so a drag sends about 20 dispatches to Hyprland.
+
 ## Other measured facts
 
 - Backlight changes are announced (2026-12-03, `brightnessctl -d amdgpu_bl1 s 1%+`, then back to the exact raw

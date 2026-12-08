@@ -128,6 +128,37 @@ docs/CONVENTIONS.md "Add an oblio-core class".
 - QFileSystemWatcher drops a file that is replaced by a rename (user-dirs.dirs): UserDirs re-adds it, 100 ms
   after the last change.
 
+### Network on oblio-core (3.2, tested)
+`desktop/core/network/`: `Connectivity` (QML singleton) + `NetworkModel` (the networks, one row per iwd object path,
+updated by removes/moves/inserts and per-role `dataChanged`, never a reset). services/Network.qml only wraps it.
+- **Its own bus connection per instance** (`connectToBus` with a unique name, closed in the destructor). iwd drops
+  an agent when its connection closes, so a shell reload never leaves two agents registered: the old shell's
+  agents leave with it, the new one registers its own (tested: 10 reloads, always 1 agent + 1 signal agent).
+- **Reads:** ObjectManager GetManagedObjects + InterfacesAdded/Removed + PropertiesChanged (any path, iwd only),
+  GetOrderedNetworks after a scan ends or a network appears, a SignalLevelAgent with -60/-67/-75 dBm (the bars).
+  networkd: Manager.ListLinks, each link's `Describe` JSON for its type ("ether" = cable), GetAll +
+  PropertiesChanged for carrier/operational state. Online = cable up, or Wi-Fi connected and its link routable
+  (or unknown to networkd: iwd's own DHCP).
+- **Agent:** RequestPassphrase is answered only for the attempt Oblio started, from memory; the password is wiped
+  right after the answer, never logged, never a process argument. A request Oblio didn't start (a saved network
+  whose password changed) shows the password row (`phase` NeedsPassword); clicking the row again cancels it.
+  Enterprise requests are refused (iwd needs a provisioning file). Requests from anyone but iwd's unique name get
+  AccessDenied. Re-registered when iwd comes back (NameOwnerChanged).
+- **Every action is async** (no blocking calls on the GUI thread) and ends by iwd's answer or a named deadline
+  (connect 40 s, waiting for a password 90 s, others 10 s); errors come as `actionFailed(Error, path, name)`.
+- **Test switches** (never set in the real launch): `OBLIO_NETWORK_BUS=<address>` puts it on a private bus (logged
+  as a warning); `OBLIO_NETWORK_READONLY=1` refuses every action and scan (logged) and registers no agent: used to
+  run a nested copy against the real iwd. tests/mock_iwd.py is a mock iwd + networkd for a private dbus-daemon;
+  tst_connectivity refuses to run unless the class is on that bus (and kills the real bus addresses first). The
+  mock needs `dbus` (dbus-daemon) and `python-gobject`; without them tst_connectivity skips (set
+  OBLIO_CORE_REQUIRE_MOCK=1 to make that a failure).
+- Facts (iwd 3.12): a wrong password answers Connect with `net.connman.iwd.Failed` (no own error name), so a
+  Failed after our agent gave a password counts as WrongPassword; InvalidFormat = a malformed one (not 8-63
+  characters); only one SignalLevelAgent per station: AlreadyExists right after a reload until the old connection
+  is gone (retried 6 x 500 ms); iwd releases the signal agent when Wi-Fi powers off (registered again on power on).
+- Enum values with the same name in two enums of one class (Connecting, NoDevice) clash in QML: Connectivity sets
+  `RegisterEnumClassesUnscoped false`, so QML writes `Connectivity.Phase.Connecting`.
+
 ## Decisions (made with the user)
 
 1. Without the module: **no QML fallback** (AUDIT D3). The shell requires oblio-core; see above.

@@ -528,6 +528,30 @@ The Desktop code measured above is the same at 2a1cf73 and at the lane's base 79
 - The burst's 5.4 % CPU (vs 3.1 %) is 300 single-file reads in the worker plus 4 batches of JS instead of one
   listing; it ends with the burst (idle 0.00 %).
 
+### After 3.2: Network on oblio-core (nested, 2026-12-08, lane 3B) — CONFIRMED
+
+P2's method (`s2.sh`, + context switches of all qs threads), both runs in the same nested session against the real
+iwd/networkd, read only: before = the lane's base 3eb851f with netsafe (actions log instead of run), after = the lane
+with `OBLIO_NETWORK_READONLY=1` (every action and scan refused in the core and logged, no agent registered). No row
+touched. Release build of the core.
+
+| | Closed, before | Closed, after | Open, before | Open, after |
+|---|---|---|---|---|
+| Children seen in 30 s | 8 (`busctl` 4, `networkctl` 4) | **0** | 20 | **0** |
+| System-wide forks + clones in 30 s | 43 | 21 | 59 | 28 |
+| qs main-thread time per 30 s | 15.6 ms | **8.7 ms** | 31.6 ms | **8.0 ms** |
+| qs context switches per 30 s | 268 | 219 | 360 | 236 |
+| qs CPU (30 s mean) | 0.10 % | 0.07 % | 0.17 % | 0.03 % |
+| qs RSS (MiB) | 403 | 412 | 427 | 436 |
+| Threads | 69 | 69 | 76 | 76 |
+
+- Same networks, order, connection and strength in the popup (screenshots differ in 18 of 720,480 bytes: the
+  cursor). The popup no longer polls at all: changes arrive as D-Bus signals.
+- RSS +9 MiB: QtDBus and the module's objects (QtDBus already ran in-process for Quickshell's own services).
+- 10 live reloads on the mock bus: fds 63 -> 64 at the first, 65 after the 10th; threads 69-70; 0 children; RSS +40
+  MiB at the first (as P11), then about +0.4 MiB each; after every reload exactly 1 agent and 1 signal agent, on the
+  new shell's connection.
+
 ### P8. Minimize and restore, empty Desktop vs 302 items (nested) — CONFIRMED
 
 `s8.sh`: an `alacritty` window (floating 600x300) through the worktree's windows Lua (`oblio.minimize` /

@@ -522,14 +522,14 @@ Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications 
 - [ ] **3.4 Backlight**: device chosen by sysfs `type`, changes from udev/POLLPRI, writes through logind
   `SetBrightness` coalesced per frame, `setPercent/step`, the curve in one place; binds.lua goes through it
   (`brightness step`), no brightnessctl. (IO-M2, IO-M3, IO-M14, IO-m12, IO-m13)
-- [ ] **3.5 SettingsStore, StyleModel, BarLayoutModel** (if 0.2/2.4 show the QML store is the cost): typed groups,
+- [x] **3.5 SettingsStore, StyleModel, BarLayoutModel** (if 0.2/2.4 show the QML store is the cost): typed groups,
   per-row/role `dataChanged`, the legacy bar migration once. (ST-M2 final, SET-8 final)
-- [ ] **3.6 ThemeExporter + GreeterSync**: GIO GSettings, compare before write, QSaveFile; greeter sync separate from
+- [-] **3.6 ThemeExporter + GreeterSync**: GIO GSettings, compare before write, QSaveFile; greeter sync separate from
   the theme. (ST-M3 final, ST-m12)
-- [ ] **3.7 WindowFx reader and GlassShape item**: tail from an offset with typed signals; a C++ GlassShape computing
+- [-] **3.7 WindowFx reader and GlassShape item**: tail from an offset with typed signals; a C++ GlassShape computing
   scene rect and effective opacity natively, grouped per namespace/screen, one batched call per frame. (ST-M7, SET-23,
   DK-M22)
-- [ ] **3.8 Small ones**: `FontList` (QFontDatabase; Theme and AppearancePage use it), `ImageFolderModel` for the
+- [x] **3.8 Small ones**: `FontList` (QFontDatabase; Theme and AppearancePage use it), `ImageFolderModel` for the
   wallpaper gallery, `UserInfo` (done in 3.0), a Hyprland request client (socket, replies read) for plugin status and monitors.
   (SET-9, IO-M15 final, ST-M6, IO-m16)
 
@@ -4017,3 +4017,11 @@ desktop/glass/
   network tests with their mock. Live: no child processes, popup lists the real networks, second setup run a no-op.
   NOT TESTED on the real iwd: wrong-password detection, signal agent after Wi-Fi off/on (the user's first real
   connect is the test). Left: more than one Wi-Fi device (IO-m10 rest), hidden-network UI, enterprise networks.
+- 2026-12-09: 3.5 and 3.8 done IN QML (lane 3D), no C++ needed; the user agreed (2026-12-08) to drop 3.6, 3.7 and
+  FontList ([-] = dropped: no measured cost), UserInfo came with 3.0, the Hyprland request client already exists
+  (Hypr.request). 3.5: the settings.lua text was a binding rebuilt 4x per style preview (8.6 of 9.4 ms): now built only
+  when written; a style preview 9.4 -> 0.4-0.9 ms, fast drag 28-47 fps with 10-20 slow frames -> 62 fps, 0 slow, qs
+  38 % -> 10 %; files written byte-identical. 3.8: wallpaper gallery a GridView over Wallpaper.qml's folder model (only
+  while shown), +132 MiB open / +80 kept -> +33 / +17-24. Synced: log clean, settings.lua and settings.json unchanged,
+  Wallpaper page drawn, second setup run a no-op. ST-M2 / SET-8 "final" (a typed C++ store) stay open only if wanted
+  for structure. Risk: the gallery finds its Flickable by walking up parents (Phase 5 settings refactor: pass it in).

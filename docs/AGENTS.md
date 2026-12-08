@@ -132,7 +132,8 @@ desktop/config/hypr/       (since 2026-12-04 late: modules/windows.lua is gone: 
                            applies settings.lua, which is DATA `return { version = 1, settings, monitors, styles }`
                            loaded with an empty env (old code format still runs once); the modules keep only what
                            Settings doesn't manage; shell side: services/Hypr.qml = the only Lua encoder/dispatcher +
-                           Hypr.request over the socket, services/HyprConfig.qml writes/applies settings.lua,
+                           Hypr.request over the socket, services/HyprConfig.qml writes/applies settings.lua (its text is a function built only when written or
+                           on configreloaded, NOT a binding: as a binding it cost 8.6 ms per slider step),
                            Settings.qml is a store only; rules in docs/CONVENTIONS.md)
                            hyprland.lua requires modules/*.lua (env monitors input layout decorations animations misc
                            windowrules windows binds autostart), then dofile()s settings.lua (panel output, not in repo).
@@ -192,7 +193,10 @@ Battery                    services/Battery.qml (singleton, started from shell.q
 Wallpaper                  services/Wallpaper.qml (draft/edited/dirty/apply like Displays; pick() opens QtQuick.Dialogs
                            FileDialog/FolderDialog = GTK's chooser via QT_QPA_PLATFORMTHEME, window class "qs", floated
                            by windowrules; SettingsPanel hides while Wallpaper.picking). wallpaper/WallpaperWindow.qml =
-                           Background layer "oblio-wallpaper" per screen, crossfade. settings/pages/WallpaperPage.qml:
+                           Background layer "oblio-wallpaper" per screen, crossfade. (since 2026-12-09, 3.8: the folder model lives in Wallpaper.qml (pictures, pictureCount, need/release; exists only
+                           while the page is shown); the gallery is a GridView as tall as the visible part, following
+                           the Settings page's Flickable (found by walking up parents); thumbnails cache: false)
+                           settings/pages/WallpaperPage.qml:
                            two slots (DropArea keys oblio/wallpaper + text/uri-list), folder grid (FolderListModel,
                            DragArea + a ghost Thumb with Drag.active/drop()). misc force_default_wallpaper 0, no logo.
                            Settings keys wallpaper, wallpaperLock (the lock picture), lockWallpaper same|own, wallpaperFolder.
@@ -687,7 +691,7 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
 - gio monitor -d on a folder that doesn't exist (or was deleted and re-made) reports nothing ever: watch the
   parent too.
 - Qt's JS localeCompare ignores options (no numeric): Desktop.compareNames sorts names like Files.
-- `left` is a FINAL property name in QML items ("Cannot override FINAL property"): don't name one left.
+- `left` and `top` are FINAL property names in QML items ("Cannot override FINAL property"): don't name one left/top.
 - Live reload misses file copies often (cp in place too): restart qs to test anything for sure.
 - NEVER click inside the network popover rows at guessed coordinates: a crop-offset mistake once
   disconnected the Wi-Fi (and this session). Connected row clicks are now no-ops, disconnect/forget

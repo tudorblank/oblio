@@ -171,6 +171,9 @@ rebuild() {
     msg "Building (a few minutes; log: $state/build.log)"
     if ! PKGDEST="$work/out" SRCDEST="$work/src" BUILDDIR="$work/build" LOGDEST="$work/log" \
         CMAKE_BUILD_PARALLEL_LEVEL=2 MAKEFLAGS=-j2 nice -n 10 makepkg --noconfirm --nocolor > "$state/build.log" 2>&1; then
+        if grep -q '^==> ERROR: Failure while downloading' "$state/build.log"; then
+            fail "Quickshell's source couldn't be downloaded (no connection, or its server is down: try again later); nothing was changed"
+        fi
         tail -n 15 "$state/build.log" >&2
         fail "the build failed (see $state/build.log); nothing was changed"
     fi

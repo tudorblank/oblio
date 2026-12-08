@@ -12,7 +12,7 @@ Column {
     id: es
 
     required property string prefix
-    readonly property var cfg: Settings.edge(prefix)
+    readonly property var cfg: Settings.edge(es.prefix)   // var: { edge, shape, roundness }
 
     spacing: Theme.groupSpacing
 

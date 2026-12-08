@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One style in Settings > Appearance: its name, material, tint and opacity, and what it applies to
 // (chips: × gives one back, + picks more). Default covers the shell's parts no other style has.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.services
 import qs.controls
@@ -11,16 +13,16 @@ Rectangle {
     id: card
 
     required property string uid
-    readonly property var style: Styles.style(uid) ?? Styles.list[0]
-    readonly property bool isDefault: uid === "default"
+    readonly property var style: Styles.style(card.uid) ?? Styles.list[0]   // var: the style's map
+    readonly property bool isDefault: card.uid === "default"
     // the tint is per mode: this one's
     readonly property string tintKey: Theme.dark ? "tint" : "tintLight"
-    readonly property string tintValue: style[tintKey]
-    readonly property bool hasApps: style.targets.some(t => Styles.isApp(t))
-    readonly property var paint: Styles.paint(style, 0.01)
+    readonly property string tintValue: card.style[card.tintKey]
+    readonly property bool hasApps: card.style.targets.some(t => Styles.isApp(t))
+    readonly property var paint: Styles.paint(card.style, 0.01)   // var: { fill, line, lineWidth }
     property bool renaming: false
-    readonly property bool glassOn: style.material === "glass" && Glass.available
-    readonly property bool blurOn: style.material !== "solid"
+    readonly property bool glassOn: card.style.material === "glass" && Glass.available
+    readonly property bool blurOn: card.style.material !== "solid"
 
     // a group's heading inside the card
     component Heading: SectionLabel {
@@ -37,7 +39,7 @@ Rectangle {
         property real step: 1
         property int decimals: 0
         property string unit: ""
-        function put(v, preview) { card.set({ [key]: decimals ? Number(v.toFixed(decimals)) : Math.round(v) }, preview) }
+        function put(v: real, preview: bool): void { card.set({ [row.key]: row.decimals ? Number(v.toFixed(row.decimals)) : Math.round(v) }, preview) }
         ValueSlider {
             from: row.from; to: row.to; step: row.step; decimals: row.decimals; unit: row.unit
             value: card.style[row.key]
@@ -45,7 +47,8 @@ Rectangle {
         }
     }
     // preview: shown while a slider moves, saved when it's let go
-    function set(changes, preview) { Styles.set(uid, changes, preview) }
+    // changes: { field: value }
+    function set(changes: var, preview: bool): void { Styles.set(card.uid, changes, preview) }
 
     width: parent ? parent.width : 0
     height: rows.implicitHeight
@@ -58,7 +61,7 @@ Rectangle {
     component TargetChip: Chip {
         id: chip
         required property string modelData
-        readonly property var info: Styles.describe(modelData)
+        readonly property var info: Styles.describe(chip.modelData)   // var: { glyph, image, name }
         glyph: chip.info.glyph
         image: chip.info.image
         text: chip.info.name

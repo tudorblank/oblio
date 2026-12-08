@@ -8,20 +8,20 @@ import qs.controls
 Grid {
     id: iv
 
-    required property var widget        // the BarWidget it's in
+    required property BarWidget widget
     property string icon
     property string value
     property bool showValue: true
     property color color: Theme.text
 
     anchors.centerIn: parent
-    rows: widget.vertical ? -1 : 1
-    columns: widget.vertical ? 1 : -1
-    flow: widget.vertical ? Grid.TopToBottom : Grid.LeftToRight
-    spacing: widget.vertical ? 0 : widget.m.gap
+    rows: iv.widget.vertical ? -1 : 1
+    columns: iv.widget.vertical ? 1 : -1
+    flow: iv.widget.vertical ? Grid.TopToBottom : Grid.LeftToRight
+    spacing: iv.widget.vertical ? 0 : iv.widget.m.gap
     horizontalItemAlignment: Grid.AlignHCenter
     verticalItemAlignment: Grid.AlignVCenter
-    readonly property real length: widget.vertical ? implicitHeight : implicitWidth
+    readonly property real length: iv.widget.vertical ? iv.implicitHeight : iv.implicitWidth
 
     Glyph {
         text: iv.icon

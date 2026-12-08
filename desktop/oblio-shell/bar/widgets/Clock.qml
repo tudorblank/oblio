@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Date and time in a Qt date format and a language of its own; the popup is a month calendar.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import qs.services
@@ -9,8 +11,8 @@ import qs.bar
 BarWidget {
     id: w
 
-    readonly property var locale: Qt.locale(opt("language"))
-    readonly property string format: opt("format") || "HH:mm"
+    readonly property var locale: Qt.locale(w.opt("language"))   // var: a Locale (no property type for it)
+    readonly property string format: w.opt("format") || "HH:mm"
     readonly property string formatted: clock.date.toLocaleString(locale, format)
     // a side bar stacks the parts: "Tue 24 Nov 15:13" -> Tue / 24 / Nov / 15 / 13
     readonly property string shown: vertical ? formatted.split(/[\s:]+/).filter(p => p).join("\n") : formatted
@@ -46,11 +48,11 @@ BarWidget {
             id: cal
             property int shift: 0          // months away from this one
             readonly property date today: clock.date
-            readonly property date month: new Date(today.getFullYear(), today.getMonth() + shift, 1)
+            readonly property date month: new Date(cal.today.getFullYear(), cal.today.getMonth() + cal.shift, 1)
             // the week starts as the system's formats say; names in the clock's language
             readonly property int firstDay: Qt.locale().firstDayOfWeek % 7      // 0 = Sunday
-            readonly property var names: w.locale
-            readonly property int lead: (month.getDay() - firstDay + 7) % 7
+            readonly property var names: w.locale   // var: a Locale
+            readonly property int lead: (cal.month.getDay() - cal.firstDay + 7) % 7
             spacing: 6
             topPadding: 4
             bottomPadding: 4
@@ -87,13 +89,14 @@ BarWidget {
                 Repeater {
                     model: 7
                     Text {
+                        id: dayName
                         required property int index
                         width: 38
                         height: 24
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
-                        text: cal.names.dayName((cal.firstDay + index) % 7, Locale.ShortFormat).slice(0, 2)
+                        text: cal.names.dayName((cal.firstDay + dayName.index) % 7, Locale.ShortFormat).slice(0, 2)
                         color: Theme.subtext
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.textCaption
@@ -104,10 +107,11 @@ BarWidget {
                 Repeater {
                     model: 42
                     Item {
+                        id: cell
                         required property int index
-                        readonly property date day: new Date(cal.month.getFullYear(), cal.month.getMonth(), 1 - cal.lead + index)
-                        readonly property bool inMonth: day.getMonth() === cal.month.getMonth()
-                        readonly property bool isToday: day.toDateString() === cal.today.toDateString()
+                        readonly property date day: new Date(cal.month.getFullYear(), cal.month.getMonth(), 1 - cal.lead + cell.index)
+                        readonly property bool inMonth: cell.day.getMonth() === cal.month.getMonth()
+                        readonly property bool isToday: cell.day.toDateString() === cal.today.toDateString()
                         width: 38
                         height: 32
                         Rectangle {
@@ -115,17 +119,17 @@ BarWidget {
                             width: 30
                             height: 30
                             radius: 15
-                            color: parent.isToday ? Theme.accent : "transparent"
+                            color: cell.isToday ? Theme.accent : "transparent"
                         }
                         Text {
                             anchors.centerIn: parent
                             textFormat: Text.PlainText
-                            text: parent.day.getDate()
-                            color: parent.isToday ? Theme.accentFg : Theme.text
-                            opacity: parent.inMonth ? 1 : 0.35
+                            text: cell.day.getDate()
+                            color: cell.isToday ? Theme.accentFg : Theme.text
+                            opacity: cell.inMonth ? 1 : 0.35
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.textLabel
-                            font.weight: parent.isToday ? Font.Bold : Font.Normal
+                            font.weight: cell.isToday ? Font.Bold : Font.Normal
                         }
                     }
                 }

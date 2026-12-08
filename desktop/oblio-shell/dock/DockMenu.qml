@@ -2,25 +2,30 @@
 // Right-click menu of a dock icon: the app's windows, new window, pin to dock, quit.
 // Clicking anywhere else closes it.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import Quickshell
+import Quickshell.Hyprland
 import qs.services
+import qs.dock
 import qs.controls
 import qs.surfaces
 
 Popover {
     id: menu
 
-    property var dock
-    property var item: null                      // the DockItem it opened from
-    readonly property var app: item ? item.app : null
-    readonly property var entry: item ? item.entry : null
+    required property Dock dock
+    property DockItem item: null                 // the DockItem it opened from
+    readonly property var app: menu.item ? menu.item.app : null   // var: { id, pinned, windows }
+    readonly property DesktopEntry entry: menu.item ? menu.item.entry : null
 
     cardWidth: 260
     padding: 6
 
-    function show(item) {
+    function show(item: DockItem): void {
         menu.item = item
-        open(dock.screen, dock.screenRect(item), dock.edge, item)
+        menu.open(menu.dock.screen, menu.dock.screenRect(item), menu.dock.edge, item)
     }
 
     Column {
@@ -46,12 +51,14 @@ Popover {
             model: menu.app ? menu.app.windows : []
 
             MenuEntry {
+                id: window
                 popover: menu
                 inset: menu.padding
-                required property var modelData
-                text: modelData.title || menu.app.id
-                dim: Windows.isMinimized(modelData)
-                onClicked: Windows.focus(modelData)
+                // typed: it turns null (and re-evaluates) when the window closes before its row goes
+                required property HyprlandToplevel modelData
+                text: window.modelData?.title || menu.app.id
+                dim: window.modelData !== null && Windows.isMinimized(window.modelData)
+                onClicked: Windows.focus(window.modelData)
             }
         }
 

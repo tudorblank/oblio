@@ -10,7 +10,7 @@ import qs.bar
 BarWidget {
     id: w
 
-    function glyph(p) { return Icons.brightness[p < 34 ? 0 : p < 67 ? 1 : 2] }
+    function glyph(p: real): string { return Icons.brightness[p < 34 ? 0 : p < 67 ? 1 : 2] }
 
     Component.onCompleted: Brightness.hold(w)
     Component.onDestruction: Brightness.release(w)

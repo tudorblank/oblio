@@ -2,6 +2,8 @@
 // Settings > Appearance: light/dark, accent, styles, fonts, animations. Mode, accent and fonts apply
 // to the shell, GTK apps, browsers, icons, the terminal and Hyprland (services/SystemTheme.qml);
 // styles are the look of the shell's parts and of apps (services/Styles.qml, settings/styles/StyleCard.qml).
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import qs.services
@@ -18,8 +20,8 @@ Column {
     component ModeTile: PreviewTile {
         id: tile
         property string mode
-        readonly property bool dark: mode === "dark"
-        selected: Settings.opts.themeMode === mode
+        readonly property bool dark: tile.mode === "dark"
+        selected: Settings.opts.themeMode === tile.mode
         width: 148
         height: 112
         frameHeight: 86
@@ -100,7 +102,7 @@ Column {
             spacing: 12
             Repeater {
                 model: ScriptModel { values: Styles.uids }
-                StyleCard { required property string modelData; uid: modelData }
+                StyleCard { id: styleCard; required property string modelData; uid: styleCard.modelData }
             }
         }
         // a new style, applied to nothing yet

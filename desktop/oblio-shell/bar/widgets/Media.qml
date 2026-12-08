@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell.Widgets
+import Quickshell.Services.Mpris
 import qs.services
 import qs.controls
 import qs.bar
@@ -13,17 +14,17 @@ import qs.bar
 BarWidget {
     id: w
 
-    readonly property var player: Media.player
+    readonly property MprisPlayer player: Media.player
     readonly property bool playing: Media.playing
     readonly property string title: Media.title
     readonly property string artist: Media.artist
     readonly property string art: Media.art
-    readonly property bool hidden: player === null || (opt("hideIdle") && !playing)
+    readonly property bool hidden: w.player === null || (w.opt("hideIdle") && !w.playing)
     // it lingers a moment after it would hide (skipping and seeking pause the player for an
     // instant), and slides open and shut; meanwhile it shows what it showed last
     property bool shown: false
-    Component.onCompleted: shown = !hidden
-    onHiddenChanged: if (hidden) linger.restart(); else { linger.stop(); shown = true }
+    Component.onCompleted: w.shown = !w.hidden
+    onHiddenChanged: if (w.hidden) linger.restart(); else { linger.stop(); w.shown = true }
     Timer { id: linger; interval: 1500; onTriggered: w.shown = !w.hidden }
     property string keptTitle
     property string keptArtist
@@ -32,9 +33,9 @@ BarWidget {
     Binding { target: w; property: "keptArtist"; value: w.artist; when: w.player !== null; restoreMode: Binding.RestoreNone }
     Binding { target: w; property: "keptArt"; value: w.art; when: w.player !== null; restoreMode: Binding.RestoreNone }
 
-    reveal: shown ? 1 : 0
+    reveal: w.shown ? 1 : 0
     Behavior on reveal { Anim {} }
-    length: (vertical ? m.picture : row.implicitWidth) * reveal
+    length: (w.vertical ? w.m.picture : row.implicitWidth) * w.reveal
     clip: true
     popup: panel
     popupWidth: 340
@@ -209,9 +210,9 @@ BarWidget {
                         hoverEnabled: true
                         preventStealing: true
                         cursorShape: Qt.PointingHandCursor
-                        function at(x) { return Math.max(0, Math.min(1, x / width)) }
-                        onPressed: m => seek.dragFrac = at(m.x)
-                        onPositionChanged: m => { if (pressed) seek.dragFrac = at(m.x) }
+                        function at(x: real): real { return Math.max(0, Math.min(1, x / seekArea.width)) }
+                        onPressed: m => seek.dragFrac = seekArea.at(m.x)
+                        onPositionChanged: m => { if (seekArea.pressed) seek.dragFrac = seekArea.at(m.x) }
                         onReleased: {
                             Media.seek(seek.dragFrac * Media.length)
                             seek.dragFrac = -1

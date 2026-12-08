@@ -100,10 +100,11 @@ BarWidget {
                 delegate: Column {
                     id: net
                     required property string modelData
-                    readonly property var n: Network.networks.find(x => x.name === modelData) ?? ({ name: modelData })
-                    readonly property bool asking: list.asking === modelData
-                    readonly property string armed: confirm.armedFor(modelData)
-                    readonly property bool open: n.security === Network.Open
+                    // var: the network's map from the service
+                    readonly property var n: Network.networks.find(x => x.name === net.modelData) ?? ({ name: net.modelData })
+                    readonly property bool asking: list.asking === net.modelData
+                    readonly property string armed: confirm.armedFor(net.modelData)
+                    readonly property bool open: net.n.security === Network.Open
                     width: nets.width
 
                     ListRow {

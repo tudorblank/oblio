@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // This screen's workspaces: the first few always, more when they're in use. Click to go there,
 // scroll to move through them.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell.Hyprland
 import qs.services
@@ -9,21 +11,23 @@ import qs.bar
 BarWidget {
     id: w
 
-    readonly property var monitor: bar ? Hyprland.monitorFor(bar.screen) : null
-    readonly property int active: monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id : 1
+    readonly property HyprlandMonitor monitor: w.bar ? Hyprland.monitorFor(w.bar.screen) : null
+    readonly property int active: w.monitor && w.monitor.activeWorkspace ? w.monitor.activeWorkspace.id : 1
     // this screen's: other monitors' windows don't make a pill look busy here
-    readonly property var used: Hyprland.workspaces.values.filter(ws => ws.id > 0 && (!monitor || ws.monitor === monitor))
-    readonly property int last: Math.max(opt("count"), active, ...used.map(ws => ws.id))
-    readonly property bool numbers: opt("style") === "numbers"
-    function windows(id) {
-        const ws = used.find(x => x.id === id)
+    // var: a JS array of HyprlandWorkspace
+    readonly property var used: Hyprland.workspaces.values.filter(ws => ws.id > 0 && (!w.monitor || ws.monitor === w.monitor))
+    readonly property int last: Math.max(w.opt("count"), w.active, ...w.used.map(ws => ws.id))
+    readonly property bool numbers: w.opt("style") === "numbers"
+    function windows(id: int): int {
+        const ws = w.used.find(x => x.id === id)
         return ws ? ws.toplevels.values.length : 0
     }
-    function go(target) { Hypr.dsp("focus", { workspace: target }) }
+    // target: a workspace number or a relative one like "m+1"
+    function go(target: var): void { Hypr.dsp("focus", { workspace: target }) }
 
     interactive: false
-    onScrolled: s => go(s > 0 ? "m-1" : "m+1")
-    length: vertical ? row.implicitHeight : row.implicitWidth
+    onScrolled: s => w.go(s > 0 ? "m-1" : "m+1")
+    length: w.vertical ? row.implicitHeight : row.implicitWidth
 
     // pills along the bar: a row, or a column on a side bar
     Grid {
@@ -42,14 +46,14 @@ BarWidget {
             Item {
                 id: ws
                 required property int index
-                readonly property int number: index + 1
-                readonly property bool current: number === w.active
-                readonly property bool occupied: w.windows(number) > 0
+                readonly property int number: ws.index + 1
+                readonly property bool current: ws.number === w.active
+                readonly property bool occupied: w.windows(ws.number) > 0
                 // the current one is a longer pill along the bar
-                readonly property real along: w.numbers ? w.m.cell : current ? w.m.pill : w.m.dot
+                readonly property real along: w.numbers ? w.m.cell : ws.current ? w.m.pill : w.m.dot
                 readonly property real across: w.numbers ? w.m.cell : w.m.dot
-                width: w.vertical ? across : along
-                height: w.vertical ? along : across
+                width: w.vertical ? ws.across : ws.along
+                height: w.vertical ? ws.along : ws.across
 
                 Behavior on width { NumberAnimation { duration: Theme.ms(200); easing.type: Easing.OutCubic } }
                 Behavior on height { NumberAnimation { duration: Theme.ms(200); easing.type: Easing.OutCubic } }

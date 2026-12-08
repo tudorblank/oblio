@@ -7,40 +7,42 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Widgets
 import qs.services
+import qs.dock
 
 Scope {
     id: fx
 
-    required property var dock
-    readonly property var screen: dock.screen
-    readonly property bool sideways: dock.vertical
+    required property Dock dock
+    readonly property ShellScreen screen: fx.dock.screen
+    readonly property bool sideways: fx.dock.vertical
 
     ListModel { id: flights }
     readonly property bool flying: flights.count > 0
 
-    function onScreen(r) {
-        const cx = r.x + r.width / 2, cy = r.y + r.height / 2
-        return cx >= screen.x && cx < screen.x + screen.width && cy >= screen.y && cy < screen.y + screen.height
+    function onScreen(r: rect): bool {
+        const s = fx.screen, cx = r.x + r.width / 2, cy = r.y + r.height / 2
+        return cx >= s.x && cx < s.x + s.width && cy >= s.y && cy < s.y + s.height
     }
-    function start(kind, address, r, active, deadline) {
-        if (!onScreen(r)) return
+    function start(kind: string, address: string, r: rect, active: bool, deadline: int): void {
+        if (!fx.onScreen(r)) return
         for (let i = flights.count - 1; i >= 0; i--)
             if (flights.get(i).address === address) flights.remove(i)
-        const icon = dock.iconRect(address)
+        const icon = fx.dock.iconRect(address)
         flights.append({
             kind: kind, address: address, active: active, deadline: deadline,
-            wx: r.x - screen.x, wy: r.y - screen.y, ww: r.width, wh: r.height,
+            wx: r.x - fx.screen.x, wy: r.y - fx.screen.y, ww: r.width, wh: r.height,
             ix: icon.x, iy: icon.y, iw: icon.width, ih: icon.height,
         })
     }
 
     Connections {
         target: Windows
-        function onLeaving(address, from, active, deadline) { fx.start("out", address, from, active, deadline) }
-        function onArriving(address, to, deadline) { fx.start("in", address, to, true, deadline) }
+        function onLeaving(address: string, from: rect, active: bool, deadline: int): void { fx.start("out", address, from, active, deadline) }
+        function onArriving(address: string, to: rect, deadline: int): void { fx.start("in", address, to, true, deadline) }
     }
 
     // always mapped, as an empty 1x1 surface while nothing flies: Hyprland fades in every layer
@@ -49,11 +51,11 @@ Scope {
     PanelWindow {
         id: win
         readonly property bool flying: flights.count > 0
-        readonly property bool ready: flying && width === fx.screen.width && height === fx.screen.height
+        readonly property bool ready: win.flying && win.width === fx.screen.width && win.height === fx.screen.height
         screen: fx.screen
         anchors { top: true; left: true }
-        implicitWidth: flying ? fx.screen.width : 1
-        implicitHeight: flying ? fx.screen.height : 1
+        implicitWidth: win.flying ? fx.screen.width : 1
+        implicitHeight: win.flying ? fx.screen.height : 1
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
         mask: Region {}
@@ -79,36 +81,36 @@ Scope {
                 required property real iw
                 required property real ih
 
-                readonly property var toplevel: Windows.toplevel(address)
+                readonly property HyprlandToplevel toplevel: Windows.toplevel(flight.address)
                 // the picture is on screen, at full size (or there won't be one)
                 readonly property bool shown: (shot.hasContent || noPicture.fired) && win.ready
                 property bool reported: false
 
                 // 0: where the window is, 1: in the icon
-                property real p: kind === "out" ? 0 : 1
-                function ease(t) { t = Math.max(0, Math.min(1, t)); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 }
-                function lerp(a, b, t) { return a + (b - a) * t }
-                readonly property real across: ease(p / 0.85)
-                readonly property real toward: ease((p - 0.08) / 0.92)
-                readonly property real cx: lerp(wx + ww / 2, ix + iw / 2, fx.sideways ? toward : across)
-                readonly property real cy: lerp(wy + wh / 2, iy + ih / 2, fx.sideways ? across : toward)
-                readonly property real w: lerp(ww, iw, fx.sideways ? toward : across)
-                readonly property real h: lerp(wh, ih, fx.sideways ? across : toward)
+                property real p: flight.kind === "out" ? 0 : 1
+                function ease(t: real): real { t = Math.max(0, Math.min(1, t)); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 }
+                function lerp(a: real, b: real, t: real): real { return a + (b - a) * t }
+                readonly property real across: flight.ease(flight.p / 0.85)
+                readonly property real toward: flight.ease((flight.p - 0.08) / 0.92)
+                readonly property real cx: flight.lerp(flight.wx + flight.ww / 2, flight.ix + flight.iw / 2, fx.sideways ? flight.toward : flight.across)
+                readonly property real cy: flight.lerp(flight.wy + flight.wh / 2, flight.iy + flight.ih / 2, fx.sideways ? flight.across : flight.toward)
+                readonly property real w: flight.lerp(flight.ww, flight.iw, fx.sideways ? flight.toward : flight.across)
+                readonly property real h: flight.lerp(flight.wh, flight.ih, fx.sideways ? flight.across : flight.toward)
 
-                x: Math.round(cx - w / 2)
-                y: Math.round(cy - h / 2)
-                width: Math.max(1, Math.round(w))
-                height: Math.max(1, Math.round(h))
+                x: Math.round(flight.cx - flight.w / 2)
+                y: Math.round(flight.cy - flight.h / 2)
+                width: Math.max(1, Math.round(flight.w))
+                height: Math.max(1, Math.round(flight.h))
                 // as see-through as the window (its style); fades as it reaches the icon, so it ends
                 // inside it, not on top of it
-                opacity: Styles.appOpacity(Windows.appId(toplevel)) * (p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3)
+                opacity: Styles.appOpacity(Windows.appId(flight.toplevel)) * (flight.p < 0.7 ? 1 : 1 - (flight.p - 0.7) / 0.3)
 
                 // once the picture is up, the next frame on screen has it: then tell Lua; it answers with go.
                 // A frame is asked for, in case nothing else changes (no picture)
-                onShownChanged: if (shown && Window.window) Window.window.update()
+                onShownChanged: if (flight.shown && flight.Window.window) flight.Window.window.update()
                 Connections {
                     target: flight.shown && !flight.reported ? flight.Window.window : null
-                    function onFrameSwapped() {
+                    function onFrameSwapped(): void {
                         if (flight.reported) return
                         flight.reported = true
                         Windows.ready(flight.address, flight.kind)
@@ -122,12 +124,12 @@ Scope {
                 }
                 Connections {
                     target: Windows
-                    function onGoing(address, duration) {
+                    function onGoing(address: string, duration: int): void {
                         if (address !== flight.address) return
                         run.duration = duration
                         run.start()
                     }
-                    function onDropped(address) { if (address === flight.address) flights.remove(flight.index) }
+                    function onDropped(address: string): void { if (address === flight.address) flights.remove(flight.index) }
                 }
                 // a window that gives no picture (yet) flies as its border only, after this long
                 Timer {
@@ -135,7 +137,7 @@ Scope {
                     property bool fired: false
                     running: true
                     interval: 250
-                    onTriggered: fired = true
+                    onTriggered: noPicture.fired = true
                 }
 
                 NumberAnimation {

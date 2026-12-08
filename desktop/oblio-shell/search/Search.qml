@@ -3,6 +3,8 @@
 // little way down the focused screen and widens as you type, with the apps that match in a card
 // under it. Up and Down (or Tab) pick, Enter opens, Escape or a click outside closes. Its look is
 // the "search" part's style, its size and place its options (services/Parts.qml).
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import qs.services
@@ -15,37 +17,38 @@ Scope {
     readonly property bool shown: overlay.shown
     property string query: ""
     property int selected: 0
-    readonly property bool typing: query !== ""
+    readonly property bool typing: root.query !== ""
     // the pointer picks a row only once it moves: a list appearing under a resting pointer
     // doesn't take the keyboard's pick. Typing hands the pick back to the keyboard
     property bool pointing: false
-    property var rest: null
-    onQueryChanged: { pointing = false; rest = null }
-    function hover(index, at) {
-        if (!pointing) {
-            if (!rest) { rest = at; return }
-            if (Math.abs(at.x - rest.x) + Math.abs(at.y - rest.y) < 3) return
-            pointing = true
+    property point rest
+    property bool rested: false
+    onQueryChanged: { root.pointing = false; root.rested = false }
+    function hover(index: int, at: point): void {
+        if (!root.pointing) {
+            if (!root.rested) { root.rest = at; root.rested = true; return }
+            if (Math.abs(at.x - root.rest.x) + Math.abs(at.y - root.rest.y) < 3) return
+            root.pointing = true
         }
-        selected = index
+        root.selected = index
     }
 
-    function opt(key) { return Parts.option("search", key) }
-    function open() {
-        query = ""
+    function opt(key: string): var { return Parts.option("search", key) }
+    function open(): void {
+        root.query = ""
         field.text = ""
-        overlay.open()
+        overlay.open(null)
     }
-    function close() { overlay.close() }
-    function toggle() { overlay.shown ? close() : open() }
-    function move(by) { selected = Math.max(0, Math.min(selected + by, results.values.length - 1)) }
-    function launch(entry) {
-        if (Apps.launch(entry)) close()
+    function close(): void { overlay.close() }
+    function toggle(): void { overlay.shown ? root.close() : root.open() }
+    function move(by: int): void { root.selected = Math.max(0, Math.min(root.selected + by, results.values.length - 1)) }
+    function launch(entry: DesktopEntry): void {
+        if (Apps.launch(entry)) root.close()
     }
 
     Connections {
         target: Menus
-        function onRequested(part, action, arg) {
+        function onRequested(part: string, action: string, arg: string): void {
             if (part !== "search") return
             if (action === "toggle") root.toggle()
             else if (action === "close") root.close()
@@ -65,7 +68,7 @@ Scope {
         part: "search"
         exclusive: true
         fading: pill
-        onShownChanged: if (shown) Qt.callLater(() => field.forceActiveFocus())
+        onShownChanged: if (overlay.shown) Qt.callLater(() => field.forceActiveFocus())
 
         Card {
             id: pill
@@ -75,7 +78,7 @@ Scope {
             y: Math.round(overlay.window.height * root.opt("top") / 100)
             width: root.typing ? root.opt("width") : Math.round(root.opt("width") * 0.6)
             height: root.typing ? 56 : 50
-            radius: height / 2
+            radius: pill.height / 2
             opacity: root.shown ? 1 : 0
             scale: root.shown ? 1 : 1.1
 
@@ -108,7 +111,7 @@ Scope {
                 selectedTextColor: Theme.accentFg
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.textLarge
-                onTextChanged: root.query = text
+                onTextChanged: root.query = field.text
 
                 Keys.onEscapePressed: root.close()
                 Keys.onReturnPressed: root.launch(results.values[root.selected])
@@ -142,11 +145,11 @@ Scope {
             readonly property bool open: root.typing && root.shown
             anchors.horizontalCenter: parent.horizontalCenter
             width: pill.width
-            height: shownRows * (rowHeight + spacing) - spacing + 2 * pad
+            height: list.shownRows * (list.rowHeight + list.spacing) - list.spacing + 2 * list.pad
             // slides up into place under the pill as it opens
-            y: pill.y + pill.height + pill.gap + (open ? 0 : 48)
-            opacity: open ? 1 : 0
-            visible: opacity > 0
+            y: pill.y + pill.height + pill.gap + (list.open ? 0 : 48)
+            opacity: list.open ? 1 : 0
+            visible: list.opacity > 0
 
             Behavior on y { Spring {} }
             Behavior on height { Spring {} }
@@ -175,7 +178,7 @@ Scope {
                 highlightMoveDuration: Theme.ms(150)
                 highlightRangeMode: ListView.ApplyRange
                 preferredHighlightBegin: 0
-                preferredHighlightEnd: height
+                preferredHighlightEnd: view.height
                 highlight: Rectangle {
                     radius: Theme.inner(list.pad)
                     color: Theme.tint(Theme.accent, 0.14)
@@ -183,11 +186,12 @@ Scope {
                     border.color: Theme.tint(Theme.accent, 0.3)
                 }
                 delegate: SearchRow {
+                    id: row
                     width: view.width
                     height: list.rowHeight
                     details: root.opt("details")
-                    onHovered: at => root.hover(index, at)
-                    onPicked: root.launch(modelData)
+                    onHovered: at => root.hover(row.index, at)
+                    onPicked: root.launch(row.modelData)
                 }
             }
         }

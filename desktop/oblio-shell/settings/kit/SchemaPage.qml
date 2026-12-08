@@ -8,7 +8,7 @@ import qs.services
 Column {
     id: page
 
-    required property var groups
+    required property var groups        // var: [{ title, keys }]
 
     spacing: Theme.groupSpacing
 
@@ -16,7 +16,7 @@ Column {
         model: page.groups
         SettingGroup {
             id: group
-            required property var modelData
+            required property var modelData   // var: { title, keys }
             title: group.modelData.title
             OptionList { keys: group.modelData.keys }
         }

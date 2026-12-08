@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Oblio's settings (SUPER+I, or `qs -p ~/.config/oblio-shell ipc call settings toggle`).
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
-import Quickshell.Hyprland
 import qs.services
 import qs.controls
 import qs.surfaces
@@ -19,26 +18,27 @@ Scope {
     // a page opens at its top
     onPageChanged: flick.contentY = 0
 
-    // the pages (services/SettingsPages.qml); a hand-made one by its page name
+    // the pages (services/SettingsPages.qml); a hand-made one by its page name (var: plain page
+    // entries, a name -> Component map)
     readonly property var pages: SettingsPages.list
-    readonly property var current: pages[page] ?? pages[0]
+    readonly property var current: root.pages[root.page] ?? root.pages[0]
     readonly property var components: ({ display: displayPage, bar: barPage, dock: dockPage, appearance: lookPage,
                                          wallpaper: wallpaperPage, battery: batteryPage })
 
-    function open() {
+    function open(): void {
         Displays.refresh()
-        overlay.open()
+        overlay.open(null)
     }
-    function close() { shown = false }
+    function close(): void { root.shown = false }
     // a page by its id ("bar"; a title from older callers works too), or where it was
     function openPage(id: string): void {
         const i = SettingsPages.find(id)
-        if (i >= 0) page = i
-        open()
+        if (i >= 0) root.page = i
+        root.open()
     }
     Connections {
         target: Menus
-        function onRequested(part, action, arg) {
+        function onRequested(part: string, action: string, arg: string): void {
             if (part !== "settings") return
             // (the settings IPC, services/Settings.qml, sends these too)
             if (action === "toggle") root.shown ? root.close() : root.open()
@@ -48,8 +48,8 @@ Scope {
     }
 
     // closing the panel doesn't keep a change nobody confirmed (a display change goes back)
-    onShownChanged: if (!shown) {
-        for (const p of pages) {
+    onShownChanged: if (!root.shown) {
+        for (const p of root.pages) {
             if (!p.draft) continue
             if (p.draft.revert) p.draft.revert()
             p.draft.discard()
@@ -58,26 +58,28 @@ Scope {
 
     // edges and corners resize: hx/hy say which side moves (-1 left/top, 1 right/bottom)
     component Grip: MouseArea {
+        id: grip
         property int hx
         property int hy
         property point start
         property rect from
         readonly property int t: 8
-        x: hx < 0 ? -t / 2 : hx > 0 ? card.width - t / 2 : t
-        y: hy < 0 ? -t / 2 : hy > 0 ? card.height - t / 2 : t
-        width: hx === 0 ? card.width - 2 * t : t
-        height: hy === 0 ? card.height - 2 * t : t
+        x: grip.hx < 0 ? -grip.t / 2 : grip.hx > 0 ? card.width - grip.t / 2 : grip.t
+        y: grip.hy < 0 ? -grip.t / 2 : grip.hy > 0 ? card.height - grip.t / 2 : grip.t
+        width: grip.hx === 0 ? card.width - 2 * grip.t : grip.t
+        height: grip.hy === 0 ? card.height - 2 * grip.t : grip.t
         z: 10
         preventStealing: true
-        cursorShape: hx === 0 ? Qt.SizeVerCursor : hy === 0 ? Qt.SizeHorCursor
-                   : hx === hy ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
+        cursorShape: grip.hx === 0 ? Qt.SizeVerCursor : grip.hy === 0 ? Qt.SizeHorCursor
+                   : grip.hx === grip.hy ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
         onPressed: m => {
-            start = mapToItem(overlay.window.contentItem, m.x, m.y)
-            from = Qt.rect(card.x, card.y, card.width, card.height)
+            grip.start = grip.mapToItem(overlay.window.contentItem, m.x, m.y)
+            grip.from = Qt.rect(card.x, card.y, card.width, card.height)
         }
         onPositionChanged: m => {
-            const p = mapToItem(overlay.window.contentItem, m.x, m.y)
-            const dx = p.x - start.x, dy = p.y - start.y
+            const p = grip.mapToItem(overlay.window.contentItem, m.x, m.y)
+            const hx = grip.hx, hy = grip.hy, from = grip.from
+            const dx = p.x - grip.start.x, dy = p.y - grip.start.y
             if (hx > 0) card.width = Math.max(card.minWidth, Math.min(from.width + dx, overlay.window.width - from.x - 8))
             if (hy > 0) card.height = Math.max(card.minHeight, Math.min(from.height + dy, overlay.window.height - from.y - 8))
             if (hx < 0) {
@@ -108,14 +110,15 @@ Scope {
             readonly property int minWidth: 640
             readonly property int minHeight: 480
             property bool placed: false
-            function fit() {
+            function fit(): void {
+                const win = overlay.window
                 // a hidden window's size is meaningless
-                if (!overlay.window.visible || overlay.window.width < minWidth || overlay.window.height < minHeight) return
-                width = Math.max(Math.min(width, overlay.window.width - 16), Math.min(minWidth, overlay.window.width - 16))
-                height = Math.max(Math.min(height, overlay.window.height - 16), Math.min(minHeight, overlay.window.height - 16))
-                if (!placed) { x = (overlay.window.width - width) / 2; y = (overlay.window.height - height) / 2; placed = true }
-                x = Math.max(8, Math.min(x, overlay.window.width - width - 8))
-                y = Math.max(8, Math.min(y, overlay.window.height - height - 8))
+                if (!win.visible || win.width < card.minWidth || win.height < card.minHeight) return
+                card.width = Math.max(Math.min(card.width, win.width - 16), Math.min(card.minWidth, win.width - 16))
+                card.height = Math.max(Math.min(card.height, win.height - 16), Math.min(card.minHeight, win.height - 16))
+                if (!card.placed) { card.x = (win.width - card.width) / 2; card.y = (win.height - card.height) / 2; card.placed = true }
+                card.x = Math.max(8, Math.min(card.x, win.width - card.width - 8))
+                card.y = Math.max(8, Math.min(card.y, win.height - card.height - 8))
             }
             width: 880
             height: 600
@@ -127,11 +130,11 @@ Scope {
             Behavior on scale { NumberAnimation { duration: Theme.ms(220); easing.type: Easing.OutCubic } }
 
             Keys.onEscapePressed: root.shown = false
-            onVisibleChanged: if (visible) { fit(); forceActiveFocus() }
+            onVisibleChanged: if (card.visible) { card.fit(); card.forceActiveFocus() }
             Connections {
                 target: overlay.window
-                function onWidthChanged() { card.fit() }
-                function onHeightChanged() { card.fit() }
+                function onWidthChanged(): void { card.fit() }
+                function onHeightChanged(): void { card.fit() }
             }
 
             // clicks on the card don't fall through to the dim layer
@@ -142,8 +145,9 @@ Scope {
                 width: parent.width
                 height: 64
                 DragHandler {
+                    id: mover
                     target: card
-                    cursorShape: active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                    cursorShape: mover.active ? Qt.ClosedHandCursor : Qt.ArrowCursor
                     xAxis.minimum: 8
                     xAxis.maximum: overlay.window.width - card.width - 8
                     yAxis.minimum: 8
@@ -270,13 +274,14 @@ Scope {
                             model: root.pages
 
                             Rectangle {
-                                required property var modelData
+                                id: pageRow
+                                required property var modelData   // var: a page entry
                                 required property int index
-                                readonly property bool selected: root.page === index
+                                readonly property bool selected: root.page === pageRow.index
                                 width: sidebar.width
                                 height: 40
                                 radius: 12
-                                color: selected ? Theme.tint(Theme.accent, 0.16) : area.containsMouse ? Theme.hover : "transparent"
+                                color: pageRow.selected ? Theme.tint(Theme.accent, 0.16) : area.containsMouse ? Theme.hover : "transparent"
 
                                 Behavior on color { ColorAnimation { duration: Theme.ms(140) } }
 
@@ -287,7 +292,7 @@ Scope {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 20
                                     horizontalAlignment: Text.AlignHCenter
-                                    text: parent.modelData.icon
+                                    text: pageRow.modelData.icon
                                     color: parent.selected ? Theme.accent : Theme.subtext
                                     font.family: Theme.iconFont
                                     font.pixelSize: 15
@@ -298,7 +303,7 @@ Scope {
                                     anchors.left: icon.right
                                     anchors.leftMargin: 12
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: parent.modelData.title
+                                    text: pageRow.modelData.title
                                     color: parent.selected ? Theme.accent : Theme.text
                                     font.pixelSize: Theme.textTitle
                                     font.weight: parent.selected ? Font.DemiBold : Font.Normal
@@ -309,7 +314,7 @@ Scope {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.page = parent.index
+                                    onClicked: root.page = pageRow.index
                                 }
                             }
                         }
@@ -409,32 +414,32 @@ Scope {
                     readonly property real range: flick.contentHeight + flick.bottomMargin - flick.height
                     readonly property bool busy: barArea.containsMouse || barArea.pressed || flick.moving
                     property bool shown: false
-                    visible: range > 0
+                    visible: scrollBar.range > 0
                     anchors.right: flick.right
                     anchors.rightMargin: 4
                     y: flick.y + 4
                     width: 14
                     height: flick.height - 8
-                    function show() { shown = true; hideTimer.restart() }
-                    onBusyChanged: show()
+                    function show(): void { scrollBar.shown = true; hideTimer.restart() }
+                    onBusyChanged: scrollBar.show()
                     Connections {
                         target: flick
-                        function onContentYChanged() { scrollBar.show() }
+                        function onContentYChanged(): void { scrollBar.show() }
                     }
                     Timer {
                         id: hideTimer
                         interval: 1000
-                        onTriggered: if (scrollBar.busy) restart(); else scrollBar.shown = false
+                        onTriggered: if (scrollBar.busy) hideTimer.restart(); else scrollBar.shown = false
                     }
 
                     Rectangle {
                         id: handle
-                        readonly property real travel: scrollBar.height - height
+                        readonly property real travel: scrollBar.height - handle.height
                         anchors.right: parent.right
                         anchors.rightMargin: 4
                         width: barArea.containsMouse || barArea.pressed ? 6 : 4
                         height: Math.max(28, flick.height / Math.max(flick.contentHeight + flick.bottomMargin, 1) * scrollBar.height)
-                        y: scrollBar.range > 0 ? flick.contentY / scrollBar.range * travel : 0
+                        y: scrollBar.range > 0 ? flick.contentY / scrollBar.range * handle.travel : 0
                         radius: width / 2
                         color: Theme.tint(Theme.text, barArea.pressed ? 0.5 : barArea.containsMouse ? 0.38 : 0.25)
                         opacity: scrollBar.shown ? 1 : 0
@@ -447,16 +452,16 @@ Scope {
                         hoverEnabled: true
                         preventStealing: true
                         property real grab: 0
-                        function scrollTo(y) {
-                            const f = Math.max(0, Math.min(1, (y - grab) / Math.max(1, handle.travel)))
+                        function scrollTo(y: real): void {
+                            const f = Math.max(0, Math.min(1, (y - barArea.grab) / Math.max(1, handle.travel)))
                             flick.contentY = f * scrollBar.range
                         }
                         onPressed: m => {
                             // on the handle: keep where it was grabbed; on the track: centre it there
-                            grab = m.y >= handle.y && m.y <= handle.y + handle.height ? m.y - handle.y : handle.height / 2
-                            scrollTo(m.y)
+                            barArea.grab = m.y >= handle.y && m.y <= handle.y + handle.height ? m.y - handle.y : handle.height / 2
+                            barArea.scrollTo(m.y)
                         }
-                        onPositionChanged: m => { if (pressed) scrollTo(m.y) }
+                        onPositionChanged: m => { if (barArea.pressed) barArea.scrollTo(m.y) }
                     }
                 }
             }
@@ -473,8 +478,8 @@ Scope {
             // a page's edits not applied yet (the page may be scrolled away from them)
             DraftBanner {
                 id: askBanner
-                readonly property var draft: root.current.draft ?? null
-                visible: draft !== null && draft.dirty && !draft.confirming
+                readonly property var draft: root.current.draft ?? null   // var: the page's draft owner (Displays, Wallpaper)
+                visible: askBanner.draft !== null && askBanner.draft.dirty && !askBanner.draft.confirming
                 text: root.current.draftText ?? ""
                 accent: root.current.draftAccent ?? false
                 Button { text: "Cancel"; onClicked: askBanner.draft.discard() }
@@ -483,11 +488,11 @@ Scope {
             // after an applied change, on any page: keep it, or it goes back by itself
             DraftBanner {
                 id: keepBanner
-                readonly property var page: root.pages.find(p => p.draft && p.draft.confirming) ?? null
-                readonly property int secondsLeft: page ? page.draft.secondsLeft : 0
-                visible: page !== null
-                text: page ? page.keepText : ""
-                note: page ? `Going back in ${Math.max(0, secondsLeft)} s` : ""
+                readonly property var page: root.pages.find(p => p.draft && p.draft.confirming) ?? null   // var: a page entry
+                readonly property int secondsLeft: keepBanner.page ? keepBanner.page.draft.secondsLeft : 0
+                visible: keepBanner.page !== null
+                text: keepBanner.page ? keepBanner.page.keepText : ""
+                note: keepBanner.page ? `Going back in ${Math.max(0, keepBanner.secondsLeft)} s` : ""
                 accent: true
                 Button { text: "Go back"; onClicked: keepBanner.page.draft.revert() }
                 Button { text: "Keep"; primary: true; enabled: keepBanner.secondsLeft > 0; onClicked: keepBanner.page.draft.keep() }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The bell: the notification history (services/Notifications.qml), with the unread count if its
 // option says so, and Do Not Disturb. The popup lists them, newest first; opening it marks them read.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import qs.services
@@ -86,12 +88,13 @@ BarWidget {
                 boundsBehavior: Flickable.StopAtBounds
                 model: ScriptModel { values: Notifications.history; objectProp: "key" }
                 delegate: NotificationCard {
-                    required property var modelData
+                    id: card
+                    required property var modelData   // var: a history entry map
                     width: ListView.view.width
-                    entry: modelData
+                    entry: card.modelData
                     compact: true
                     // a local first: removing it removes this card
-                    onClosed: { const key = modelData.key; Notifications.remove(key) }
+                    onClosed: { const key = card.modelData.key; Notifications.remove(key) }
                 }
             }
         }

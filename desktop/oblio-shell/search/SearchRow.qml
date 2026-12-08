@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One app in Search's results: its icon, its name and what it is.
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import Quickshell
 import qs.services
 
 Item {
     id: row
 
-    required property var modelData        // a desktop entry
+    required property DesktopEntry modelData
     required property int index
-    property bool details: true
+    required property bool details
     signal hovered(point at)            // where the pointer is, on the screen
     signal picked()
 
@@ -53,10 +56,11 @@ Item {
         }
     }
     MouseArea {
+        id: area
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onPositionChanged: m => row.hovered(mapToGlobal(m.x, m.y))
+        onPositionChanged: m => row.hovered(area.mapToGlobal(m.x, m.y))
         onClicked: row.picked()
     }
 }

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Every setting Oblio keeps (services/Settings.qml), once: its kind, default, range or choices, label and
 // about, in the option format of services/Schema.qml. Settings takes its defaults and checks from here,
-// Settings pages draw their rows from here (settings/OptionList.qml). A virtual key (get, put) isn't
-// stored: it reads and writes others (the two focus toggles over focusMode), so older names keep working.
+// Settings pages draw their rows from here (settings/OptionList.qml).
 // version: the settings file's format; migrate() brings an older file's data up to it.
 pragma Singleton
 
@@ -98,14 +97,10 @@ Singleton {
         // scrolling still going to the window under the pointer (clickScroll, 2) or not (click, 0)
         { key: "focusMode", label: "Focus", kind: "choice", default: "clickScroll",
           choices: [{ value: "hover", label: "Follows the mouse" }, { value: "clickScroll", label: "Click, scroll follows" },
-                    { value: "click", label: "Click" }] },
-        { key: "focusKeyboard", label: "Typing follows the mouse", kind: "toggle", virtual: true,
-          about: "Hovering a window focuses it for the keyboard. Off: click a window to type in it",
-          get: o => o.focusMode === "hover", put: (v, o) => ({ focusMode: v ? "hover" : "clickScroll" }) },
-        { key: "focusScroll", label: "Scrolling follows the mouse", kind: "toggle", virtual: true,
-          about: "Scroll the window under the pointer without clicking it first",
-          get: o => o.focusMode !== "click", enabledWhen: o => o.focusMode !== "hover",
-          put: (v, o) => o.focusMode === "hover" ? ({}) : ({ focusMode: v ? "clickScroll" : "click" }) },
+                    { value: "click", label: "Click" }],
+          describe: v => v === "hover" ? "Hovering a window focuses it for the keyboard"
+              : v === "click" ? "Click a window to type in it or scroll it"
+              : "Click a window to type in it; scrolling reaches the window under the pointer" },
         { key: "layout", label: "Layout", about: "How tiled windows share the screen", kind: "choice", default: "dwindle",
           choices: [{ value: "dwindle", label: "Dwindle" }, { value: "master", label: "Master" }, { value: "scrolling", label: "Scrolling" }] },
         { key: "gapsIn", label: "Gaps between windows", kind: "number", default: 5, from: 0, to: 30, unit: " px" },
@@ -151,8 +146,6 @@ Singleton {
         { key: "lockWallpaper", label: "Lock screen", kind: "choice", default: "same",
           choices: [{ value: "same", label: "Same as the desktop" }, { value: "own", label: "Its own" }] },
         { key: "wallpaperLock", label: "Lock screen picture", kind: "text", default: "" },
-        { key: "wallpaperLockSame", label: "Lock screen like the desktop", kind: "toggle", virtual: true,
-          get: o => o.lockWallpaper === "same", put: v => ({ lockWallpaper: v ? "same" : "own" }) },
         { key: "wallpaperFolder", label: "Wallpaper folder", kind: "text", default: "" },
 
         // battery alerts (services/Battery.qml): low while discharging, high while charging (%)

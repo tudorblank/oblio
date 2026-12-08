@@ -13,12 +13,12 @@ Singleton {
 
     // what the screens show now
     readonly property string desktop: Settings.opts.wallpaper
-    readonly property string lock: Settings.opts.wallpaperLockSame ? desktop : Settings.opts.wallpaperLock
+    readonly property string lock: Settings.opts.lockWallpaper === "same" ? desktop : Settings.opts.wallpaperLock
 
-    // choices made in Settings, not applied yet
+    // choices made in Settings, not applied yet; same: the lock screen shows the desktop's
     Draft {
         id: draft
-        applied: ({ desktop: Settings.opts.wallpaper, lock: Settings.opts.wallpaperLock, same: Settings.opts.wallpaperLockSame })
+        applied: ({ desktop: Settings.opts.wallpaper, lock: Settings.opts.wallpaperLock, same: Settings.opts.lockWallpaper === "same" })
     }
     readonly property var applied: draft.applied
     readonly property var edited: draft.edited
@@ -29,7 +29,7 @@ Singleton {
         const e = draft.edited
         Settings.set("wallpaper", e.desktop)
         Settings.set("wallpaperLock", e.lock)
-        Settings.set("wallpaperLockSame", e.same)
+        Settings.set("lockWallpaper", e.same ? "same" : "own")
         draft.discard()
     }
     // what a slot ("desktop" or "lock") shows now, and whether its edited picture differs from that

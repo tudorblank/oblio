@@ -54,9 +54,9 @@ Singleton {
                     },
                 },
                 input: {
-                    follow_mouse: o.focusKeyboard ? 1 : o.focusScroll ? 2 : 0,
+                    follow_mouse: ({ hover: 1, clickScroll: 2, click: 0 })[o.focusMode] ?? 2,
                     // with click to focus, moving between tiled and floating windows mustn't move focus either
-                    float_switch_override_focus: o.focusKeyboard ? 1 : 0,
+                    float_switch_override_focus: o.focusMode === "hover" ? 1 : 0,
                     sensitivity: round(o.sensitivity, 2),
                     natural_scroll: o.naturalScroll,
                     repeat_rate: o.repeatRate,

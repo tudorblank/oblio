@@ -29,13 +29,13 @@ Singleton {
     property bool previewed: false
     property bool filled: false
 
-    // the keys kept in the file (virtual ones only read and write others)
-    readonly property var stored: SettingsSchema.keys.filter(k => !k.virtual).map(k => k.key)
+    // the keys kept in the file
+    readonly property var stored: SettingsSchema.keys.map(k => k.key)
     function option(key: string): var { return SettingsSchema.option(key) }
     function copy(v: var): var { return v !== null && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v }
     function defaultOf(key: string): var {
         const o = option(key)
-        return o && !o.virtual ? copy(o.default) : undefined
+        return o ? copy(o.default) : undefined
     }
 
     // "" when set, else why not. preview: shown at once, saved by the set() that ends it (a slider
@@ -44,16 +44,6 @@ Singleton {
         fill()
         const opt = option(key)
         if (!opt) return refuse(key, value, "no such setting")
-        if (opt.virtual) {
-            const err = Schema.check(opt, value)
-            if (err) return refuse(key, value, err)
-            const changes = opt.put(value, adapter)
-            for (const k in changes) {
-                const e = set(k, changes[k], preview)
-                if (e) return e
-            }
-            return ""
-        }
         value = Schema.normalize(opt, value)
         const err = Schema.check(opt, value)
         if (err) return refuse(key, value, err)
@@ -207,8 +197,7 @@ Singleton {
         function close(): void { Menus.request("settings", "close") }
     }
 
-    // one property per stored key, with its type; defaults and ranges are in SettingsSchema.qml.
-    // The virtual keys read the stored ones (older names: HyprConfig, Wallpaper)
+    // one property per stored key, with its type; defaults and ranges are in SettingsSchema.qml
     QtObject {
         id: adapter
 
@@ -241,8 +230,6 @@ Singleton {
         property bool dockDivider
 
         property string focusMode
-        readonly property bool focusKeyboard: SettingsSchema.byKey.focusKeyboard.get(adapter)
-        readonly property bool focusScroll: SettingsSchema.byKey.focusScroll.get(adapter)
         property string layout
         property int gapsIn
         property int gapsOut
@@ -266,7 +253,6 @@ Singleton {
         property string wallpaper
         property string lockWallpaper
         property string wallpaperLock
-        readonly property bool wallpaperLockSame: SettingsSchema.byKey.wallpaperLockSame.get(adapter)
         property string wallpaperFolder
 
         property bool batteryAlertLow

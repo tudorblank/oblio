@@ -18,7 +18,7 @@ Singleton {
         { id: "bar", title: "Bar", icon: Icons.bar, subtitle: "Its widgets, where it sits and its shape", page: "bar" },
         { id: "dock", title: "Dock", icon: Icons.dock, subtitle: "Where it sits, its shape and its icons", page: "dock" },
         { id: "windows", title: "Windows", icon: Icons.windows, subtitle: "Tiling, gaps, borders and focus",
-          schema: [{ title: "FOCUS", keys: ["focusKeyboard", "focusScroll"] },
+          schema: [{ title: "FOCUS", keys: ["focusMode"] },
                    { title: "TILING", keys: ["layout", "gapsIn", "gapsOut"] },
                    { title: "WINDOWS", keys: ["borderSize", "rounding"] }] },
         { id: "appearance", title: "Appearance", icon: Icons.appearance,

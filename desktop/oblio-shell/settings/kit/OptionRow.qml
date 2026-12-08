@@ -12,10 +12,10 @@ import qs.controls
 SettingRow {
     id: row
 
-    required property var option
-    property var value
+    required property var option       // var: a schema entry (maps and functions)
+    property var value                  // var: a toggle's, choice's, text's or number's value
     property bool locked: false
-    property var context: Settings.opts
+    property QtObject context: Settings.opts
     // preview: a slider while it's dragged (show it; the value to keep comes on release)
     signal picked(var value, bool preview)
 

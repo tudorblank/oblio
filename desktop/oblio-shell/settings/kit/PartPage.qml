@@ -9,7 +9,7 @@ Column {
     id: page
 
     required property string part
-    readonly property var info: Parts.part(part)
+    readonly property var info: Parts.part(page.part)   // var: the part's registry entry
 
     spacing: Theme.groupSpacing
 

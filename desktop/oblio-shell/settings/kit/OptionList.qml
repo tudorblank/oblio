@@ -11,8 +11,8 @@ import qs.services
 Repeater {
     id: list
 
-    required property var keys
-    property var overrides: ({})
+    required property list<string> keys
+    property var overrides: ({})   // var: key -> fields that replace the schema's
 
     model: list.keys
 

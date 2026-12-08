@@ -55,8 +55,9 @@ PanelWindow {
     // var: [left, top, right, bottom] from Hyprland's JSON
     readonly property var reserved: Hyprland.monitorFor(win.screen)?.lastIpcObject?.reserved ?? [0, 0, 0, 0]
     // a menu at a point in the window, for some files or (none) the desktop
+    // (a JS array in the payload: an empty typed list inside a var signal argument arrives as undefined)
     function menuAt(x: real, y: real, paths: list<string>): void {
-        Desktop.menuAsked({ screen: win.name, x: win.reserved[0] + x, y: win.reserved[1] + y, paths,
+        Desktop.menuAsked({ screen: win.name, x: win.reserved[0] + x, y: win.reserved[1] + y, paths: Array.from(paths),
                             at: { screen: win.name, x: x - Desktop.cellWidth / 2, y: y - Desktop.iconSize / 2 } })
     }
 

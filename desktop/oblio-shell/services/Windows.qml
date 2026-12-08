@@ -33,14 +33,15 @@ Singleton {
     signal display(string key, string state, int seconds)
 
     // a toplevel's address as Lua takes it
-    function address(t) { return t.address.startsWith("0x") ? t.address : "0x" + t.address }
-    function isMinimized(t) { return t.workspace !== null && t.workspace.name === minimizedWorkspace }
+    function address(t: HyprlandToplevel): string { return t.address.startsWith("0x") ? t.address : "0x" + t.address }
+    function isMinimized(t: HyprlandToplevel): bool { return t.workspace !== null && t.workspace.name === root.minimizedWorkspace }
     // the toplevel with an address (0x... or bare), null when there's none
-    function toplevel(addr: string): var {
+    function toplevel(addr: string): HyprlandToplevel {
         const a = addr.startsWith("0x") ? addr.slice(2) : addr
         return Hyprland.toplevels.values.find(t => t.address === a) ?? null
     }
     // a window's app id: Wayland's, else what Hyprland calls its class (XWayland); "" when unknown
+    // var: qmllint's Hyprland types have no Toplevel.appId
     function appId(t: var): string {
         if (!t) return ""
         if (t.wayland && t.wayland.appId) return t.wayland.appId
@@ -49,44 +50,46 @@ Singleton {
     }
     // the focused window. Hyprland's own focus state is empty until focus first changes; the
     // Wayland side knows it
-    readonly property var active: Hyprland.toplevels.values.find(t => t.wayland ? t.wayland.activated : t.activated) ?? null
+    readonly property HyprlandToplevel active: Hyprland.toplevels.values.find(t => t.wayland ? t.wayland.activated : t.activated) ?? null
 
     readonly property int version: 1
     function call(verb: string, args: var): void { Hypr.call("oblio.call", [root.version, verb].concat(Array.from(args))) }
-    function list(toplevels): var { return Array.from(toplevels).map(t => address(t)) }
+    // var: toplevels and the result are JS arrays (Hypr.lua encodes them as Lua lists)
+    function list(toplevels: var): var { return Array.from(toplevels).map(t => root.address(t)) }
 
     // the dock's left click on a running app; see windows/api.lua
-    function toggleApp(toplevels) { call("toggle_app", [list(toplevels)]) }
-    function focus(t) { call("focus", [address(t)]) }
-    function restore(t) { call("restore", [address(t)]) }
-    function close(toplevels) { call("close", [list(toplevels)]) }
+    function toggleApp(toplevels: var): void { root.call("toggle_app", [root.list(toplevels)]) }
+    function focus(t: HyprlandToplevel): void { root.call("focus", [root.address(t)]) }
+    function restore(t: HyprlandToplevel): void { root.call("restore", [root.address(t)]) }
+    function close(toplevels: var): void { root.call("close", [root.list(toplevels)]) }
     // whether the desktop (desktop/DesktopWindow.qml) has the keyboard: a click on the active window
     // then gives it back. Desktop.qml says it on every change; sent only when it differs, once at
     // the start (a shell that restarted while the desktop had the keys) and after a reload
     // (Lua starts over)
     property bool desktopHasKeys: false
-    function desktopKeys(on) {
-        if (!!on === desktopHasKeys) return
-        desktopHasKeys = !!on
-        call("desktop_keys", [desktopHasKeys])
+    function desktopKeys(on: bool): void {
+        if (on === root.desktopHasKeys) return
+        root.desktopHasKeys = on
+        root.call("desktop_keys", [root.desktopHasKeys])
     }
     Connections {
         target: Hypr
-        function onConfigReloaded() { root.call("desktop_keys", [root.desktopHasKeys]) }
+        function onConfigReloaded(): void { root.call("desktop_keys", [root.desktopHasKeys]) }
     }
 
-    function ready(address, way) { call("ready", [address, way]) }
-    function done(address, way) { call("done", [address, way]) }
+    function ready(address: string, way: string): void { root.call("ready", [address, way]) }
+    function done(address: string, way: string): void { root.call("done", [address, way]) }
 
     // the channel's verbs and how many arguments each has (hypr/lib/channel.lua)
+    // var: a map, verb -> argument count
     readonly property var arity: ({ epoch: 1, leave: 7, arrive: 6, go: 2, drop: 1, keys: 0, display: 3 })
-    readonly property var addressed: ["leave", "arrive", "go", "drop"]
+    readonly property list<string> addressed: ["leave", "arrive", "go", "drop"]
 
     // the epoch and the last message handled in it; every epoch met so far. offset: how much of the
     // file is read (-1 until the first read: what's in it then is old); head: its first line then
     property string epoch: ""
     property int last: -1
-    property var epochs: ({})
+    property var epochs: ({})   // var: a set, epoch -> true
     property int offset: -1
     property string head: ""
 

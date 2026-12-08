@@ -27,7 +27,7 @@ Singleton {
     // a request with no answer by then is given up
     readonly property int requestTimeout: 3000
 
-    readonly property var keywords: ["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "global",
+    readonly property list<string> keywords: ["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "global",
         "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"]
 
     function luaString(s: string): string {
@@ -38,16 +38,16 @@ Singleton {
     function key(k: string): string {
         return /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !keywords.includes(k) ? k : "[" + luaString(k) + "]"
     }
-    function isList(v): bool {
+    function isList(v: var): bool {
         return Array.isArray(v) || (typeof v === "object" && typeof v.length === "number")
     }
     // indent: null = one line; a string = one entry per line under it, for a table that holds tables
     // of tables or doesn't fit a line
     readonly property int lineLength: 160
-    function deep(v): bool {
+    function deep(v: var): bool {
         return v !== null && typeof v === "object" && Object.keys(v).some(k => v[k] !== null && typeof v[k] === "object")
     }
-    function encode(v, indent): string {
+    function encode(v: var, indent: var): string {
         if (v === null || v === undefined) return "nil"
         if (typeof v === "boolean") return v ? "true" : "false"
         if (typeof v === "number") {
@@ -66,14 +66,14 @@ Singleton {
         const parts = items.map(x => list ? encode(x, inner) : key(x) + " = " + encode(v[x], inner))
         return "{\n" + parts.map(p => inner + p + ",\n").join("") + indent + "}"
     }
-    function lua(v): string { return encode(v, null) }
-    function luaPretty(v): string { return encode(v, "") }
+    function lua(v: var): string { return encode(v, null) }
+    function luaPretty(v: var): string { return encode(v, "") }
 
     function expr(fn: string, args: var): string { return fn + "(" + Array.from(args).map(a => lua(a)).join(", ") + ")" }
     function run(code: string): void { Hyprland.dispatch("function() " + code + " end") }
     function call(fn: string, args: var): void { run(expr(fn, args)) }
     // no arg: hl.dsp.name() (hl.dsp.exit takes none)
-    function dsp(name: string, arg): void { Hyprland.dispatch("hl.dsp." + name + "(" + (arg === undefined ? "" : lua(arg)) + ")") }
+    function dsp(name: string, arg: var): void { Hyprland.dispatch("hl.dsp." + name + "(" + (arg === undefined ? "" : lua(arg)) + ")") }
     function checked(what: string, code: string): void {
         send("dispatch function() " + code + " end", true, reply => {
             if (reply.trim() === "ok") return
@@ -82,10 +82,11 @@ Singleton {
         })
     }
 
-    function request(command: string, reply): void { send(command, false, reply) }
+    // reply: a function, called with the reply text ("" when there's none)
+    function request(command: string, reply: var): void { send(command, false, reply) }
     // short: the reply comes in one piece ("ok" or an error). The socket closes once the reply is
     // whole (short, or JSON that parses); otherwise Hyprland closes it, which Quickshell logs as an error
-    function send(command: string, short: bool, reply): void {
+    function send(command: string, short: bool, reply: var): void {
         const path = Hyprland.requestSocketPath
         if (!path) {
             reply("")
@@ -99,7 +100,7 @@ Singleton {
             id: socket
             required property string command
             required property bool short
-            required property var done
+            required property var done   // var: a function
             property string text: ""
             property bool over: false
             parser: SplitParser {
@@ -141,7 +142,7 @@ Singleton {
 
     Connections {
         target: Hyprland
-        function onRawEvent(event): void {
+        function onRawEvent(event: HyprlandEvent): void {
             if (event.name === "configreloaded") root.configReloaded()
             else if (event.name === "monitoradded" || event.name === "monitorremoved"
                      || event.name === "monitoraddedv2" || event.name === "monitorremovedv2") root.monitorsChanged()

@@ -7,6 +7,7 @@
 // real ones); never over a settings.json that failed to read. Live: at most once a frame, never held
 // back by more changes, and again after every reload of Hyprland's config. Failures from Lua come
 // back as error (and in the log).
+// The `var` properties hold Lua data: maps and lists of maps, encoded by Hypr.lua.
 pragma Singleton
 pragma ComponentBehavior: Bound
 
@@ -80,7 +81,7 @@ Singleton {
     }
 
     // Settings > Display: one rule per kept monitor, every field given
-    function monitor(key: string, c): var {
+    function monitor(key: string, c: var): var {
         return {
             output: key, mode: c.resolution + "@" + c.rate, position: c.position, scale: c.scale,
             transform: c.transform, mirror: c.mirror, disabled: c.disabled,
@@ -126,7 +127,7 @@ Singleton {
     // Blur is the same glass with no bending, no fringing and no light. A style with apps also gets
     // its app preset, untinted (the window draws its own background)
     function hex(t: string, fallback: color): string { return String(/^#[0-9a-fA-F]{6}$/.test(t) ? t : fallback).slice(1, 7) }
-    function preset(s, tinted: bool): var {
+    function preset(s: var, tinted: bool): var {
         const tintHex = Theme.dark ? hex(s.tint, Theme.solidDark) : hex(s.tintLight, Theme.solidLight)
         const alpha = tinted ? Math.round(s.opacity / 100 * 255) : 0
         const mode = {

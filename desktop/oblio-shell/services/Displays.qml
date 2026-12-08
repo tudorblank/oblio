@@ -11,6 +11,7 @@ import Quickshell
 Singleton {
     id: root
 
+    // var: Hyprland's monitor objects as parsed from `j/monitors all` (also m below)
     property var monitors: []
     // { key, config, keep, previous, left }: a change waiting to be kept (left = secondsLeft, for views)
     property var pending: null
@@ -20,9 +21,9 @@ Singleton {
     // there but not applied yet, which belong to that monitor only
     property int selected: 0
     property string selectedKey: ""
-    readonly property var current: monitors.find(m => key(m) === selectedKey) ?? monitors[0] ?? null
+    readonly property var current: monitors.find(m => root.key(m) === root.selectedKey) ?? monitors[0] ?? null
     readonly property string currentKey: current ? key(current) : ""
-    readonly property var base: current ? config(current) : null
+    readonly property var base: current ? root.config(current) : null   // var: a config map or null
     // the page's changes: config values are all strings, numbers and booleans (Draft compares shallowly)
     readonly property Draft changes: Draft { applied: root.base ?? ({}) }
     readonly property var edited: base ? changes.edited : null
@@ -36,14 +37,14 @@ Singleton {
         Qt.callLater(adopt)
     }
     // a fallback monitor (the selected one went) becomes the selected one; later, not inside current's own update
-    function adopt() {
+    function adopt(): void {
         selectedKey = currentKey
         follow()
     }
     onMonitorsChanged: follow()
     // the page's index follows the selected monitor's place in the list
-    function follow() {
-        const i = monitors.findIndex(m => key(m) === selectedKey)
+    function follow(): void {
+        const i = monitors.findIndex(m => root.key(m) === root.selectedKey)
         if (i >= 0) selected = i
     }
     onPendingChanged: if (!pending) {
@@ -51,21 +52,22 @@ Singleton {
         secondsLeft = 0
     }
 
-    function refresh() { refreshTimer.restart() }
+    function refresh(): void { refreshTimer.restart() }
 
     // same as oblio.display_key in monitors.lua
-    function key(m) { return m.description ? "desc:" + m.description : m.name }
-    function builtin(m) { return /^(eDP|LVDS|DSI)/.test(m.name) }
-    function label(m) {
+    function key(m: var): string { return m.description ? "desc:" + m.description : m.name }
+    function builtin(m: var): bool { return /^(eDP|LVDS|DSI)/.test(m.name) }
+    function label(m: var): string {
         if (builtin(m)) return "Built-in screen"
         return `${m.make ?? ""} ${m.model ?? ""}`.trim() || m.name
     }
-    function inches(m) {
+    function inches(m: var): real {
         if (!m.physicalWidth || !m.physicalHeight) return 0
         return Math.sqrt(m.physicalWidth ** 2 + m.physicalHeight ** 2) / 25.4
     }
 
-    function modes(m) {
+    // var: a list of { width, height, rate }
+    function modes(m: var): var {
         const list = []
         for (const s of m?.availableModes ?? []) {
             const r = s.match(/^(\d+)x(\d+)@([\d.]+)Hz$/)
@@ -74,7 +76,8 @@ Singleton {
         return list
     }
     // "WxH", biggest first; the first mode a monitor lists is its native one
-    function resolutions(m) {
+    // var: a list of { value, native }
+    function resolutions(m: var): var {
         const seen = []
         for (const o of modes(m)) {
             const r = `${o.width}x${o.height}`
@@ -86,21 +89,21 @@ Singleton {
             return bw * bh - aw * ah || bw - aw
         }).map(r => ({ value: r, native: r === native }))
     }
-    function rates(m, res) {
+    function rates(m: var, res: string): list<real> {
         const list = modes(m).filter(o => `${o.width}x${o.height}` === res).map(o => o.rate)
         return [...new Set(list)].sort((a, b) => b - a)
     }
-    function closestRate(m, res, rate) {
+    function closestRate(m: var, res: string, rate: real): real {
         const list = rates(m, res)
         return list.reduce((best, r) => Math.abs(r - rate) < Math.abs(best - rate) ? r : best, list[0] ?? 60)
     }
 
     // Hyprland takes scales in steps of 1/120 that give a whole number of logical pixels
-    function valid(w, h, s) {
+    function valid(w: real, h: real, s: real): bool {
         const lw = w / s, lh = h / s
         return Math.abs(lw - Math.round(lw)) < 0.005 && Math.abs(lh - Math.round(lh)) < 0.005
     }
-    function scales(res) {
+    function scales(res: string): list<real> {
         const [w, h] = res.split("x").map(Number)
         const list = []
         for (let k = 120; k <= 360; k++) {
@@ -110,7 +113,7 @@ Singleton {
         return list
     }
     // about 115 pixels per inch: shown as a hint, the default stays 100%
-    function recommended(m, res) {
+    function recommended(m: var, res: string): real {
         const [w, h] = res.split("x").map(Number)
         if (!m.physicalWidth || !m.physicalHeight) return 1
         const want = Math.sqrt(w * w + h * h) / inches(m) / 115
@@ -119,17 +122,18 @@ Singleton {
             if (valid(w, h, s) && Math.abs(s - want) < Math.abs(best - want)) best = s
         return best
     }
-    function closestScale(res, scale) {
+    function closestScale(res: string, scale: real): real {
         return scales(res).reduce((best, s) => Math.abs(s - scale) < Math.abs(best - scale) ? s : best, 1)
     }
 
-    function nameOf(id) {
+    function nameOf(id: var): string {
         const m = monitors.find(o => String(o.id) === String(id))
         return m ? m.name : ""
     }
 
     // what a monitor is set to now, in the shape the Display page edits
-    function config(m) {
+    // var: { resolution, rate, scale, transform, position, mirror, disabled }
+    function config(m: var): var {
         const saved = Settings.opts.displays[key(m)]
         // a disabled monitor reports 0x0: its native mode instead
         const res = m.width > 0 && m.height > 0 ? `${m.width}x${m.height}` : resolutions(m)[0]?.value ?? `${m.width}x${m.height}`
@@ -250,8 +254,8 @@ Singleton {
 
     Connections {
         target: Hypr
-        function onMonitorsChanged() { root.refresh() }
-        function onConfigReloaded() { root.refresh() }
+        function onMonitorsChanged(): void { root.refresh() }
+        function onConfigReloaded(): void { root.refresh() }
     }
 
     Component.onCompleted: {

@@ -43,23 +43,24 @@ Singleton {
     // a reload can load, pause or drop the plugin
     Connections {
         target: Hypr
-        function onConfigReloaded() { root.probe() }
+        function onConfigReloaded(): void { root.probe() }
     }
 
     // the GlassShape items on screen
-    property var items: []
-    function register(item) { if (!items.includes(item)) { items = items.concat([item]); changed() } }
-    function unregister(item) { if (items.includes(item)) { items = items.filter(i => i !== item); changed() } }
+    property list<Item> items: []
+    function register(item: Item): void { if (!root.items.includes(item)) { root.items = root.items.concat([item]); root.changed() } }
+    function unregister(item: Item): void { if (root.items.includes(item)) { root.items = root.items.filter(i => i !== item); root.changed() } }
     // all the shapes a frame changed go out together, right after it
     property bool pending: false
-    function changed() {
+    function changed(): void {
         if (pending) return
         pending = true
         Qt.callLater(flush)
     }
 
     function num(v: real): real { return Math.round(v * 2) / 2 }
-    function shapeData(s): var {
+    // s: a GlassShape.shape(); var: the Lua table for it
+    function shapeData(s: var): var {
         const r = Array.isArray(s.radius) ? s.radius.map(num) : num(s.radius)
         const strength = Math.round(s.strength * 100) / 100
         return s.full ? { full: true, radius: r, strength: strength }
@@ -68,7 +69,7 @@ Singleton {
 
     // layer + screen -> the Lua call that gives the plugin its shapes; what it last got (shapes
     // taken away aren't kept: nothing to take away again)
-    property var sent: ({})
+    property var sent: ({})   // var: a map, layer@screen -> Lua call
     function flush(): void {
         pending = false
         const calls = {}, gone = {}

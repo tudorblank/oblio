@@ -46,6 +46,7 @@ target_link_libraries(oblio_core PUBLIC Qt6::Core Qt6::Qml PRIVATE Qt6::Concurre
 add_subdirectory(user)
 add_subdirectory(files)
 add_subdirectory(network)
+add_subdirectory(notifications)
 
 install(TARGETS oblio_core LIBRARY DESTINATION qml/Oblio/Core)
 install(FILES ${qml_dir}/Oblio/Core/qmldir ${qml_dir}/Oblio/Core/oblio_core.qmltypes DESTINATION qml/Oblio/Core)

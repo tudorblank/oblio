@@ -540,6 +540,12 @@ docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O;
   down; ignore it. launch(cmd, env) quits qs by default. Filter sessions by TryExec (hyprland-uwsm.desktop needs uwsm).
 - JsonAdapter silently skips `property list<string>` (never saved); use `property var` for arrays.
 - A Quickshell Socket closed inside its own read handler crashes qs: defer the close (Qt.callLater).
+- Typed QML functions (Qt 6.12, tested 2026-12-08): a `string` parameter turns undefined into "undefined" and null into
+  "null", `int` truncates, `real` gives NaN for undefined, a wrong object type becomes null: parameters callers may omit
+  stay `var` (with a comment). Typed parameters without a return type log "should be coerced to void" on every return
+  of a value. ScriptModel `values` needs a JS array (typed lists fail); typed lists fail Array.isArray.
+- An `id` inside a Process/Component that matches a property name of an outer object shadows it: `job = ...` then threw
+  "not an lvalue" and desktop paste/copy-into-folder silently did nothing (fixed 2026-12-08 with qualified names).
 - FileView `reload()` without a watch keeps its last written text, and `setText` of the same text writes nothing:
   set `path` again to re-read.
 - Hyprland's socket path is limited to ~107 chars: a nested XDG_RUNTIME_DIR must be short (/tmp/o2A).

@@ -513,7 +513,7 @@ Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications 
   `Notifications.post`. Tests: crafted names (newline, %2F, invalid UTF-8), bursts, renames, 5k files, kill mid-copy.
   (DT-C1, DT-C2, DT-C6, DT-C7, DT-C9, DT-M1, DT-M3, DT-M4, DT-M5, DT-M7, DT-M11, DT-M12, DT-M14, DT-M19, DT-M20,
   DT minor: usec cache key, launcher parser, canPaste)
-- [ ] **3.2 Network**: iwd over QtDBus (ObjectManager + PropertiesChanged, SignalLevelAgent, GetOrderedNetworks after
+- [x] **3.2 Network**: iwd over QtDBus (ObjectManager + PropertiesChanged, SignalLevelAgent, GetOrderedNetworks after
   a scan), networkd Link properties, an iwd **agent** answering RequestPassphrase from memory, `NetworkModel` keyed by
   object path, `WifiState`/`Security` enums, busy phase + `actionFailed(code)`, no password row for enterprise,
   `available`. No timers, no processes. (IO-C1, IO-M1, IO-M16, IO-M17 network part, IO-m9, IO-m10, IO-m11, BAR-M3)
@@ -4010,3 +4010,10 @@ desktop/glass/
   no child processes, a new Desktop file appeared, second setup run a no-op. Follow-ups: GLib can't open terminal apps
   (micro for .txt) without a known terminal: make Launch use the Settings terminal (Phase 5.6 or a small task);
   Paths.desktop() unused; 5.6: delegates from model roles (each change still ~8.5 ms of JS: every icon re-reads info).
+- 2026-12-08: 3.2 done (lane 3B, effort high, merged, synced): network on oblio-core Connectivity (QtDBus, iwd agent,
+  NetworkModel); findings IO-C1 final, BAR-C2, IO-M1, IO-M16, IO-M17 (network), IO-m9, IO-m10 (online part), IO-m11,
+  BAR-M3 (network). Nested: children 8/20 per 30 s (closed/open) -> 0/0, main thread 15.6/31.6 -> 8.7/8.0 ms, +9 MiB.
+  All actions tested only on a mock iwd (private bus); real bus read-only (same list as the old shell). CI runs the
+  network tests with their mock. Live: no child processes, popup lists the real networks, second setup run a no-op.
+  NOT TESTED on the real iwd: wrong-password detection, signal agent after Wi-Fi off/on (the user's first real
+  connect is the test). Left: more than one Wi-Fi device (IO-m10 rest), hidden-network UI, enterprise networks.

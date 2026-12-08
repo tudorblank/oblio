@@ -259,8 +259,14 @@ Motion                     controls/Anim.qml (Theme.motionNormal / motionQuick, 
                            minimize/restore fine both ways). Timer intervals (hover grace etc.) are NOT animations.
 Dock icon position         Settings dockAlign start|center|end, used only when dockShape full or dockLength fixed
                            (Dock.qml align/place(); the Grid is placed by x/y, not centerIn).
-services/Network.qml        networkd + iwd over busctl --json / networkctl --json, actions via iwctl; polls only
-                           while a widget uses it. Bluetooth: Quickshell.Bluetooth. Notifications:
+services/Network.qml        thin wrapper over oblio-core Connectivity (since 2026-12-08, 3.2): iwd + networkd over QtDBus on
+                           its own system-bus connection, signals only (no processes, no timers but named deadlines),
+                           NetworkModel keyed by object path, an iwd password agent (/oblio/network/agent; the password
+                           lives in memory for one connect only) + signal-level agent (/oblio/network/signal), busy
+                           phase + actionFailed(code), enterprise = message only, one Wi-Fi device. TEST-ONLY env:
+                           OBLIO_NETWORK_BUS=<private bus> (mock iwd: desktop/core/tests/mock_iwd.py),
+                           OBLIO_NETWORK_READONLY=1 (every action refused: nested copies on the real bus). Never act on
+                           the real iwd in tests. Introspecting qs's system-bus names is denied to the user (policy). Bluetooth: Quickshell.Bluetooth. Notifications:
                            services/Notifications.qml: each notification -> a plain ENTRY (key, app, icon, summary,
                            body, image, time, critical, transient); history (non-transient, max 100, files-only
                            images) + readAt saved in statePath notifications.json; live[key] = the server object

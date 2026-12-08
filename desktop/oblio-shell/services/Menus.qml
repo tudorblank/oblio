@@ -15,18 +15,19 @@ Singleton {
     id: root
 
     // each menu has close()
-    property var open: []
-    readonly property bool any: open.length > 0
+    property list<QtObject> open: []
+    readonly property bool any: root.open.length > 0
 
-    function add(menu) { if (!open.includes(menu)) open = open.concat([menu]) }
-    function remove(menu) { open = open.filter(m => m !== menu) }
-    function closeAll() { for (const m of open.slice()) m.close() }
+    function add(menu: QtObject): void { if (!root.open.includes(menu)) root.open = root.open.concat([menu]) }
+    function remove(menu: QtObject): void { root.open = root.open.filter(m => m !== menu) }
+    function closeAll(): void { for (const m of root.open.slice()) m.close() }
 
     // asks a part (services/Parts.qml) to open, toggle..., with what it takes; the part listens
     signal requested(string part, string action, string arg)
-    function request(part, action, arg) { requested(part, action, arg ?? "") }
+    // arg may be left out (var: a string parameter would make that "undefined")
+    function request(part: string, action: string, arg: var): void { root.requested(part, action, arg ?? "") }
     // opens Settings (SUPER+I), on a page by its id ("bar", services/SettingsPages.qml) or where it was
-    function openSettings(page) { request("settings", "open", page) }
+    function openSettings(page: var): void { root.request("settings", "open", page) }
 
     function submap(name: string): void { Hypr.dsp("submap", name) }
     onAnyChanged: submap(any ? "oblio-menu" : "reset")

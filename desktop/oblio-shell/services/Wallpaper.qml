@@ -20,6 +20,7 @@ Singleton {
         id: draft
         applied: ({ desktop: Settings.opts.wallpaper, lock: Settings.opts.wallpaperLock, same: Settings.opts.lockWallpaper === "same" })
     }
+    // var: maps { desktop, lock, same }
     readonly property var applied: draft.applied
     readonly property var edited: draft.edited
     readonly property bool dirty: draft.dirty

@@ -34,7 +34,7 @@ Singleton {
     property bool scanning: false
     property string ssid: ""
     property int strength: 0            // 0..4
-    // in range, strongest first: { name, path, security (Network.Security), known, connected, strength }
+    // in range, strongest first: { name, path, security (Network.Security), known, connected, strength } (var: plain objects)
     property var networks: []
     property string busy: ""            // the network being connected to
     property string error: ""
@@ -54,29 +54,31 @@ Singleton {
     readonly property int pollShown: 6000      // ms between reads while something shows it
     readonly property int pollListing: 2500    // while a network list is open
     // iwd gives the signal in 100ths of a dBm: -60, -67, -75 dBm are the steps between 4 and 1 bars
-    function bars(dbm100) { return dbm100 >= -6000 ? 4 : dbm100 >= -6700 ? 3 : dbm100 >= -7500 ? 2 : 1 }
-    function prop(v) { return v && v.data !== undefined ? v.data : v }
+    function bars(dbm100: real): int { return dbm100 >= -6000 ? 4 : dbm100 >= -6700 ? 3 : dbm100 >= -7500 ? 2 : 1 }
+    // a busctl --json value: its data, or the value itself (var: any JSON)
+    function prop(v: var): var { return v && v.data !== undefined ? v.data : v }
 
-    function refresh() {
+    function refresh(): void {
         if (!objects.running) objects.running = true
         if (!links.running) links.running = true
     }
     // false when another action is still running
-    function run(args) {
+    function run(args: list<string>): bool {
         if (action.running) return false
-        error = ""
+        root.error = ""
         action.command = args
         action.running = true
         return true
     }
-    function connect(name, passphrase) {
-        if (run(passphrase ? ["iwctl", "--passphrase", passphrase, "station", device, "connect", name]
-                       : ["iwctl", "station", device, "connect", name])) busy = name
+    // passphrase may be left out (var: a string parameter would make that "undefined")
+    function connect(name: string, passphrase: var): void {
+        if (root.run(passphrase ? ["iwctl", "--passphrase", passphrase, "station", root.device, "connect", name]
+                       : ["iwctl", "station", root.device, "connect", name])) root.busy = name
     }
-    function disconnect() { run(["iwctl", "station", device, "disconnect"]) }
-    function forget(name) { run(["iwctl", "known-networks", name, "forget"]) }
-    function setPowered(on) { run(["iwctl", "device", device, "set-property", "Powered", on ? "on" : "off"]) }
-    function scan() { if (device && wifiPowered) Quickshell.execDetached(["iwctl", "station", device, "scan"]) }
+    function disconnect(): void { root.run(["iwctl", "station", root.device, "disconnect"]) }
+    function forget(name: string): void { root.run(["iwctl", "known-networks", name, "forget"]) }
+    function setPowered(on: bool): void { root.run(["iwctl", "device", root.device, "set-property", "Powered", on ? "on" : "off"]) }
+    function scan(): void { if (root.device && root.wifiPowered) Quickshell.execDetached(["iwctl", "station", root.device, "scan"]) }
 
     Timer {
         running: shown.active
@@ -135,7 +137,7 @@ Singleton {
             }
         }
     }
-    property var pending: ({})
+    property var pending: ({})   // var: path -> iwd's Network properties, for the ordered list
 
     // networks in range with their signal, strongest first
     Process {

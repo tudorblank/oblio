@@ -21,6 +21,7 @@ Singleton {
     readonly property int defaultTimeout: 7000   // how long a card stays when the app doesn't say
     readonly property int shortestTimeout: 3000
 
+    // var: entries are plain objects (entry() below), live and relinks are maps
     // newest first; this is the history, the file is only written from it (read once, at start)
     property var history: []
     property real readAt: 0
@@ -39,7 +40,7 @@ Singleton {
         onLoaded: { try { root.relinks = JSON.parse(links || "{}") } catch (err) { root.relinks = {} } }
     }
     property var relinks: ({})
-    function remember() {
+    function remember(): void {
         const l = {}
         for (const k in live) {
             const n = live[k]
@@ -58,36 +59,37 @@ Singleton {
     Timer { running: root.history.length > 0; interval: root.tick; repeat: true; onTriggered: root.now = Date.now() }
 
     // how long an entry's card stays
-    function timeout(e) {
-        const t = live[e.key]?.expireTimeout ?? -1
-        return t > 0 ? Math.max(t, shortestTimeout) : defaultTimeout
+    function timeout(e: var): int {
+        const t = root.live[e.key]?.expireTimeout ?? -1
+        return t > 0 ? Math.max(t, root.shortestTimeout) : root.defaultTimeout
     }
     // nothing needs the app's notification once its card is gone, unless the history can still run its actions
-    function needed(n) { return !n.transient && n.actions.length > 0 }
+    // var: qmllint can't read the length of Notification.actions
+    function needed(n: var): bool { return !n.transient && n.actions.length > 0 }
     // its card is done (reason "expired": its time ran out; "dismissed": the user closed it): the app's
     // notification goes too, unless its actions are still wanted
-    function hideToast(key, reason) {
+    function hideToast(key: string, reason: string): void {
         toasts = toasts.filter(e => e.key !== key)
         const n = live[key]
         if (n && !needed(n)) reason === "expired" ? n.expire() : n.dismiss()
     }
-    function remove(key) {
+    function remove(key: string): void {
         live[key]?.dismiss()
         history = history.filter(e => e.key !== key)
         save()
     }
-    function clear() {
+    function clear(): void {
         for (const e of history) live[e.key]?.dismiss()
         history = []
         save()
     }
-    function markRead() { readAt = Date.now(); save() }
+    function markRead(): void { readAt = Date.now(); save() }
 
-    function save() {
+    function save(): void {
         if (!held) file.setText(JSON.stringify({ items: history, readAt }))
     }
     property bool loaded: false
-    function load() {
+    function load(): void {
         if (loaded) return
         loaded = true
         const text = file.text()
@@ -105,19 +107,20 @@ Singleton {
     }
     Component.onCompleted: load()
     // runs an action of a live one (the default one when id is "default"); false when it's gone
-    function invoke(key, id) {
+    function invoke(key: string, id: string): bool {
         const a = live[key]?.actions.find(a => a.identifier === id)
         if (!a) return false
         a.invoke()
         hideToast(key, "dismissed")
         return true
     }
-    function actions(key) { return (live[key]?.actions ?? []).filter(a => a.identifier !== "default") }
-    function ago(e) { return Format.ago(e.time, now) }
+    // var: a JS array of the live notification's NotificationActions
+    function actions(key: string): var { return (live[key]?.actions ?? []).filter(a => a.identifier !== "default") }
+    function ago(e: var): string { return Format.ago(e.time, now) }
     // the app's icon: what it sent, or its desktop entry's (by id, or found by the app's name)
-    function icon(e) { return Apps.icon(e.icon) }
+    function icon(e: var): string { return Apps.icon(e.icon) }
 
-    function entry(n, key, time) {
+    function entry(n: Notification, key: string, time: real): var {
         return {
             key, time,
             app: n.appName || "Notification",
@@ -127,12 +130,12 @@ Singleton {
             transient: n.transient,
         }
     }
-    function track(n, key) {
+    function track(n: Notification, key: string): void {
         n.tracked = true
         live = Object.assign({}, live, { [key]: n })
     }
     // newest first in the history; pictures the app sent as data don't outlast the shell: files only
-    function record(e) {
+    function record(e: var): void {
         load()
         const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "", rev: undefined })
         const all = [kept].concat(history.filter(h => h.key !== e.key))
@@ -141,15 +144,15 @@ Singleton {
         held = false
         save()
     }
-    function show(e) { toasts = [e].concat(toasts.filter(t => t.key !== e.key)) }
+    function show(e: var): void { toasts = [e].concat(toasts.filter(t => t.key !== e.key)) }
     // an app replaced one: the server changed it in place. Its entry follows, newest again; its card shows the new
     // text with a fresh countdown (rev)
-    property var updated: []
-    function changed(n) {
+    property var updated: []   // var: a JS array the next applyUpdates() takes
+    function changed(n: Notification): void {
         if (!updated.includes(n)) updated.push(n)
         Qt.callLater(applyUpdates)
     }
-    function applyUpdates() {
+    function applyUpdates(): void {
         const list = updated
         updated = []
         for (const n of list) {
@@ -182,10 +185,13 @@ Singleton {
     }
     // after a reload the server hands back what it kept: each goes back to its entry and card, never a new one;
     // one the shell can't place, or nothing needs any more, is released
-    function relink(n) {
-        const link = relinks[n.id]
-        const listed = link !== undefined && history.some(h => h.key === link.key)
-        if (!link || !(link.shown || listed && needed(n))) return n.expire()
+    function relink(n: Notification): void {
+        const link = root.relinks[n.id]
+        const listed = link !== undefined && root.history.some(h => h.key === link.key)
+        if (!link || !(link.shown || listed && root.needed(n))) {
+            n.expire()
+            return
+        }
         track(n, link.key)
         if (link.shown) show(entry(n, link.key, link.time))
     }
@@ -217,24 +223,24 @@ Singleton {
         model: server.trackedNotifications
         delegate: Connections {
             id: follow
-            required property var modelData
+            required property Notification modelData
             target: follow.modelData
-            function onSummaryChanged() { root.changed(follow.modelData) }
-            function onBodyChanged() { root.changed(follow.modelData) }
-            function onImageChanged() { root.changed(follow.modelData) }
-            function onActionsChanged() { root.changed(follow.modelData) }
-            function onExpireTimeoutChanged() { root.changed(follow.modelData) }
-            function onUrgencyChanged() { root.changed(follow.modelData) }
-            function onAppNameChanged() { root.changed(follow.modelData) }
-            function onAppIconChanged() { root.changed(follow.modelData) }
-            function onTransientChanged() { root.changed(follow.modelData) }
+            function onSummaryChanged(): void { root.changed(follow.modelData) }
+            function onBodyChanged(): void { root.changed(follow.modelData) }
+            function onImageChanged(): void { root.changed(follow.modelData) }
+            function onActionsChanged(): void { root.changed(follow.modelData) }
+            function onExpireTimeoutChanged(): void { root.changed(follow.modelData) }
+            function onUrgencyChanged(): void { root.changed(follow.modelData) }
+            function onAppNameChanged(): void { root.changed(follow.modelData) }
+            function onAppIconChanged(): void { root.changed(follow.modelData) }
+            function onTransientChanged(): void { root.changed(follow.modelData) }
         }
     }
 
     // the app closed one: its card goes, its entry stays in the history
     Connections {
         target: server.trackedNotifications
-        function onValuesChanged() {
+        function onValuesChanged(): void {
             const l = {}
             for (const k in root.live) if (root.live[k]?.tracked) l[k] = root.live[k]
             root.live = l

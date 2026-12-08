@@ -13,12 +13,13 @@ import Quickshell.Hyprland
 Singleton {
     id: root
 
+    // var: JS arrays and maps of plain app objects ({ id, pinned, windows }); key lists feed ScriptModels
     readonly property var pinned: Settings.opts.dockPinned
     // keys of unpinned apps in the order they were dragged to; new ones go last
     property list<string> otherOrder: []
 
     // a window's app, as the dock groups it
-    function keyOf(t: var): string { return Apps.key(Windows.appId(t)) }
+    function keyOf(t: HyprlandToplevel): string { return Apps.key(Windows.appId(t)) }
 
     // apps by key: pinned first, then everything else that has a window
     readonly property var groups: {

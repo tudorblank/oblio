@@ -14,7 +14,7 @@ import Quickshell.Services.Notifications
 Singleton {
     id: root
 
-    readonly property var device: UPower.displayDevice
+    readonly property UPowerDevice device: UPower.displayDevice
     readonly property bool present: device !== null && device.isLaptopBattery
     readonly property int percent: present ? Math.round(device.percentage * 100) : 0
     readonly property bool charging: present && (device.state === UPowerDeviceState.Charging || device.state === UPowerDeviceState.PendingCharge)
@@ -45,7 +45,7 @@ Singleton {
     // the levels once settled: a slider being dragged changes the setting many times (settle)
     property int lowLevel: 0
     property int highLevel: 0
-    function takeLevels() { lowLevel = Settings.opts.batteryLow; highLevel = Settings.opts.batteryHigh }
+    function takeLevels(): void { root.lowLevel = Settings.opts.batteryLow; root.highLevel = Settings.opts.batteryHigh }
     Component.onCompleted: takeLevels()
     readonly property int settleMs: 1000   // a slider at rest this long is let go
     Timer {
@@ -55,8 +55,8 @@ Singleton {
     }
     Connections {
         target: Settings.opts
-        function onBatteryLowChanged() { settle.restart() }
-        function onBatteryHighChanged() { settle.restart() }
+        function onBatteryLowChanged(): void { settle.restart() }
+        function onBatteryHighChanged(): void { settle.restart() }
     }
 
     readonly property bool low: discharging && percent <= lowLevel
@@ -65,9 +65,10 @@ Singleton {
 
     // pure: what was already sent, and the battery now -> what is sent now and remembered
     // b = { phase: "discharge" | "charge" | "", percent, full, lowLevel, highLevel, lowOn, highOn }
-    function decide(lowSent, highSent, b) {
-        if (b.phase !== "discharge" || b.percent >= b.lowLevel + rearm) lowSent = false
-        if (b.phase !== "charge" || b.percent <= b.highLevel - rearm && !b.full) highSent = false
+    // var: b and the answer are plain objects
+    function decide(lowSent: bool, highSent: bool, b: var): var {
+        if (b.phase !== "discharge" || b.percent >= b.lowLevel + root.rearm) lowSent = false
+        if (b.phase !== "charge" || b.percent <= b.highLevel - root.rearm && !b.full) highSent = false
         let fire = ""
         if (b.lowOn && !lowSent && b.phase === "discharge" && b.percent <= b.lowLevel) { lowSent = true; fire = "low" }
         if (b.highOn && !highSent && b.phase === "charge" && (b.percent >= b.highLevel || b.full)) { highSent = true; fire = "high" }
@@ -88,7 +89,7 @@ Singleton {
         }
     }
     onNowChanged: check()
-    function check() {
+    function check(): void {
         if (!sent.ready) return
         const r = decide(sent.low, sent.high, now)
         sent.low = r.lowSent

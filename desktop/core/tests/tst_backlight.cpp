@@ -391,6 +391,13 @@ private Q_SLOTS:
         QCOMPARE(m_logind->calls().at(0).value, uint(Backlight::rawOf(kHalf, kMax)));
         QCOMPARE(fileValue(u"amdgpu_bl1"_s), Backlight::rawOf(kHalf, kMax));
         QCOMPARE(backlight->error(), Error::None);
+        // already there (a key held at the end): nothing sent
+        backlight->setPercent(kHalf);
+        backlight->step(-kFull);
+        backlight->step(-kStep);
+        QTest::qWait(kSettleMs);
+        QCOMPARE(m_logind->calls().size(), 2);
+        QCOMPARE(m_logind->calls().at(1).value, 1U);
     }
 
     // a fast drag: the first value at once, then at most one per gap, the last always

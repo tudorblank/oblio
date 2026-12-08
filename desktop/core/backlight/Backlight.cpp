@@ -315,7 +315,8 @@ void Backlight::step(int delta)
 
 void Backlight::request(int raw)
 {
-    if (!available()) {
+    // unavailable, or already there (a key held at either end)
+    if (!available() || raw == m_requested.value_or(m_raw)) {
         return;
     }
     m_requested = raw;

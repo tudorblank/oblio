@@ -4,6 +4,7 @@
 //@ pragma ShellId oblio
 // Oblio's shell: desktop/setup copies this folder to ~/.config/oblio-shell, Hyprland runs
 // `qs -p ~/.config/oblio-shell`
+pragma ComponentBehavior: Bound
 
 import QtQml
 import Quickshell
@@ -30,7 +31,7 @@ ShellRoot {
         model: Quickshell.screens
 
         WallpaperWindow {
-            required property var modelData
+            required property ShellScreen modelData
             screen: modelData
         }
     }
@@ -40,7 +41,7 @@ ShellRoot {
         model: Parts.option("desktop", "enabled") ? Quickshell.screens : []
 
         DesktopWindow {
-            required property var modelData
+            required property ShellScreen modelData
             screen: modelData
         }
     }
@@ -49,7 +50,7 @@ ShellRoot {
         model: Settings.opts.barEnabled ? Quickshell.screens : []
 
         Bar {
-            required property var modelData
+            required property ShellScreen modelData
             screen: modelData
         }
     }
@@ -58,7 +59,7 @@ ShellRoot {
         model: Quickshell.screens
 
         Dock {
-            required property var modelData
+            required property ShellScreen modelData
             screen: modelData
         }
     }

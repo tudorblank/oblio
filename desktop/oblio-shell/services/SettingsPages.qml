@@ -3,7 +3,10 @@
 // `settings page ID`): title, icon, subtitle, then what it shows. page: a hand-made page
 // (settings/pages, by name in SettingsPanel); schema: groups of Settings keys, drawn by
 // settings/kit/SchemaPage.qml; part: a shell part's options (services/Parts.qml, settings/kit/PartPage.qml).
-// draft: the service whose edits wait for Apply (dirty, discard, revert); closing Settings drops them.
+// draft: the service whose edits wait for Apply, shown in the panel's banner (draftText, draftAccent):
+// dirty, applyEdits(), discard(), and revert() if it has one; closing Settings drops the edits. A
+// draft whose applied change waits to be kept (confirming, secondsLeft, keep(), revert()) shows
+// keepText on every page.
 pragma Singleton
 
 import QtQuick
@@ -14,7 +17,8 @@ Singleton {
 
     readonly property var list: [
         { id: "display", title: "Display", icon: Icons.display, subtitle: "Resolution, refresh rate, scale and arrangement",
-          page: "display", draft: Displays },
+          page: "display", draft: Displays, draftText: "Display changes not applied yet",
+          keepText: "Keep these display settings?" },
         { id: "bar", title: "Bar", icon: Icons.bar, subtitle: "Its widgets, where it sits and its shape", page: "bar" },
         { id: "dock", title: "Dock", icon: Icons.dock, subtitle: "Where it sits, its shape and its icons", page: "dock" },
         { id: "windows", title: "Windows", icon: Icons.windows, subtitle: "Tiling, gaps, borders and focus",
@@ -24,7 +28,7 @@ Singleton {
         { id: "appearance", title: "Appearance", icon: Icons.appearance,
           subtitle: "Light or dark, accent color, styles, fonts and animations", page: "appearance" },
         { id: "wallpaper", title: "Wallpaper", icon: Icons.wallpaper, subtitle: "Pictures for the desktop and the lock screen",
-          page: "wallpaper", draft: Wallpaper },
+          page: "wallpaper", draft: Wallpaper, draftText: "Apply the wallpaper changes?", draftAccent: true },
         { id: "input", title: "Input", icon: Icons.input, subtitle: "Mouse, touchpad and keyboard",
           schema: [{ title: "MOUSE AND TOUCHPAD", keys: ["sensitivity", "naturalScroll", "touchpadNaturalScroll"] },
                    { title: "KEYBOARD", keys: ["repeatRate", "repeatDelay"] }] },

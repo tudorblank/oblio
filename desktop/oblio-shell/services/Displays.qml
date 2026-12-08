@@ -168,6 +168,8 @@ Singleton {
         refresh()
     }
     function apply(m: var, c: var): void { tryChange(m, c, c) }
+    // the edits of the shown monitor (the draft protocol, services/SettingsPages.qml)
+    function applyEdits(): void { root.apply(root.current, root.edited) }
 
     function keep(): void {
         if (!pending || secondsLeft <= 0) return

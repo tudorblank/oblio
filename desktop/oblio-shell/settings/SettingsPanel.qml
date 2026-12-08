@@ -93,46 +93,6 @@ Scope {
         }
     }
 
-    // a floating pill at the bottom of the panel: a message, a note, its buttons
-    component Banner: Rectangle {
-        property string text
-        property string note: ""
-        property bool accent: false
-        default property alias buttons: row.data
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 18
-        width: row.implicitWidth + 32
-        height: 50
-        radius: height / 2
-        color: Theme.popup
-        border.width: 1
-        border.color: accent ? Theme.tint(Theme.accent, 0.55) : Theme.hairline
-
-        Row {
-            id: row
-            anchors.centerIn: parent
-            spacing: 12
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: parent.parent.text
-                color: Theme.text
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.textBody
-                font.weight: Font.Medium
-            }
-            Text {
-                visible: text !== ""
-                anchors.verticalCenter: parent.verticalCenter
-                text: parent.parent.note
-                color: Theme.subtext
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.textLabel
-                font.features: { "tnum": 1 }
-            }
-        }
-    }
-
     Overlay {
         id: overlay
         part: "settings"
@@ -429,6 +389,8 @@ Scope {
                     anchors.topMargin: 20
                     clip: true
                     contentHeight: loader.height + Theme.pagePadding
+                    // the page scrolls clear of a banner
+                    bottomMargin: askBanner.visible || keepBanner.visible ? askBanner.room : 0
                     boundsBehavior: Flickable.StopAtBounds
 
                     Loader {
@@ -444,7 +406,7 @@ Scope {
                 // on the bar's strip, out a second after; the strip itself always takes the pointer
                 Item {
                     id: scrollBar
-                    readonly property real range: flick.contentHeight - flick.height
+                    readonly property real range: flick.contentHeight + flick.bottomMargin - flick.height
                     readonly property bool busy: barArea.containsMouse || barArea.pressed || flick.moving
                     property bool shown: false
                     visible: range > 0
@@ -471,7 +433,7 @@ Scope {
                         anchors.right: parent.right
                         anchors.rightMargin: 4
                         width: barArea.containsMouse || barArea.pressed ? 6 : 4
-                        height: Math.max(28, flick.height / Math.max(flick.contentHeight, 1) * scrollBar.height)
+                        height: Math.max(28, flick.height / Math.max(flick.contentHeight + flick.bottomMargin, 1) * scrollBar.height)
                         y: scrollBar.range > 0 ? flick.contentY / scrollBar.range * travel : 0
                         radius: width / 2
                         color: Theme.tint(Theme.text, barArea.pressed ? 0.5 : barArea.containsMouse ? 0.38 : 0.25)
@@ -508,28 +470,27 @@ Scope {
             Grip { hx: -1; hy: 1 }
             Grip { hx: 1; hy: 1 }
 
-            // display choices not applied yet (the page may be scrolled away from them), and after a
-            // change: keep it, or it goes back by itself
-            Banner {
-                visible: Displays.dirty && !Displays.confirming && root.current.id === "display"
-                text: "Display changes not applied yet"
-                Button { text: "Cancel"; onClicked: Displays.discard() }
-                Button { text: "Apply"; primary: true; onClicked: Displays.apply(Displays.current, Displays.edited) }
+            // a page's edits not applied yet (the page may be scrolled away from them)
+            DraftBanner {
+                id: askBanner
+                readonly property var draft: root.current.draft ?? null
+                visible: draft !== null && draft.dirty && !draft.confirming
+                text: root.current.draftText ?? ""
+                accent: root.current.draftAccent ?? false
+                Button { text: "Cancel"; onClicked: askBanner.draft.discard() }
+                Button { text: "Apply"; primary: true; onClicked: askBanner.draft.applyEdits() }
             }
-            Banner {
-                visible: Displays.confirming
-                text: "Keep these display settings?"
-                note: Displays.confirming ? `Going back in ${Math.max(0, Displays.secondsLeft)} s` : ""
+            // after an applied change, on any page: keep it, or it goes back by itself
+            DraftBanner {
+                id: keepBanner
+                readonly property var page: root.pages.find(p => p.draft && p.draft.confirming) ?? null
+                readonly property int secondsLeft: page ? page.draft.secondsLeft : 0
+                visible: page !== null
+                text: page ? page.keepText : ""
+                note: page ? `Going back in ${Math.max(0, secondsLeft)} s` : ""
                 accent: true
-                Button { text: "Go back"; onClicked: Displays.revert() }
-                Button { text: "Keep"; primary: true; enabled: Displays.secondsLeft > 0; onClicked: Displays.keep() }
-            }
-            Banner {
-                visible: Wallpaper.dirty && root.current.id === "wallpaper"
-                text: "Apply the wallpaper changes?"
-                accent: true
-                Button { text: "Cancel"; onClicked: Wallpaper.discard() }
-                Button { text: "Apply"; primary: true; onClicked: Wallpaper.apply() }
+                Button { text: "Go back"; onClicked: keepBanner.page.draft.revert() }
+                Button { text: "Keep"; primary: true; enabled: keepBanner.secondsLeft > 0; onClicked: keepBanner.page.draft.keep() }
             }
         }
     }

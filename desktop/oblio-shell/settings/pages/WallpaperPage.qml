@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Settings > Wallpaper: the desktop's and the lock screen's pictures, picked from a folder (click,
 // or drag onto either), from a file picker, or dropped from a file manager. Nothing changes until
-// Apply (the banner in SettingsPanel).
+// Apply (the panel's banner).
 import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell.Widgets
@@ -332,8 +332,6 @@ Column {
         }
     }
 
-    // room for the Apply banner under the last row
-    Item { width: 1; height: 48 }
 
     // the picture being dragged, following the pointer
     Thumb {

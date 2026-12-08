@@ -133,16 +133,10 @@ Column {
         }
     }
 
-    // room for the floating apply bar under the last row
-    Item {
+    Button {
         visible: dp.mon !== null
-        width: parent.width
-        height: 30 + 56
-
-        Button {
-            text: "Use defaults"
-            enabled: Displays.pending === null
-            onClicked: { Displays.discard(); Displays.reset(dp.mon) }
-        }
+        text: "Use defaults"
+        enabled: Displays.pending === null
+        onClicked: { Displays.discard(); Displays.reset(dp.mon) }
     }
 }

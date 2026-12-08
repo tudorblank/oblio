@@ -25,7 +25,7 @@ Singleton {
     readonly property bool dirty: draft.dirty
     function edit(changes: var): void { draft.edit(changes) }
     function discard(): void { draft.discard() }
-    function apply(): void {
+    function applyEdits(): void {
         const e = draft.edited
         Settings.set("wallpaper", e.desktop)
         Settings.set("wallpaperLock", e.lock)

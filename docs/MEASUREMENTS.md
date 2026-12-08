@@ -552,6 +552,73 @@ touched. Release build of the core.
   MiB at the first (as P11), then about +0.4 MiB each; after every reload exactly 1 agent and 1 signal agent, on the
   new shell's connection.
 
+### After 3.5: style slider, in QML (nested, 2026-12-09, lane 3D) — CONFIRMED
+
+P5's method (`s5.sh`: Default style's Opacity slider, 100 moves 8 ms apart then 200 ms still; slow drag 15 moves 60
+ms apart), both builds in the same nested session on fresh default settings (Default = blur 30 %); frame rates
+leave out the 200 ms pause. New probes count
+how often each binding runs per preview. Before = the lane's base 704f1cf.
+
+Where the 9.7 ms per preview went (bench, Settings closed, 50 previews): `HyprConfig.text` (the settings.lua text,
+`Hypr.luaPretty` 2.1 ms) was a binding over `settings`, `monitors` and `styles`, and `styles` is rebuilt once for
+each of its four inputs (blur, layer rules, window rules, presets): **the text was built 4 times per preview**, about
+8.6 ms. Everything else together was under 1 ms: Styles.list, uids and defaultParts once (the deep copy, normalize and
+check 0.04 ms), Card.look 8x, GlassShape.style 26x, EdgePanel.look 2x (each under 0.03 ms); `Hypr.lua(styles)` per
+live apply 0.36-0.49 ms. A plain setting (2.4 ms) was the same text, built once.
+
+Change: the text is a function, built only when the file is about to be written (400 ms after the last change) and
+when Hyprland's config reloads. Live rules still follow the drag, at most once a frame (Q-4).
+
+| | Before | After |
+|---|---|---|
+| One style preview (bench, JS) | 9.3-9.5 ms (10.5 with Appearance open) | **0.43-0.9 ms** |
+| One plain setting preview (`gapsIn`) | 2.3 ms | **0.02 ms** |
+| Fast drag right: frames while moving (two runs) | 47/s and 28/s; 10 and 18 slow (> 25 ms) | **62/s** (mean 16.1 ms, max 22 ms), **0 slow** |
+| Fast drag left (two runs) | 42/s and 34/s; 17 and 20 slow | **62/s** (mean 16.2 ms, max 21 ms), **0 slow** |
+| qs CPU, 2.5 s window | 37.6 % | **10.4 %** |
+| Main-thread time, drag + 1.5 s | 813-847 ms (13-21 ms per preview) | **143-173 ms** (about 2.1 ms per preview, frames and applies included) |
+| Previews / saves / settings.lua writes | 61-62 / 1 / 1 | 69-76 / 1 / 1 |
+| Style applies (Hyprland dispatches) | 19-22 | 33-37 (once a frame: more frames now) |
+| Slow drag: main thread / applies | 255 ms / 17 | 86 ms / 17 |
+| Glass material (no plugin in the nested session) | | 149 ms, 0 slow, 37 applies |
+| Saved value = shown value | yes (100, 15) | yes (100, 15) |
+
+- Same end state, byte for byte: a fixed sequence (Default glass 28 %, a second style with the bar, all apps and one
+  app; 20 previews then a real value on each) leaves identical settings.json, settings.lua and last style dispatch in
+  both builds. Appearance page screenshots at 0, 3, 8 and 16 wheel notches: identical (the bar clock aside).
+- No C++ StyleModel/SettingsStore needed for speed: what is left per preview is under 1 ms of JS.
+
+### After 3.8: Wallpaper page gallery, in QML (nested, 2026-12-09, lane 3D) — CONFIRMED
+
+PF's case with a stricter "before": 200 pictures (1920x1080 JPEG, 18 MB), fresh qs, Settings first opened and closed
+once on Input (its own cost is not the gallery's), then the Wallpaper page opened, scrolled 12 notches and closed,
+twice (`sW.sh`). Change: the gallery is a GridView only as tall as the part of the page on screen, moved and scrolled
+with the Settings page (tiles where a full grid puts them), delegates reused; thumbnails `cache: false` (decoded at the
+same size as before); the folder model lives in Wallpaper.qml and exists only while the page's window is shown
+(LazyLoader + hold/release), so its list, watch and thread go when Settings closes or the page changes.
+
+| | Before | After |
+|---|---|---|
+| RSS before -> open -> closed (MiB) | 422 -> 555 (**+132**) -> 502 (**+80**) | 425 -> 458 (**+33**) -> 450 (**+24**) |
+| Second open -> closed (MiB) | 557 -> 506 (+84; 521 ten seconds later) | 467 -> 443 (**+17**) |
+| Same with an empty folder (control) | | +24 open, +5-8 closed |
+| 10 open/scroll/close cycles, RSS closed | 512-523 MiB | 439-459 MiB (no growth) |
+| First open: main / all threads over 5 s | 59 / **733 ms** | 24 / **129 ms** |
+| First open: first frame | 79 ms | 56 ms |
+| Scroll, 12 notches | 60/s, 0 slow, main 33-60 ms | 60/s, 0 slow, main 55-107 ms |
+| Threads open -> closed | 77 -> 70 | 77 -> 69 |
+
+- What stays after closing (+17-24 MiB against +5-8 with no pictures) is the allocator keeping freed decode buffers,
+  not live objects: it does not grow over 10 cycles.
+- Scrolling builds rows as they come (reused delegates, 3 rows ahead), so its main thread is a little higher; frames
+  stay at 60/s.
+- Screenshots identical to the base (bar clock aside): page at 0, 3 and 12 notches; a tile clicked, the lock screen's
+  own picture switched on and a tile dragged onto it, a drag held over the Desktop slot (ghost mid-drag), the dropped
+  result. Folder changed live (5 pictures, a missing folder: the empty text, back). 10 shell reloads with the page
+  open: fds 64, threads 69, no children, RSS flat after the first.
+- An ImageFolderModel in oblio-core is not needed for this: the gallery's cost was every tile existing and decoded at
+  once, which a GridView fixes in QML.
+
 ### P8. Minimize and restore, empty Desktop vs 302 items (nested) — CONFIRMED
 
 `s8.sh`: an `alacritty` window (floating 600x300) through the worktree's windows Lua (`oblio.minimize` /

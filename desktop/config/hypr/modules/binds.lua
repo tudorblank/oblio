@@ -84,6 +84,7 @@ local binds = {
     { "MOD + SHIFT + D",   function() oblio.toggle_desktop() end, "show the desktop" },
     { "MOD + T",           function() oblio.toggle_mode() end, "this workspace: tiling or floating" },
     { "MOD + V",           hl.dsp.window.float({ action = "toggle" }), "float the window" },
+    { "MOD + X",           hl.dsp.layout("togglesplit"), "split the other way (dwindle)" },
     { "MOD + J",           hl.dsp.layout("togglesplit"), "split the other way (dwindle)" },
     { "MOD + SHIFT + J",   hl.dsp.window.pseudo(), "pseudo-tile (dwindle)" },
     { "MOD + Escape",      run("hyprctl kill"), "kill: then click a frozen window" },

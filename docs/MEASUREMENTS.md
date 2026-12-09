@@ -924,5 +924,5 @@ No plugin (Hyprland's own blur, after): scroll GPU 1159 ms, CPU 114 / 151 ms; wi
 - **Better:** the GPU work, by about a quarter to a third in total, because only the box around the glass is
   sampled, blurred and shaded. Scrolling in Settings now takes less GPU than Hyprland's own blur (744 vs 1159 ms).
 - **Not better:** Hyprland's CPU. Moving things behind glass still costs it about twice what Hyprland's own blur does
-  (190 vs 115 ms per 4 s): the extra draw calls per frame, which Phase 4 did not reduce.
+  (190 vs 115 ms per 4 s). Where it goes was not measured.
 - **Worse:** Hyprland's memory, by 1 to 1.7 MB (why was not looked into).

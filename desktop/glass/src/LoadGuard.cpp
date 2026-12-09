@@ -1,6 +1,5 @@
 #include "LoadGuard.hpp"
-#include "BuildChannel.hpp"
-#include "Globals.hpp"
+#include "GlobalState.hpp"
 
 #include <hyprland/src/plugins/PluginSystem.hpp>
 
@@ -14,7 +13,7 @@ SVerdict checkCompatibility(HANDLE handle) {
     const SVersionInfo running = HyprlandAPI::getHyprlandVersion(handle);
 
     SVerdict verdict;
-    verdict.identity = HyprlandIdentity::compare(GIT_TAG, GIT_COMMIT_HASH, running.tag, running.hash, BUILT_FOR_HYPRLAND_GIT);
+    verdict.identity = HyprlandIdentity::compare(GIT_TAG, GIT_COMMIT_HASH, running.tag, running.hash);
     if (verdict.identity != HyprlandIdentity::EVerdict::Match) {
         verdict.reason  = EPauseReason::HyprlandVersion;
         verdict.message = std::format("{} Hyprland {}, running {}; rebuild it (desktop/setup) and log in again",

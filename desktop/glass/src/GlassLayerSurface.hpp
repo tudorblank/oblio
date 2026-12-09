@@ -1,247 +1,87 @@
 #pragma once
 
-#include "Contour.hpp"
-#include "GlassRenderer.hpp"
-#include "PluginConfig.hpp"
+#include "ResampleGate.hpp"
+#include "SampleMap.hpp"
+#include "Shapes.hpp"
+#include "Style.hpp"
 
-#include <array>
-#include <chrono>
-#include <optional>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
-#include <hyprland/src/desktop/view/Popup.hpp>
+#include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
-#include <hyprutils/math/Region.hpp>
+#include <hyprland/src/render/Renderer.hpp>
 
+#include <optional>
+#include <vector>
+
+// The glass of one layer, drawn inside the shapes the shell sent for it (og.shapes). Two pass
+// elements draw it: sampleAndRedirect() before the layer, endRedirect() and composite() after it.
 class CGlassLayerSurface {
   public:
-    // What the glass sits behind: the layer surface itself, or one of the popups Hyprland
-    // draws for it in its separate popups pass.
-    enum class ETarget { SURFACE, POPUP };
-
-    // No popup: the glass of the layer surface itself.
-    explicit CGlassLayerSurface(PHLLS layerSurface, WP<Desktop::View::CPopup> popup = {});
+    explicit CGlassLayerSurface(const PHLLS& layer) : m_layer(layer) {}
     ~CGlassLayerSurface();
 
-    [[nodiscard]] ETarget target() const { return m_target; }
+    CGlassLayerSurface(const CGlassLayerSurface&)            = delete;
+    CGlassLayerSurface& operator=(const CGlassLayerSurface&) = delete;
 
-    // POPUP: the popup, nullptr once it is gone. CPopup is shared-owned, so locking it is safe.
-    [[nodiscard]] SP<Desktop::View::CPopup> popup() const;
+    [[nodiscard]] PHLLS                           layer() const { return m_layer.lock(); }
+    // nullptr without any
+    [[nodiscard]] const std::vector<SGlassShape>* shapes() const;
+    // DEFAULT_STYLE for a name there is no style of
+    [[nodiscard]] const SStyle&                   style() const;
 
-    // The glass box in global-logical coordinates, the family BackgroundDamageObserver's
-    // damagedBox uses. Nullopt: nothing to glass (popup not drawn, layer or popup gone).
+    // The layer, global logical px; none once it is gone.
     [[nodiscard]] std::optional<CBox> globalBox() const;
+    // What its glass is sampled and drawn over, framebuffer px: the shapes' box, or none.
+    [[nodiscard]] std::optional<CBox> glassBox(const PHLMONITOR& monitor) const;
+    // The layer and its glass, padded, as pass elements' bounding boxes.
+    [[nodiscard]] std::optional<CBox> paddedBox(const PHLMONITOR& monitor) const;
+    [[nodiscard]] std::optional<CBox> paddedGlassBox(const PHLMONITOR& monitor) const;
 
-    // globalBox() in monitor-local framebuffer pixels: the box every sample, mask and
-    // composite of this state is computed in.
-    [[nodiscard]] std::optional<CBox> pixelBox(PHLMONITOR monitor) const;
+    // The cached sample is missing or stale. needsLiveBlur() and sampleAndRedirect() must get the
+    // same answer in a frame.
+    [[nodiscard]] bool wantsSample(const PHLMONITOR& monitor) const;
 
-    // pixelBox() padded in monitor-local logical coordinates: the boundingBox() of both pass elements.
-    [[nodiscard]] std::optional<CBox> paddedLogicalBox(PHLMONITOR monitor) const;
-
-    // The surface draws what this glass shows on top (the layer's surface tree, or its popup's),
-    // so its commits are content, not background.
-    [[nodiscard]] bool ownsContentSurface(const SP<CWLSurfaceResource>& surface) const;
-
-    // Where the glass mask for this layer comes from this frame. CONTOUR cuts like
-    // ALPHA_THRESHOLD and also traces the outline for the edge (see Contour.hpp).
-    enum class EMaskSource { ALPHA_THRESHOLD, PROTOCOL_REGION, CONTOUR, NONE };
-
-    // Phase 1 (pre-surface): sample+blur background, redirect currentFB → temp FBO
-    void sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, bool xray);
-
-    // Resolved once per frame where the pass element is queued. Never for the surface
-    // of a background or bottom layer: it renders before the snapshot is taken.
-    [[nodiscard]] bool resolveXray() const;
-
-    // The x-ray snapshot holds everything this layer would sample.
-    [[nodiscard]] bool xraySnapshotCovers(Render::CRenderContext& ctx, PHLMONITOR monitor) const;
-
-    // The cached sample is missing or stale, so sampleAndRedirect() takes a new one.
-    // CGlassLayerPassElement::needsLiveBlur() asks the same question before the draw:
-    // both must get the same answer, so neither keeps a copy of the conditions.
-    [[nodiscard]] bool wantsBackgroundResample(PHLMONITOR monitor, const CBox& layerBox, bool xray) const;
-
-    // Phase 2 (post-surface): restore currentFB, apply glass masked by temp FBO, blit surface
-    void compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, EMaskSource maskSource);
-    // A redirect no composite undid (a throw, the layer gone in between): undoRedirect() restores currentFB
-    // when it is still this layer's temp FBO, dropRedirect() forgets it. Both true when there was one.
-    bool undoRedirect(Render::CRenderContext& ctx, const PHLMONITOR& monitor);
+    void sampleAndRedirect(Render::CRenderContext& ctx);
+    // True when the pass was still drawing into this layer's texture: it no longer is.
+    bool endRedirect(Render::CRenderContext& ctx);
+    // Forgets a redirect someone else ended; true when there was one.
     bool dropRedirect();
+    void composite(Render::CRenderContext& ctx, float alpha);
 
     void damageIfMoved();
 
-    // Content below committed damage in our sample region — resample next frame
-    void markBackgroundDirty();
-
-    // Applies a mark markBackgroundDirty() owed under the rate limit once its
-    // deadline passed, or re-arms the shared timer for it.
-    void flushDeferredResample(std::chrono::steady_clock::time_point now);
-
-    [[nodiscard]] bool liveResampleEnabled() const;
-
-    // mask_mode = contour: the app committed new content, so the outline field is stale.
-    // Rebuilt on the layer's next draw, at most every Contour::MIN_REBUILD_INTERVAL.
-    void markContourContentChanged();
-
-    // The field is held, so a commit of this layer's own content matters.
-    [[nodiscard]] bool holdsContour() const { return m_contour.held(); }
-
-    // A field build is due for this draw, whether the content changed or what the field depends
-    // on did (see contourBuildKey()): the render pass must redraw the whole layer for it.
-    [[nodiscard]] bool needsContourBuild(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& layerBox, float alpha) const;
-
-    // Frees the field (and the shared build targets with the last one): the layer is no
-    // longer drawn with contour, or is gone.
-    void releaseContour() { m_contour.release(); }
-
-    // Decides ALPHA_THRESHOLD vs PROTOCOL_REGION vs NONE for this glass, based on
-    // mask_mode and the root surface's (the layer's or the popup's) ext-background-effect-v1 state.
-    [[nodiscard]] EMaskSource resolveMaskSource() const;
-
-    [[nodiscard]] PHLLS getLayerSurface() const;
-
-    // The shell's shapes for this layer (og.shapes), nullptr for none or a popup
-    [[nodiscard]] const std::vector<SGlassShape>* shapes() const;
-
-    // PROTOCOL_REGION only: the blur region's bounding box in the same
-    // monitor-pixel space as layerBox/regionRects (matches transformedBlurRegion()
-    // below). layerBox is the caller's already-computed pixelBox()
-    // result (both call sites have one in hand; avoids recomputing it here). Used to
-    // shrink the sample blit box, never the composite draw or boundingBox() (both stay
-    // full-layer — see GlassLayerSurface.cpp). Nullopt when the region is empty.
-    [[nodiscard]] std::optional<CBox> regionBoundingBoxAbsolute(PHLMONITOR monitor, const CBox& layerBox) const;
-
-    // PROTOCOL_REGION only: the blur region's bounding box in global-logical
-    // coordinates — the family BackgroundDamageObserver's damagedBox uses (no
-    // monitor scale/transform: logical space needs none). Deliberately a
-    // separate coordinate family from regionBoundingBoxAbsolute() above; reusing
-    // that monitor-pixel-space box against damagedBox would be silently wrong at
-    // any scale != 1 or monitor position != (0,0).
-    [[nodiscard]] std::optional<CBox> regionBoundingBoxGlobal() const;
+    // What is behind it changed: a new sample in the next frame, at most layers:live_resample_fps a second.
+    void                                      markBackgroundDirty();
+    void                                      flushHeldMark();
+    // Whose commits are its background: the padded glass box, global logical px, as last drawn.
+    [[nodiscard]] const std::optional<CBox>&  watchBox() const { return m_watchBox; }
+    // A commit of the layer's own surfaces is not.
+    [[nodiscard]] bool                        ownsSurface(const SP<CWLSurfaceResource>& surface) const;
 
   private:
-    PHLLSREF     m_layerSurface;
-    WP<Desktop::View::CPopup> m_popup;
-    ETarget      m_target = ETarget::SURFACE;
-    SP<Render::IFramebuffer> m_sampleFramebuffer;
-    SP<Render::IFramebuffer> m_surfaceTempFramebuffer;
+    PHLLSREF                  m_layer;
+    SP<Render::IFramebuffer>  m_sample;
     GlassRenderer::SSampleMap m_sampleMap;
-    bool         m_hasCachedSample = false;
-    bool         m_backgroundDirty = false;
-    std::chrono::steady_clock::time_point m_lastDirtyMark{};
-    // A mark the rate limit held back: the last change of a burst must still land.
-    std::optional<std::chrono::steady_clock::time_point> m_deferredResampleAt;
+    CBox                      m_sampledBox;            // the glass box it was taken for: one inside it fits too
+    uint64_t                  m_sampledGeneration = 0; // the monitor's (SMonitorState)
+    bool                      m_hasSample         = false;
+    bool                      m_backgroundDirty   = false;
+    CResampleGate             m_gate;
+    std::optional<CBox>       m_watchBox;
 
-    // Set at the end of sampleAndRedirect() when currentFB was actually redirected
-    // to the temp FBO this frame, cleared by compositeAndRestore() after it reads it.
-    // Guards against compositing against a stale temp FBO when the render pass
-    // discarded the pre-surface element (see disableSimplification() in
-    // GlassLayerPassElement.cpp).
-    bool         m_redirectedThisFrame = false;
+    // the monitor's shared framebuffer and what it stands in for, while the layer is drawn into it
+    SP<Render::IFramebuffer> m_layerFramebuffer;
+    SP<Render::IFramebuffer> m_redirectedFrom;
 
-    void damageSampleRegion();
+    // globalBox() as last drawn
+    Vector2D m_lastPosition;
+    Vector2D m_lastSize;
 
-    // The cached sample came from the x-ray snapshot: switching x-ray on or off
-    // must not reuse a sample of the other.
-    bool m_cachedFromSnapshot = false;
+    mutable CStyleHandle m_style;
 
-    // Last globalBox() position/size, to detect movement and expand damage
-    Vector2D     m_lastPosition;
-    Vector2D     m_lastSize;
-
-    // Scene generation at last blur — skip re-sampling when only the layer
-    // surface content changed (e.g. clock tick) but the background didn't.
-    uint64_t     m_lastSceneGeneration = 0;
-
-    // Transformed blur region computed by sampleAndRedirect() this frame
-    // (PROTOCOL_REGION only, empty otherwise), reused by compositeAndRestore()'s
-    // regionRects mask upload so the scale/translate sequence doesn't
-    // run twice per frame. compositeAndRestore() recomputes via
-    // transformedBlurRegion() as a defensive fallback if this is empty when it
-    // shouldn't be (mask source disagreeing between the two calls in one frame).
-    CRegion      m_cachedTransformedRegion;
-
-    // Region bounding box the cached sample texture was taken from (same
-    // coordinate space as m_cachedTransformedRegion's extents; nullopt = the
-    // texture covers the full layer box). Written only when sampleAndRedirect()
-    // actually samples, never on a deferred or cache-hit frame, so it always
-    // describes m_sampleFramebuffer. Reused by compositeAndRestore() to build the
-    // sampleUVOffset/uvScale mask uniforms that reconcile sampleBackground()'s
-    // region-shrunk sample box against the full-layer quad UV (see
-    // toSampleBoxUV() in Shaders.hpp) — without this, sampleBlurred() would
-    // index the (now smaller) sample texture as if it still covered the whole
-    // layer, warping the visible blur. Also compared frame-to-frame in
-    // sampleAndRedirect() to force a resample when the region itself moves or
-    // resizes with no other invalidation trigger (a layer's own commit doesn't
-    // mark itself dirty).
-    std::optional<CBox> m_cachedRegionSampleBox;
-
-    // The box the background is sampled from: the blur region's bounding box in
-    // PROTOCOL_REGION mode, nullopt (the whole layer box) otherwise.
-    [[nodiscard]] std::optional<CBox> sampleRegionBox(PHLMONITOR monitor, const CBox& layerBox) const;
-
-    // Surface-local logical blur region intersected to the layer's own size,
-    // then scaled/translated into layerBox's pixel space —
-    // shared by regionBoundingBoxAbsolute() and compositeAndRestore()'s
-    // regionRects upload so both use identical, proven math.
-    [[nodiscard]] CRegion transformedBlurRegion(PHLMONITOR monitor, const CBox& layerBox) const;
-
-    // Saved currentFB pointer, restored in compositeAndRestore
-    SP<Render::IFramebuffer> m_savedCurrentFB;
-
-    // mask_mode = contour: the traced outline, rebuilt when the content changes.
-    Contour::CField m_contour;
-
-    // Brings the field up to date for this draw (a build when one is due and this frame redraws
-    // the whole layer) and points maskInfo at it. False: draw with the layer's rectangle, as every
-    // other layer does: no field yet, a stale one for another size, or contour unavailable.
-    [[nodiscard]] bool attachContour(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& layerBox, float alpha,
-                                     const SResolveContext& resolveContext, GlassRenderer::SMaskInfo& maskInfo);
-
-    // What a field build depends on besides its content, for this draw. attachContour() builds
-    // against it and needsContourBuild() asks the render pass for a full redraw when it changed,
-    // so both must read it from here. Nullopt: no field can be built for this layer.
-    [[nodiscard]] std::optional<Contour::SBuildKey> contourBuildKey(PHLMONITOR monitor, const CBox& layerBox, const Vector2D& targetSize, float alpha,
-                                                                    const SResolveContext& resolveContext) const;
-
-    // The settings levels this glass reads, first set value wins: for a popup its own
-    // (namespace, then layers.popups), then the layer's (namespace, then layers).
-    struct SSettingsChain {
-        std::array<SSurfaceGlassSettings, 4> levels;
-        size_t                               count = 0;
-
-        template <typename T>
-        [[nodiscard]] std::optional<T> first(std::optional<T> SSurfaceGlassSettings::* field) const {
-            for (size_t i = 0; i < count; i++) {
-                if (const auto& value = levels[i].*field)
-                    return value;
-            }
-            return std::nullopt;
-        }
-    };
-    [[nodiscard]] SSettingsChain settingsChain() const;
-
-    // The root surface whose content and ext-background-effect state this glass follows.
-    [[nodiscard]] SP<Desktop::View::CWLSurface> contentRoot() const;
-    [[nodiscard]] bool                          contentMapped() const;
-    // The layer's position, size or fade (and the popup's fade) is animating.
-    [[nodiscard]] bool contentAnimating() const;
-
-    // The layer's own temp FBO, or for a popup the per-monitor one items use too (see Globals.hpp).
-    [[nodiscard]] SP<Render::IFramebuffer>& tempFramebuffer(const PHLMONITOR& monitor);
-
-    // pixelBox() the cached sample was taken at. A popup bumps no scene generation (only
-    // later popups draw over it), so this is how its own move reaches its cache.
-    std::optional<CBox> m_sampledPixelBox;
-
-    // mask_threshold and mask_feather as configured, through settingsChain().
-    [[nodiscard]] float resolveMaskThreshold() const;
-    [[nodiscard]] float resolveMaskFeather() const;
-
-    [[nodiscard]] bool           resolveThemeIsDark() const;
-    [[nodiscard]] std::string    resolvePresetName() const;
-    [[nodiscard]] ELayerMaskMode resolveMaskMode() const;
-    // hg.layer() shape of this glass (a popup's from its popups table, never the layer's);
-    // nullopt = the whole box
-    [[nodiscard]] std::optional<SLayerShape> resolveShape() const;
+    [[nodiscard]] const SLayerShapes* layerShapes() const;
+    [[nodiscard]] bool                animating() const;
+    // m_sample is fit to draw: kept as it is or taken anew. False: nothing to draw this frame.
+    [[nodiscard]] bool                refreshSample(Render::CRenderContext& ctx, const PHLMONITOR& monitor, const CBox& box);
+    void                              damageSampleRegion();
 };

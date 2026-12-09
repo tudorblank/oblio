@@ -48,8 +48,8 @@ function oblio.apply_monitors(t)
 end
 
 -- { blur = <decoration.blur>, layers = { layer rules }, windows = { window rules },
---   presets = { { name, preset } } (oblio-glass styles), off = { layers = { names }, windows = { names } } }
--- Rules are named: sending a name again replaces that rule, `off` switches gone ones off
+--   presets = { { name, preset } } (oblio-glass styles), off = { layers = { names }, windows = { names }, styles = { names } } }
+-- Rules are named: sending a name again replaces that rule, `off` switches gone ones off (and drops gone glass styles)
 function oblio.apply_styles(t)
     local errors = {}
     if t.blur then each({ { decoration = { blur = t.blur } } }, hl.config, "blur", errors) end
@@ -59,7 +59,12 @@ function oblio.apply_styles(t)
     each(t.layers, hl.layer_rule, "layer rule", errors)
     each(t.windows, hl.window_rule, "window rule", errors)
     local og = hl.plugin and hl.plugin.oblio_glass
-    if og then each(t.presets, function(p) og.style(p.name, p.preset) end, "glass style", errors) end
+    -- a style oblio-glass refuses is in Hyprland's log, not an error here: those end up in the
+    -- config error banner (an older settings.lua's styles are refused until the shell sends them again)
+    if og and og.unstyle then
+        each(t.presets, function(p) og.style(p.name, p.preset) end, "glass style", errors)
+        each(off.styles, function(name) og.unstyle(name) end, "glass style off", errors)
+    end
     raise(errors)
 end
 

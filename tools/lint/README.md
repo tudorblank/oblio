@@ -25,7 +25,7 @@ written into the repo except by `--update-baseline`.
 | luac -p (Lua 5.5, the version Hyprland links) | desktop/config, desktop/greeter | syntax |
 | lua-globals | same | `luac -l -l` GETTABUP/SETTABUP on `_ENV`: reads of names outside the Lua globals + `hl`, `oblio` (often a local function defined below its caller) and writes to any global but `oblio` |
 | shellcheck, else `bash -n` | desktop/setup, oblio-shell/scripts, oblio-desktop, oblio-update, tools/*, tools/installer/* | `-s bash -x` |
-| g++ -fsyntax-only | desktop/glass/src (+ the C protocol helper) | the Makefile's flags and pkg-config, `-Wall -Wextra -Wpedantic -Wshadow`; third-party headers as `-isystem` so only our code warns; a header warning counts once |
+| g++ -fsyntax-only | desktop/glass/src | the Makefile's flags and pkg-config, `-Wall -Wextra -Wpedantic -Wshadow`; third-party headers as `-isystem` so only our code warns; a header warning counts once |
 | clang-tidy, clazy-standalone | desktop/glass/src | only when installed, with the generated compile_commands.json (same flags minus GCC-only `--no-gnu-unique`) |
 | core-build | desktop/core | CMake + Ninja build in the lint cache (tests on, warnings not errors, `nice`, at most 2 jobs): its `compile_commands.json` for the two below, its `qml/` folder for qmllint. Compiler warnings themselves are gated by `tools/core-check` and CI (`-Werror`), not counted here |
 | clang-tidy, clazy-standalone | desktop/core (sources and tests) | clang-tidy with `desktop/core/.clang-tidy` (the reasons for each check turned off are in it), clazy levels 0 and 1; GCC-only `-mno-direct-extern-access` (Qt adds it) dropped from the commands |

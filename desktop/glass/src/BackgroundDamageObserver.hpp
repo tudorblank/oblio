@@ -2,23 +2,15 @@
 
 #include <chrono>
 
-// Client surface commits are the only signal that content below a glassed layer
-// or window changed (e.g. a playing video) - the scene-generation cache only
-// sees window events. They are also the only signal that a self_sample window's
-// own content changed.
+// Watches surface commits: the only sign that something behind a glass drew (a playing video).
 namespace BackgroundDamageObserver {
-    // Follows layers:enabled and windows:live_resample. Enabling subscribes to
-    // view creation and sweeps the surfaces that already exist; disabling drops
-    // every listener.
-    void setEnabled(bool enabled);
 
-    // setEnabled() from layers:enabled, windows:live_resample and the cached
-    // selfSampleConfigured flag. Cheap enough for a per-frame call; it never
-    // walks the presets.
-    void refreshEnabled();
+// Starts or stops it, as layers:enabled and windows:live_resample say. Cheap: called every frame.
+void refresh();
+void disable();
 
-    // A mark the live_resample_fps limit held back is owed, not dropped: one
-    // shared timer fires at the earliest owed deadline and hands each window
-    // and layer its deferred mark. Disarming the observer cancels it.
-    void deferResample(std::chrono::steady_clock::time_point deadline);
-}
+// Glass whose mark is held back by its live_resample_fps gets it at the deadline. One timer, armed
+// for the earliest.
+void deferResample(std::chrono::steady_clock::time_point deadline);
+
+} // namespace BackgroundDamageObserver

@@ -103,16 +103,14 @@ Singleton {
         // all apps leaves out the ones with a style of their own, so no two rules meet
         const own = []
         for (const s of Styles.list) for (const t of s.targets) if (t.startsWith("app:")) own.push(esc(t.slice(4)))
-        // an app oblio-glass draws: its window rule, and two tags that give it oblio-glass in its preset
+        // an app oblio-glass draws: its window rule, and the tag that gives it oblio-glass in its style
         const add = (target, cls, s) => {
             const a = (s.opacity / 100).toFixed(2)
             const match = { class: cls }
             r.push({ name: "oblio-style-" + target, match: match, opacity: `${a} override ${a} override`,
                      no_blur: s.material === "solid" || Styles.engine(s) })
-            if (Styles.engine(s)) {
-                r.push({ name: "oblio-glass-" + target, match: match, tag: "+oblio_glass_enabled" })
-                r.push({ name: "oblio-glass-preset-" + target, match: match, tag: "+oblio_glass_preset_" + Styles.appPresetName(s) })
-            }
+            if (Styles.engine(s))
+                r.push({ name: "oblio-glass-" + target, match: match, tag: "+oblio_glass:" + Styles.appPresetName(s) })
         }
         for (const s of Styles.list) for (const t of s.targets) {
             if (t === Styles.allApps) add("apps", own.length ? `negative:(?i)^(${own.join("|")})$` : ".*", s)
@@ -121,8 +119,8 @@ Singleton {
         return r
     }
 
-    // each blur and glass style as an oblio-glass preset, on Apple's look ("pomme"). Tint and tone go
-    // in both theme variants (the current mode's), so the preset's own never win. Refraction 100 % =
+    // each blur and glass style as a complete oblio-glass style: Styles.glassBase (Apple's look,
+    // "pomme") with the style's fields and the current mode's tint and tone over it. Refraction 100 % =
     // 4, twice pomme's; the highlight's opacity is the rim line, its strength the glow at the pointer.
     // Blur is the same glass with no bending, no fringing and no light. A style with apps also gets
     // its app preset, untinted (the window draws its own background)
@@ -130,11 +128,11 @@ Singleton {
     function preset(s: var, tinted: bool): var {
         const tintHex = Theme.dark ? hex(s.tint, Theme.solidDark) : hex(s.tintLight, Theme.solidLight)
         const alpha = tinted ? Math.round(s.opacity / 100 * 255) : 0
-        const mode = {
+        const p = Object.assign({}, Styles.glassBase, {
             tint_color: parseInt(tintHex + alpha.toString(16).padStart(2, "0"), 16),
             brightness: round(s.brightness / 100, 2), saturation: round(s.saturation / 100, 2), contrast: round(s.contrast / 100, 2),
-        }
-        const p = { inherits: "pomme", blur_strength: round(s.blur, 2), noise_strength: round(s.noise / 100, 2) }
+            blur_strength: round(s.blur, 2), noise_strength: round(s.noise / 100, 2),
+        })
         if (s.material === "glass") {
             Object.assign(p, {
                 refraction_strength: round(s.refraction / 25, 2), refraction_mode: s.refractionMode === "concave" ? 1 : 0,
@@ -148,8 +146,6 @@ Singleton {
             Object.assign(p, { refraction_strength: 0, chromatic_aberration: 0, fresnel_strength: 0,
                                specular_strength: 0, bevel_strength: 0, pointer_glow: 0 })
         }
-        p.dark = mode
-        p.light = mode
         return p
     }
     readonly property var presets: {
@@ -253,11 +249,11 @@ Singleton {
 
     // live: the style rules as they are, and the ones gone since switched off. Names sent before this
     // shell started are read back from the file, so a rule that went meanwhile is switched off too
-    property var applied: ({ layers: [], windows: [] })
+    property var applied: ({ layers: [], windows: [], styles: [] })
     function readApplied(): void {
         const names = (hyprFile.text().match(/name = "oblio-(style|glass)-[^"]*"/g) ?? []).map(m => m.slice(8, -1))
         const layer = n => Styles.parts.some(p => n === "oblio-style-" + p.id)
-        applied = { layers: names.filter(layer), windows: names.filter(n => !layer(n)) }
+        applied = { layers: names.filter(layer), windows: names.filter(n => !layer(n)), styles: [] }
     }
     onStylesChanged: { queueStyles(); queueWrite() }
     Connections {
@@ -266,13 +262,14 @@ Singleton {
     }
     function queueStyles(): void { if (Settings.ready && !stylesTimer.running) stylesTimer.start() }
     function applyStyles(): void {
-        const layers = layerRules.map(x => x.name), windows = windowRules.map(x => x.name)
+        const layers = layerRules.map(x => x.name), windows = windowRules.map(x => x.name), glass = presets.map(x => x.name)
         const off = {
             layers: applied.layers.filter(n => !layers.includes(n)),
             windows: applied.windows.filter(n => !windows.includes(n)),
+            styles: applied.styles.filter(n => !glass.includes(n)),
         }
         Hypr.checked("styles", "oblio.apply_styles(" + Hypr.lua(Object.assign({ off: off }, styles)) + ")")
-        applied = { layers: layers, windows: windows }
+        applied = { layers: layers, windows: windows, styles: glass }
     }
     Timer {
         id: stylesTimer

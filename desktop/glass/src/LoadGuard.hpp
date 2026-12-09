@@ -2,6 +2,7 @@
 
 #include "HyprlandIdentity.hpp"
 
+#include <cstdint>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 
 #include <optional>
@@ -13,7 +14,7 @@
 // hyprctl command, protocol global or GL object.
 namespace LoadGuard {
 
-enum class EPauseReason {
+enum class EPauseReason : uint8_t {
     None,
     HyprlandVersion, // built for another Hyprland commit or tag, or no way to tell
     Dependencies,    // same Hyprland, other aquamarine/hyprutils/... versions

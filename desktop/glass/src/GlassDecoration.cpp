@@ -11,6 +11,8 @@
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 
+#include <ranges>
+
 CGlassDecoration::~CGlassDecoration() {
     setNoBlur(false);
 }
@@ -171,6 +173,12 @@ bool CGlassDecoration::refreshSample(Render::CRenderContext& ctx, const PHLMONIT
     m_hasSample         = true;
     m_backgroundDirty   = false;
     m_sampledGeneration = g_state->monitorState(monitor->m_id).generation;
+
+    // a layer's glass over this one shows it
+    if (const auto global = Geometry::windowGlobalBox(window(), 0.0f))
+        for (const auto& layer : g_state->layers | std::views::values)
+            if (layer->watchBox() && layer->watchBox()->overlaps(*global))
+                layer->markBackgroundDirty();
     return true;
 }
 

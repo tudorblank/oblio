@@ -58,6 +58,17 @@ Singleton {
         function onConfigReloaded(): void { root.probe() }
     }
 
+    // the plugin drops a screen's shapes with the screen: sent again if it comes back
+    Connections {
+        target: Quickshell
+        function onScreensChanged(): void {
+            const names = Quickshell.screens.map(s => s.name)
+            const kept = {}
+            for (const key in root.sent) if (names.includes(key.slice(key.lastIndexOf("@") + 1))) kept[key] = root.sent[key]
+            root.sent = kept
+        }
+    }
+
     // the GlassShape items on screen
     property list<Item> items: []
     function register(item: Item): void { if (!root.items.includes(item)) { root.items = root.items.concat([item]); root.changed() } }

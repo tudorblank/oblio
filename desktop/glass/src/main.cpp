@@ -1,12 +1,10 @@
 #include "BackgroundDamageObserver.hpp"
 #include "Diagnostics.hpp"
-#include "GeometryEvents.hpp"
 #include "GlassDecoration.hpp"
 #include "GlassLayerCompositeElement.hpp"
 #include "GlassLayerPassElement.hpp"
 #include "GlassLayerSurface.hpp"
 #include "GlassRenderer.hpp"
-#include "GlassSnapshotElement.hpp"
 #include "Globals.hpp"
 #include "Hash.hpp"
 #include "LayerGeometry.hpp"
@@ -96,18 +94,10 @@ static void onPointerMove(const Vector2D& pointer) {
                 touch(*box);
 }
 
-static void onMonitorGone(const PHLMONITOR& monitor) {
-    if (!g_pGlobalState || !monitor)
-        return;
-
-    // The monitor is gone, so its framebuffers can never be reused: drop them
-    // instead of keeping dead entries around indefinitely.
-    g_pGlobalState->backgroundSnapshots.erase(monitor->m_id);
-}
 
 // A transform, scale or mode change on a live monitor leaves boxes that read as unchanged
 // while the pixels behind them are not: no per-window event reports it, so every cached
-// sample (windows, layers, items) is stale and the x-ray snapshot no longer matches.
+// sample (windows and layers) is stale.
 static void onMonitorLayoutChanged() {
     if (!g_pGlobalState)
         return;
@@ -117,8 +107,6 @@ static void onMonitorLayoutChanged() {
             continue;
 
         g_pGlobalState->bumpSceneGeneration(monitor);
-        if (const auto snapshot = g_pGlobalState->backgroundSnapshots.find(monitor->m_id); snapshot != g_pGlobalState->backgroundSnapshots.end())
-            snapshot->second.valid = CRegion{};
     }
 }
 
@@ -331,13 +319,9 @@ static void onRenderStage(const Event::SRenderStageEvent event) {
             g_pGlobalState->dedupe.reset();
             if (const auto monitor = event.monitor)
                 Diagnostics::recordFrame(monitor->m_id);
-            if (event.context)
-                beginXraySnapshotFrame(event.context->get());
             break;
         case RENDER_PRE_WINDOWS:
             g_pGlobalState->dedupe.resetEpoch();
-            if (event.context)
-                queueXraySnapshot(event.context->get());
             break;
         case RENDER_PRE_WINDOW:
             if (event.context)
@@ -364,22 +348,10 @@ static bool shouldGlassLayer(const PHLLS& layerSurface) {
 
     const auto& ns = layerSurface->m_namespace;
 
-    // Exclusion takes priority
-    if (g_pGlobalState->layerNamespaceExclude.contains(ns))
-        return false;
-
     // the shell sent shapes for it (on every monitor, or on this one)
     const auto& shapes  = g_pGlobalState->layerShapes;
     const auto  monitor = layerSurface->m_monitor.lock();
-    if (shapes.contains(ns) || (monitor && shapes.contains(shapesKey(ns, monitor->m_name))))
-        return true;
-
-    // only what is asked for: no list, no layer glass
-    const auto& include = g_pGlobalState->layerNamespaceFilter;
-    if (include.contains(LAYER_NAMESPACE_WILDCARD))
-        return true;
-
-    return include.contains(ns);
+    return shapes.contains(ns) || (monitor && shapes.contains(shapesKey(ns, monitor->m_name)));
 }
 
 // Lazy state of a layer, replacing a stale entry whose weak ref died (a new object
@@ -425,17 +397,6 @@ struct SLayerBlurSuppression {
     }
 };
 
-// Both consumers of the surface observer in one place: layers when they are
-// enabled, windows when any tier configures self_sample. Walks every preset, so
-// it belongs only where the config can actually have changed.
-static void refreshSurfaceObserver() {
-    if (!g_pGlobalState)
-        return;
-
-    g_pGlobalState->selfSampleConfigured = anySelfSampleConfigured(g_pGlobalState->config, g_pGlobalState->customPresets);
-    BackgroundDamageObserver::refreshEnabled();
-}
-
 using renderLayerFn = void (*)(Render::IHyprRenderer*, Render::CRenderContext&, PHLLS, PHLMONITOR, const Time::steady_tp&, bool, bool, bool);
 
 // Mirrors renderLayer()'s abovelock early-out: while locked, every layer is
@@ -451,26 +412,6 @@ static bool layerSkippedForLock(const PHLLS& layerSurface, bool lockscreen) {
         return !aboveLock;
 
     return aboveLock && g_pSessionLockManager && g_pSessionLockManager->isSessionLocked();
-}
-
-// Frees the contour fields of layers no longer drawn with contour, or every field with
-// `everything`.
-static void releaseContourFields(bool everything) {
-    if (!g_pGlobalState)
-        return;
-
-    const auto& config = g_pGlobalState->config;
-    const bool  layersOn = config.layersEnabled && **config.layersEnabled;
-    for (const auto& [raw, state] : g_pGlobalState->layerSurfaces) {
-        if (!state || !state->holdsContour())
-            continue;
-
-        const auto layerSurface = state->getLayerSurface();
-        const bool stale        = everything || !layersOn || !layerSurface || !shouldGlassLayer(layerSurface) ||
-                                  state->resolveMaskSource() != CGlassLayerSurface::EMaskSource::CONTOUR;
-        if (stale)
-            state->releaseContour();
-    }
 }
 
 static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext& ctx, PHLLS layerSurface,
@@ -510,10 +451,6 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext
         return !pair.second->getLayerSurface();
     });
 
-    // layers:enabled can be turned off by hyprctl eval without a config reload: the fields go with it
-    if (g_pGlobalState->contourScratch.users > 0 && !(config.layersEnabled && **config.layersEnabled))
-        releaseContourFields(true);
-
     const bool layerGlassed = config.layersEnabled && **config.layersEnabled && shouldGlassLayer(layerSurface);
 
     if (popups) {
@@ -525,7 +462,6 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext
         const auto state = layerGlassState(layerSurface);
 
         if (!layerSurface->mapped()) {
-            state->releaseContour();
             ((renderLayerFn)g_pGlobalState->renderLayerHook->m_original)(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
             return;
         }
@@ -536,25 +472,14 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext
             return;
         }
 
-        // nothing to glass this frame (region mode without a bound region, or an
-        // explicit empty region): render as Hyprland normally would
-        const auto maskSource = state->resolveMaskSource();
-        // a layer that was drawn with contour and no longer is gives its field back
-        if (maskSource != CGlassLayerSurface::EMaskSource::CONTOUR)
-            state->releaseContour();
-        if (maskSource == CGlassLayerSurface::EMaskSource::NONE) {
+        // nothing to glass this frame (no shapes): render as Hyprland normally would
+        if (!state->shapes()) {
             ((renderLayerFn)g_pGlobalState->renderLayerHook->m_original)(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
             return;
         }
 
-        // Requested here, while the pass is built: a pre-surface element that
-        // simplify() discards still keeps the snapshot alive.
-        const bool xray = state->resolveXray();
-        if (xray)
-            requestXraySnapshot(monitor);
-
         // Pre-surface: sample+blur background, redirect currentFB → temp FBO
-        CGlassLayerPassElement::SGlassLayerPassData preData{state, alpha, xray};
+        CGlassLayerPassElement::SGlassLayerPassData preData{state, alpha};
         g_pHyprRenderer->currentPass(ctx).add(makeUnique<CGlassLayerPassElement>(preData));
 
         const bool manageBlur = config.layersManageBlur && **config.layersManageBlur;
@@ -571,7 +496,7 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext
         blurSuppression.reset();
 
         // Post-surface: restore currentFB, apply glass masked by temp FBO alpha, blit surface
-        CGlassLayerCompositeElement::SGlassLayerCompositeData postData{state, alpha, maskSource};
+        CGlassLayerCompositeElement::SGlassLayerCompositeData postData{state, alpha};
         g_pHyprRenderer->currentPass(ctx).add(makeUnique<CGlassLayerCompositeElement>(postData));
 
         state->damageIfMoved();
@@ -700,8 +625,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     g_pGlobalState->listeners.push_back(Event::bus()->m_events.layer.closed.listen([&](PHLLS layerSurface) { clearLayerGlassOnClose(layerSurface); }));
 
-    g_pGlobalState->listeners.push_back(Event::bus()->m_events.monitor.removed.listen([](PHLMONITOR monitor) { onMonitorGone(monitor); }));
-    g_pGlobalState->listeners.push_back(Event::bus()->m_events.monitor.destroyMon.listen([](PHLMONITOR monitor) { onMonitorGone(monitor); }));
     g_pGlobalState->listeners.push_back(Event::bus()->m_events.monitor.layoutChanged.listen([]() { onMonitorLayoutChanged(); }));
 
     // Z-order / visibility changes invalidate layer glass caches on the affected monitor only.
@@ -710,14 +633,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         if (w) if (auto mon = w->m_monitor.lock()) g_pGlobalState->bumpSceneGeneration(mon);
     };
     g_pGlobalState->listeners.push_back(Event::bus()->m_events.window.active.listen(
-        [=](PHLWINDOW w, Desktop::eFocusReason) {
-            bumpWindowMonitor(w);
-            // the window losing focus is not named: every decoration checks
-            for (const auto& decoration : g_pGlobalState->decorations) {
-                if (auto* deco = decoration.get())
-                    deco->onActiveWindowChanged(w);
-            }
-        }));
+        [=](PHLWINDOW w, Desktop::eFocusReason) { bumpWindowMonitor(w); }));
     g_pGlobalState->listeners.push_back(Event::bus()->m_events.window.fullscreen.listen(
         [=](PHLWINDOW w) {
             bumpWindowMonitor(w);
@@ -727,18 +643,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     g_pGlobalState->listeners.push_back(Event::bus()->m_events.render.stage.listen(
         [](Event::SRenderStageEvent event) { onRenderStage(event); }));
-
-    // Every moved or resized window damages a frame, so the frame's first stage sees the change.
-    g_pGlobalState->listeners.push_back(Event::bus()->m_events.render.stage.listen(
-        [](Event::SRenderStageEvent event) {
-            if (event.stage != RENDER_PRE)
-                return;
-            const auto& config = g_pGlobalState->config;
-            if (config.eventsGeometry && **config.eventsGeometry)
-                GeometryEvents::scan();
-            else
-                GeometryEvents::clear();
-        }));
 
     // Render-order fingerprint: restart the running hash at RENDER_BEGIN with the
     // monitor's fade-outs, then at RENDER_LAST_MOMENT compare it to last frame's and
@@ -785,12 +689,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             return;
         initConfigPointers(PHANDLE, g_pGlobalState->config);
         commitPendingPresets();
-        commitPendingLayers(); // apply hg.layer() entries
         validateConfig();
-        // a layer namespace or mask mode that no longer asks for contour keeps no field
-        releaseContourFields(false);
         // config values are only final here: Hyprland reloads the config after PLUGIN_INIT returns
-        refreshSurfaceObserver();
+        BackgroundDamageObserver::refreshEnabled();
         // every reload restores the user's value
         scheduleShadowsForWindowGlass();
     }));
@@ -836,9 +737,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // Until then the values parsed so far are committed here.
     initConfigPointers(PHANDLE, g_pGlobalState->config);
     commitPendingPresets();
-    commitPendingLayers();
     validateConfig();
-    refreshSurfaceObserver();
+    BackgroundDamageObserver::refreshEnabled();
 
     return {std::string(PLUGIN_NAME), std::string(PLUGIN_DESCRIPTION), std::string(PLUGIN_AUTHOR), std::string(PLUGIN_VERSION)};
 }
@@ -864,8 +764,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
     pass.removeAllOfType("CGlassLayerPassElement");
     pass.removeAllOfType("CGlassLayerCompositeElement");
     pass.removeAllOfType("CGlassLayerRedirectGuard");
-    pass.removeAllOfType("CGlassSnapshotElement");
-    g_pGlobalState->backgroundSnapshots.clear();
 
     Diagnostics::shutdown();
 

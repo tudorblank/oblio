@@ -94,15 +94,6 @@ static_assert(effectiveEdgeThickness(0.06f, -5.0f, 1.0f, 400.0f) == 0.06f);
 static_assert(effectiveEdgeThickness(0.06f, 12.0f, 1.0f, 0.0f) == 0.06f);
 static_assert(effectiveEdgeThickness(0.06f, 12.0f, 1.0f, -10.0f) == 0.06f);
 
-// edge_height, logical px. Far past any useful wall: it only keeps the shader's
-// products of height and slope finite.
-inline constexpr float EDGE_HEIGHT_MAX = 500.0f;
-
-// How far outside the glass the lens rim's reflection reads, framebuffer px. Inside
-// SAMPLE_PADDING_PX, so it reads sampled backdrop, never the clamped texture border.
-inline constexpr float LENS_REFLECTION_REACH_PX = 0.8f * SAMPLE_PADDING_PX;
-static_assert(LENS_REFLECTION_REACH_PX > 0.0f && LENS_REFLECTION_REACH_PX < SAMPLE_PADDING_PX);
-
 // Must match the `regionRects[64]` array size declared in Shaders.hpp. 64 lets a client trace a
 // rounded shape to within a pixel or two; at 16 a capsule's curve steps by several pixels, and
 // anything the client draws just outside the shape (a glow, a shadow) falls inside the steps.
@@ -161,18 +152,10 @@ struct SMaskInfo {
     std::array<std::array<float, 4>, MAX_SHAPES> shapeRadii{};
     std::array<float, MAX_SHAPES>                shapeStrength{};
 
-    // mask_mode = contour layers only: the field of the outline the app draws (Contour.hpp).
-    // Zero = none, the layer draws with its rectangle as every other layer. With one, the
-    // glass shape (glassBox*) is ignored: the outline is the shape.
-    GLuint   contourTextureId = 0;
-    Vector2D contourUVScale{1.0, 1.0}; // box UV -> field UV
-    float    contourReferencePx = 0.0f; // edge_thickness is a fraction of this
-    float    contourReachPx     = 0.0f; // where the field stops
 };
 
 // Affine map from source-framebuffer pixels into the sample framebuffer.
-// sampleBackground() blits through it, blendOwnContent() draws through it and the glass
-// shader reads through it; all derive every coordinate from here so they never drift apart.
+// sampleBackground() blits through it and the glass shader reads through it; all derive every coordinate from here so they never drift apart.
 // Its size is the box's, at most the framebuffer's, plus SAMPLE_PADDING_PX on each side,
 // whatever the box's size or position: a box crossing a framebuffer edge keeps its sample
 // framebuffer. Only the part of the box on the framebuffer, padded, is read into it.
@@ -205,12 +188,6 @@ struct SSampleMap {
 void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer,
                        SP<Render::IFramebuffer> sourceFramebuffer, CBox box, SSampleMap& outMap, int downscale = 1);
 
-// Draws the window's own committed surfaces over the sampled background, so the
-// blur that follows works on a mix of the desktop and the window's own content.
-// box and map: the framebuffer-space box sampleBackground() was given and the map it wrote.
-void blendOwnContent(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window,
-                      PHLMONITOR monitor, const CBox& box, const SSampleMap& map, float amount, float cornerRadius, float roundingPower);
-
 // callerFramebuffer is re-bound after the blur ping-pong; the viewport is
 // restored from its size so it always matches the re-bound framebuffer.
 // temporaryFramebuffer: the ping-pong target; null uses the one every glass shares. A caller blurring
@@ -219,30 +196,12 @@ void blurBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer> sample
                      int iterations, SP<Render::IFramebuffer> callerFramebuffer,
                      SP<Render::IFramebuffer>* temporaryFramebuffer = nullptr);
 
-// The frosted copy of a window's sample (see Frost.hpp): the sample at half its size, blurred
-// further by radius (in that smaller framebuffer's pixels). `copy` and `temporary` are the caller's,
-// allocated here and reused while the size holds. callerFramebuffer is left bound, as blurBackground() does.
-bool buildFrostCopy(Render::CRenderContext& ctx, const SP<Render::IFramebuffer>& sample, SP<Render::IFramebuffer>& copy,
-                    SP<Render::IFramebuffer>& temporary, float radius, int iterations,
-                    const SP<Render::IFramebuffer>& callerFramebuffer);
-
-// What a window's glass draw needs for frost: the frosted copy and how much of it shows (0..1).
-struct SFrostInput {
-    SP<Render::IFramebuffer> copy;
-    float                    amount = 0.0f;
-};
-
 // When mask is non-null (layers only), the shader composites the surface content
 // over the glass effect in a single pass. When mask is null (windows), the shader
 // outputs the glass effect alone.
 //
 // radii: per-corner radius (top-left, top-right, bottom-right, bottom-left).
 // Windows and layers pass the same value four times.
-//
-// focusLight: brightness of the light along the edge, 0..1 (focus_light times
-// its fade). Only the active window's glass passes one above 0.
-//
-// frost: windows only, null when the glass is not frosted right now (see SFrostInput).
 //
 // box: the drawn quad in framebuffer pixels. The glass's up is the screen's up as the
 // user sees it, whatever the monitor's transform.
@@ -251,6 +210,6 @@ void applyGlassEffect(Render::CRenderContext& ctx,
                        const CBox& box,
                        float alpha, const std::array<float, 4>& radii, float roundingPower,
                        const SSampleMap& sampleMap, const SResolveContext& resolveContext,
-                       const SMaskInfo* mask = nullptr, float focusLight = 0.0f, const SFrostInput* frost = nullptr);
+                       const SMaskInfo* mask = nullptr);
 
 } // namespace GlassRenderer

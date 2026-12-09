@@ -11,7 +11,7 @@ void CGlassLayerCompositeElement::drawGlass(Render::CRenderContext& ctx) {
     if (!m_data.layerState)
         return;
     if (m_data.layerState->getLayerSurface())
-        m_data.layerState->compositeAndRestore(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha, m_data.maskSource);
+        m_data.layerState->compositeAndRestore(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha);
     else if (!m_data.layerState->undoRedirect(ctx, ctx.m_data.pMonitor.lock()))
         m_data.layerState->dropRedirect();
 }

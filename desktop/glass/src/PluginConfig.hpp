@@ -35,9 +35,6 @@ inline constexpr Config::INTEGER SENTINEL_INT   = -1;
 
 inline constexpr int MAX_PRESET_INHERITANCE_DEPTH = 8;
 
-// hg.layer() namespace that whitelists every layer; exact match, no globbing.
-inline const std::string LAYER_NAMESPACE_WILDCARD = "*";
-
 // Layer glass masking strategy: how oblio_glass decides which pixels of a layer
 // surface get the glass effect.
 enum class ELayerMaskMode { AUTO, ALPHA, REGION, CONTOUR };
@@ -59,31 +56,6 @@ inline std::string shapesKey(const std::string& ns, const std::string& monitor) 
     return monitor.empty() ? ns : ns + "@" + monitor;
 }
 
-// Fixed glass shape of a layer namespace: the layer box inset per side and
-// rounded by one corner radius, both in logical px. A negative inset reaches
-// past that layer edge, a negative radius makes a capsule.
-struct SLayerShape {
-    float insetTop    = 0.0f;
-    float insetRight  = 0.0f;
-    float insetBottom = 0.0f;
-    float insetLeft   = 0.0f;
-    float radius      = 0.0f;
-};
-
-// Layer glass settings at one level (a namespace or the global options);
-// nullopt = not set there, the next level decides.
-struct SSurfaceGlassSettings {
-    std::optional<std::string>    preset;
-    std::optional<ELayerMaskMode> maskMode;
-    std::optional<float>          maskThreshold;
-    std::optional<float>          maskFeather;
-    std::optional<SLayerShape>    shape;
-    std::optional<bool>           liveResample;
-};
-
-struct SLayerNamespaceSettings {
-    SSurfaceGlassSettings surface;
-};
 
 // Instrumentation mode (plugin:oblio_glass:debug:mode). Isolates the render-pass
 // cost from the GL pipeline cost for A/B measurement: hints_only skips all GL
@@ -455,16 +427,6 @@ struct SResolveContext {
     Config::INTEGER* const* SOverridableConfig::* configField,
     int64_t hardcodedDefault = SENTINEL_INT);
 
-// True when any tier can resolve self_sample above 0. Answers "could a window
-// sample itself" without a window at hand, so the surface observer can stay
-// unarmed on the default config.
-[[nodiscard]] bool anySelfSampleConfigured(const SPluginConfig&                                  config,
-                                           const std::unordered_map<std::string, SCustomPreset>& customPresets);
-
-// The layers options as one settings level. Read on every call: `hyprctl eval` changes
-// the values without a reload.
-[[nodiscard]] SSurfaceGlassSettings globalLayerSettings(const SPluginConfig& config);
-
 void registerConfig(HANDLE handle);
 void initConfigPointers(HANDLE handle, SPluginConfig& config);
 
@@ -474,7 +436,6 @@ void beginConfigReload();
 // Swap pending data into active maps (reloaded callback). A reload that stopped before running
 // any oblio_glass.* call and failed keeps what the last good one committed.
 void commitPendingPresets();
-void commitPendingLayers();
 
 // Validate config values and notify user of misconfigurations
 void validateConfig();

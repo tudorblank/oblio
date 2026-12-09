@@ -15,7 +15,7 @@ void CGlassLayerPassElement::drawGlass(Render::CRenderContext& ctx) {
         return;
 
     if (m_data.layerState && m_data.layerState->getLayerSurface())
-        m_data.layerState->sampleAndRedirect(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha, m_data.xray);
+        m_data.layerState->sampleAndRedirect(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha);
 }
 
 std::vector<UP<IPassElement>> CGlassLayerPassElement::draw(Render::CRenderContext& ctx) {
@@ -51,27 +51,11 @@ bool CGlassLayerPassElement::needsLiveBlur(Render::CRenderContext& ctx) {
     if (!paddedLogicalBox(ctx).has_value())
         return false;
 
-    const auto monitor  = ctx.m_data.pMonitor.lock();
-    const auto layerBox = m_data.layerState->pixelBox(monitor);
-    if (!layerBox)
-        return false;
-
-    // A contour field waiting to be built needs the hint too: the build wants
-    // every pixel of the layer redrawn, and nothing may occlude part of it.
-    if (m_data.layerState->needsContourBuild(ctx, monitor, *layerBox, m_data.alpha))
-        return true;
-
     // Only a frame that takes a new sample needs the background redrawn. A cache
     // hit composites our own texture, and the hint would keep an animated blur
     // variant redrawing this monitor for nothing: same gate as the window B1.
     // sampleAndRedirect() decides from the same predicate, so the two agree.
-    if (!m_data.layerState->wantsBackgroundResample(monitor, *layerBox, m_data.xray))
-        return false;
-
-    // An x-ray snapshot that already covers the layer is sampled instead of the
-    // frame. One that does not needs this hint: it un-occludes the background
-    // under opaque windows so the snapshot copy picks it up this frame.
-    return !(m_data.xray && m_data.layerState->xraySnapshotCovers(ctx, monitor));
+    return m_data.layerState->wantsBackgroundResample(ctx.m_data.pMonitor.lock());
 }
 
 bool CGlassLayerPassElement::needsPrecomputeBlur(Render::CRenderContext&) {

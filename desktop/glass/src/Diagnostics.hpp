@@ -27,15 +27,6 @@ struct SMonitorCounters {
     uint64_t layerCacheHits         = 0;
     uint64_t layerCacheMisses       = 0;
     uint64_t layerDeferredResamples = 0;
-    // X-ray: snapshot copies, x-ray samplers waiting for the snapshot to
-    // cover them, and snapshots dropped after going unused.
-    uint64_t xrayCopies            = 0;
-    uint64_t xrayDeferredResamples = 0;
-    uint64_t xrayEvictions         = 0;
-    // Frost: frosted copies rebuilt (one blit and a few blur passes each).
-    uint64_t frostRebuilds          = 0;
-    // Contour: layer outline fields rebuilt (six passes at a fraction of the layer's size each).
-    uint64_t contourRebuilds        = 0;
     uint64_t blurPasses             = 0;
     double   sampledMegapixels      = 0.0;
     double   glassMegapixels        = 0.0;
@@ -55,12 +46,6 @@ void recordLayerGlassDraw(MONITORID monitor);
 void recordLayerCacheHit(MONITORID monitor);
 void recordLayerCacheMiss(MONITORID monitor);
 void recordLayerDeferredResample(MONITORID monitor);
-// X-ray snapshot — see GlassSnapshotElement.
-void recordXrayCopy(MONITORID monitor);
-void recordXrayDeferredResample(MONITORID monitor);
-void recordXrayEvict(MONITORID monitor);
-void recordFrostRebuild(MONITORID monitor);
-void recordContourRebuild(MONITORID monitor);
 void recordBlurPasses(MONITORID monitor, uint64_t passes);
 // GL state found different from what Hyprland's tracker reports; rate-limited notification.
 void recordStateDesync(const char* what);

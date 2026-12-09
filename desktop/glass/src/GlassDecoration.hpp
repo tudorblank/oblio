@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Frost.hpp"
 #include "GlassRenderer.hpp"
 #include "PluginConfig.hpp"
 
@@ -27,7 +26,7 @@ class CGlassDecoration : public IHyprWindowDecoration {
     [[nodiscard]] std::string                getDisplayName() override;
 
     [[nodiscard]] PHLWINDOW getOwner();
-    void                    renderPass(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& alpha, bool xray);
+    void                    renderPass(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& alpha);
     void                    onFullscreenStateChanged();
 
     // Content below committed damage in our sample region — resample next frame.
@@ -45,21 +44,14 @@ class CGlassDecoration : public IHyprWindowDecoration {
     // deadline passed, or re-arms the shared timer for it.
     void flushDeferredResample(std::chrono::steady_clock::time_point now);
 
-    // Hyprland's active window changed (window.active, every decoration): starts
-    // the focus light's fade and damages the glass if it is lit.
-    void onActiveWindowChanged(const PHLWINDOW& activeWindow);
-
     // Pure predicate: true when the cached sample must not be reused as-is
     // this frame. Called identically from CGlassPassElement::needsLiveBlur()
     // (draw()-time) and from renderPass() itself — safe to call twice, no GL
     // calls. windowBox is monitor-local physical pixels (see callers).
-    [[nodiscard]] bool wantsBackgroundResample(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& windowBox, bool xray) const;
+    [[nodiscard]] bool wantsBackgroundResample(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& windowBox) const;
 
     // Owner test without the shared_ptr copy getOwner() hands out.
-    [[nodiscard]] bool  ownsWindow(const PHLWINDOW& window) const { return m_window == window; }
-    // self_sample as of the last rendered frame, 0 when the glass is off. Read on
-    // every watched surface commit, so it must not walk the preset chain.
-    [[nodiscard]] float lastSelfSample() const { return m_lastSelfSample; }
+    [[nodiscard]] bool ownsWindow(const PHLWINDOW& window) const { return m_window == window; }
 
     [[nodiscard]] bool        isGlassEnabled() const { return resolveEnabled() == EEnabledResolution::Enabled; }
     [[nodiscard]] bool        isThemeDark() const { return resolveThemeIsDark(); }
@@ -80,9 +72,6 @@ class CGlassDecoration : public IHyprWindowDecoration {
     // Window background cache state.
     bool m_hasCachedSample = false;
     bool m_backgroundDirty = false;
-    // The cached sample came from the x-ray snapshot: switching x-ray on or off
-    // must not reuse a sample of the other.
-    bool m_cachedFromSnapshot = false;
     std::chrono::steady_clock::time_point m_lastDirtyMark{};
     // A mark the rate limit held back: the last change of a burst must still land.
     std::optional<std::chrono::steady_clock::time_point> m_deferredResampleAt;
@@ -108,32 +97,6 @@ class CGlassDecoration : public IHyprWindowDecoration {
     // each start rechecks that Hyprland shadows are on.
     bool m_glassWasEnabled = false;
 
-    float m_lastSelfSample = 0.0f;
-
-    // Focus light: whether this is the active window, and the fade the last
-    // change started (from its level then, at that time).
-    bool                                  m_focusLightTarget = false;
-    float                                 m_focusLightFrom   = 0.0f;
-    std::chrono::steady_clock::time_point m_focusLightChangedAt{};
-    // focus_light as of the last rendered frame, 0 when it, or the glass, is off.
-    float m_lastFocusLightStrength = 0.0f;
-    // What draw() folded into the render-order fingerprint this frame said the
-    // fade was still running: renderPass() keeps frames coming until draw()
-    // sees it settled, so the settled light bumps the scene once and glass
-    // stacked above resamples it.
-    bool m_focusLightFadingAtDraw = false;
-
-    [[nodiscard]] bool  focusLightFading(std::chrono::steady_clock::time_point now) const;
-    [[nodiscard]] float focusLightLevel(std::chrono::steady_clock::time_point now) const;
-    void                damageFocusLight();
-
-    // Frost: the eased amount and the frosted copy of the sample (see Frost.hpp).
-    Frost::CFrostState m_frost;
-    MONITORID          m_frostMonitor = -1; // the monitor the amount was last stepped for
-
-    // Damages the glass box only: frost changes how the cached sample is drawn, not the sample.
-    void damageFrost();
-
     // Frame serial the last glass element was queued for, and its index in that
     // frame. Hyprland renders a floating window over fullscreen more than once
     // per frame, and only the last glass may sample and blur.
@@ -147,7 +110,7 @@ class CGlassDecoration : public IHyprWindowDecoration {
     // many duplicate copies happened to render, not on the scene.
     uint64_t m_lastFoldedFrameSerial = 0;
 
-    void               queueGlassPass(Render::CRenderContext& ctx, float alpha, bool xray);
+    void               queueGlassPass(Render::CRenderContext& ctx, float alpha);
     [[nodiscard]] bool isCurrentGlassPass(uint64_t serial, uint32_t index) const {
         return serial == 0 || (serial == m_glassFrameSerial && index == m_glassQueueIndex);
     }
@@ -167,7 +130,6 @@ class CGlassDecoration : public IHyprWindowDecoration {
     };
 
     [[nodiscard]] EEnabledResolution resolveEnabled() const;
-    [[nodiscard]] bool               resolveXray() const;
     [[nodiscard]] bool               resolveThemeIsDark() const;
     [[nodiscard]] std::string        resolvePresetName() const;
 

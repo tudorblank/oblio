@@ -12,9 +12,7 @@ namespace BackgroundDamageObserver {
     // every listener.
     void setEnabled(bool enabled);
 
-    // setEnabled() from layers:enabled, windows:live_resample and the cached
-    // selfSampleConfigured flag. Cheap enough for a per-frame call; it never
-    // walks the presets.
+    // setEnabled() from layers:enabled and windows:live_resample. Cheap enough for a per-frame call.
     void refreshEnabled();
 
     // A mark the live_resample_fps limit held back is owed, not dropped: one

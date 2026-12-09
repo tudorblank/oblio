@@ -15,15 +15,9 @@ std::optional<std::string_view> CShaderManager::shaderSource(const char* fileNam
     return it->second;
 }
 
-bool CShaderManager::compileGlassProgram(SGlassProgram& glass, GlassFeatureMask features) {
+bool CShaderManager::compileGlassProgram(SGlassProgram& glass) {
     const auto source = shaderSource("liquidglass.frag");
-    if (!source || !glass.shader->createProgram(
-            g_pHyprOpenGL->m_shaders->TEXVERTSRC,
-            glassVariantSource(*source, features),
-            true,
-            // A variant failure falls back to the default program; our notification is enough.
-            features != GLASS_FEATURE_NONE
-        ))
+    if (!source || !glass.shader->createProgram(g_pHyprOpenGL->m_shaders->TEXVERTSRC, std::string(*source), true))
         return false;
 
     const auto program       = glass.shader->program();
@@ -93,18 +87,6 @@ bool CShaderManager::compileGlassProgram(SGlassProgram& glass, GlassFeatureMask 
     glassUniforms.pointerGlow         = glGetUniformLocation(program, "pointerGlow");
     glassUniforms.shapeBezelPx        = glGetUniformLocation(program, "shapeBezelPx");
     glassUniforms.shapeBezelFrac      = glGetUniformLocation(program, "shapeBezelFrac");
-    glassUniforms.lensHeightPx          = glGetUniformLocation(program, "lensHeightPx");
-    glassUniforms.lensReflection        = glGetUniformLocation(program, "lensReflection");
-    glassUniforms.lensReflectionReachPx = glGetUniformLocation(program, "lensReflectionReachPx");
-    glassUniforms.focusLight            = glGetUniformLocation(program, "focusLight");
-    glassUniforms.focusLightColor       = glGetUniformLocation(program, "focusLightColor");
-    glassUniforms.focusLightColorAlpha  = glGetUniformLocation(program, "focusLightColorAlpha");
-    glassUniforms.frostTex              = glGetUniformLocation(program, "frostTex");
-    glassUniforms.frostAmount           = glGetUniformLocation(program, "frostAmount");
-    glassUniforms.contourTex            = glGetUniformLocation(program, "contourTex");
-    glassUniforms.contourUVScale        = glGetUniformLocation(program, "contourUVScale");
-    glassUniforms.contourReferencePx    = glGetUniformLocation(program, "contourReferencePx");
-    glassUniforms.contourReachPx        = glGetUniformLocation(program, "contourReachPx");
 
     return true;
 }
@@ -130,81 +112,11 @@ bool CShaderManager::compileBlurShader() {
     return true;
 }
 
-bool CShaderManager::compileContourPrograms() {
-    const auto& vertex = g_pHyprOpenGL->m_shaders->TEXVERTSRC;
-    const auto  seedSource = shaderSource("contourseed.frag"), edtSource = shaderSource("contouredt.frag"),
-               smoothSource = shaderSource("contoursmooth.frag"), packSource = shaderSource("contourfield.frag");
-    if (!seedSource || !edtSource || !smoothSource || !packSource)
-        return false;
-
-    // dynamic: a program the driver rejects comes back false instead of aborting the compositor
-    if (!m_contour.seed->createProgram(vertex, std::string(*seedSource), true, true) ||
-        !m_contour.edt->createProgram(vertex, std::string(*edtSource), true, true) ||
-        !m_contour.smooth->createProgram(vertex, std::string(*smoothSource), true, true) ||
-        !m_contour.pack->createProgram(vertex, std::string(*packSource), true, true))
-        return false;
-
-    auto locate = [](const SP<CShader>& shader, const char* name) { return glGetUniformLocation(shader->program(), name); };
-
-    auto& seed         = m_contour.seedUniforms;
-    seed.tex           = locate(m_contour.seed, "tex");
-    seed.boxOffsetPx   = locate(m_contour.seed, "boxOffsetPx");
-    seed.boxSizePx     = locate(m_contour.seed, "boxSizePx");
-    seed.sourceSizePx  = locate(m_contour.seed, "sourceSizePx");
-    seed.divisor       = locate(m_contour.seed, "divisor");
-    seed.threshold     = locate(m_contour.seed, "threshold");
-
-    auto& edt          = m_contour.edtUniforms;
-    edt.tex            = locate(m_contour.edt, "tex");
-    edt.fieldSize      = locate(m_contour.edt, "fieldSize");
-    edt.direction      = locate(m_contour.edt, "direction");
-    edt.reachTexels    = locate(m_contour.edt, "reachTexels");
-    edt.resolveSigned  = locate(m_contour.edt, "resolveSigned");
-    edt.texelPx        = locate(m_contour.edt, "texelPx");
-    edt.reachPx        = locate(m_contour.edt, "reachPx");
-
-    auto& smooth             = m_contour.smoothUniforms;
-    smooth.tex               = locate(m_contour.smooth, "tex");
-    smooth.fieldSize         = locate(m_contour.smooth, "fieldSize");
-    smooth.direction         = locate(m_contour.smooth, "direction");
-    smooth.radius            = locate(m_contour.smooth, "radius");
-    smooth.negHalfInvSigmaSq = locate(m_contour.smooth, "negHalfInvSigmaSq");
-
-    auto& pack     = m_contour.packUniforms;
-    pack.tex       = locate(m_contour.pack, "tex");
-    pack.fieldSize = locate(m_contour.pack, "fieldSize");
-    pack.texelPx   = locate(m_contour.pack, "texelPx");
-
-    return true;
-}
-
-const SContourPrograms* CShaderManager::contourPrograms() {
-    if (m_contourCompiled)
-        return &m_contour;
-    if (m_contourFailed)
-        return nullptr;
-
-    if (compileContourPrograms()) {
-        m_contourCompiled = true;
-        return &m_contour;
-    }
-
-    m_contourFailed = true;
-    m_contour.seed->destroy();
-    m_contour.edt->destroy();
-    m_contour.smooth->destroy();
-    m_contour.pack->destroy();
-    HyprlandAPI::addNotification(PHANDLE,
-        std::format("[{}] The contour shaders failed to compile, layers fall back to mask_mode = alpha", PLUGIN_NAME),
-        CHyprColor{1.0, 0.6, 0.2, 1.0}, 8000);
-    return nullptr;
-}
-
 void CShaderManager::initializeIfNeeded() {
     if (m_initialized || m_compileFailed)
         return;
 
-    if (!compileGlassProgram(m_defaultGlass, GLASS_FEATURE_NONE)) {
+    if (!compileGlassProgram(m_glass)) {
         HyprlandAPI::addNotification(PHANDLE,
             std::format("[{}] Failed to compile glass shader, glass is off until the plugin is reloaded", PLUGIN_NAME),
             CHyprColor{1.0, 0.2, 0.2, 1.0}, 5000);
@@ -216,41 +128,10 @@ void CShaderManager::initializeIfNeeded() {
     m_compileFailed = !m_initialized;
 }
 
-SGlassProgram& CShaderManager::glassProgram(GlassFeatureMask features) {
-    features &= GLASS_FEATURE_ALL;
-    if (features == GLASS_FEATURE_NONE)
-        return m_defaultGlass;
-
-    auto [variant, inserted] = m_glassVariants.try_emplace(features);
-    if (inserted)
-        variant->second.features = features;
-    if (inserted && !compileGlassProgram(variant->second, features)) {
-        variant->second.failed = true;
-        HyprlandAPI::addNotification(PHANDLE,
-            std::format("[{}] An optional glass effect failed to compile (features {:#x}), glass is drawn without it",
-                        PLUGIN_NAME, features),
-            CHyprColor{1.0, 0.6, 0.2, 1.0}, 8000);
-    }
-
-    return variant->second.failed ? m_defaultGlass : variant->second;
-}
-
 void CShaderManager::destroy() noexcept {
-    m_defaultGlass.shader->destroy();
-    m_defaultGlass.uniforms = {};
-    for (auto& [features, variant] : m_glassVariants)
-        variant.shader->destroy();
-    m_glassVariants.clear();
+    m_glass.shader->destroy();
+    m_glass.uniforms = {};
     blurShader->destroy();
-    if (m_contourCompiled) {
-        m_contour.seed->destroy();
-        m_contour.edt->destroy();
-        m_contour.smooth->destroy();
-        m_contour.pack->destroy();
-    }
-    m_contour         = {};
-    m_contourCompiled = false;
-    m_contourFailed   = false;
     m_initialized   = false;
     m_compileFailed = false;
 }

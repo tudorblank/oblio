@@ -32,7 +32,6 @@ static void addConfigValue(HANDLE handle, const char* name, Default defaultValue
 
 // Forward declarations for Lua handlers (need access to file-static preset/layer data below)
 static int handleLuaPreset(lua_State* L);
-static int handleLuaLayer(lua_State* L);
 static int handleLuaConfig(lua_State* L);
 static int handleLuaShapes(lua_State* L);
 static int handleLuaStyle(lua_State* L);
@@ -48,10 +47,6 @@ std::optional<ELayerMaskMode> parseLayerMaskMode(std::string_view value) {
 // Far beyond any monitor, but small enough that scaled sums and squares in the
 // shader and the box maths stay finite.
 constexpr double SHAPE_LIMIT_PX = 16384.0;
-
-static float clampShapeInset(double value) {
-    return static_cast<float>(std::clamp(value, -SHAPE_LIMIT_PX, SHAPE_LIMIT_PX));
-}
 
 // Any negative radius means a capsule.
 static float clampShapeRadius(double value) {
@@ -225,7 +220,6 @@ void registerConfig(HANDLE handle) {
 
     // Lua callbacks for custom presets, layers and config.
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "preset", handleLuaPreset);
-    HyprlandAPI::addLuaFunction(handle, "oblio_glass", "layer", handleLuaLayer);
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "config", handleLuaConfig);
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "shapes", handleLuaShapes);
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "style", handleLuaStyle);
@@ -773,130 +767,6 @@ static int handleLuaPreset(lua_State* L) {
     return 0;
 }
 
-// ── Lua layer handler ───────────────────────────────────────────────────────
-
-struct SPendingLayer {
-    std::string           ns;
-    bool                  exclude = false;
-    SSurfaceGlassSettings surface;
-};
-
-static std::vector<SPendingLayer> s_pendingLayers;
-
-// shape = { inset = px or {top, right, bottom, left}, radius = px }, both optional (0).
-static std::optional<SLayerShape> readLuaLayerShape(lua_State* L, int tableIdx) {
-    SLayerShape shape;
-    bool        valid = true;
-
-    lua_getfield(L, tableIdx, "inset");
-    if (lua_isnumber(L, -1)) {
-        const double inset = lua_tonumber(L, -1);
-        valid = valid && std::isfinite(inset);
-        shape.insetTop = shape.insetRight = shape.insetBottom = shape.insetLeft = clampShapeInset(inset);
-    } else if (lua_istable(L, -1)) {
-        const int                   insetIdx = lua_gettop(L);
-        const std::array<float*, 4> sides    = {&shape.insetTop, &shape.insetRight, &shape.insetBottom, &shape.insetLeft};
-        for (size_t i = 0; i < sides.size(); i++) {
-            lua_rawgeti(L, insetIdx, static_cast<lua_Integer>(i + 1));
-            const double side = lua_isnumber(L, -1) ? lua_tonumber(L, -1) : std::nan("");
-            valid             = valid && std::isfinite(side);
-            *sides[i]         = clampShapeInset(side);
-            lua_pop(L, 1);
-        }
-    } else if (!lua_isnil(L, -1)) {
-        valid = false;
-    }
-    lua_pop(L, 1);
-
-    lua_getfield(L, tableIdx, "radius");
-    if (lua_isnumber(L, -1)) {
-        const double radius = lua_tonumber(L, -1);
-        valid               = valid && std::isfinite(radius);
-        shape.radius        = clampShapeRadius(radius);
-    } else if (!lua_isnil(L, -1)) {
-        valid = false;
-    }
-    lua_pop(L, 1);
-
-    if (!valid)
-        return std::nullopt;
-    return shape;
-}
-
-// What oblio_glass.layer takes in its table; anything else is reported.
-static constexpr std::array<std::string_view, 7> LAYER_SETTINGS = {"exclude", "preset", "mask_threshold", "mask_feather", "live_resample", "mask_mode", "shape"};
-
-// Reads the settings of the table at tableIdx (absolute index). scope is empty for the layer's own
-// table, else the key of the nested table, named in the messages.
-static void readSurfaceGlassSettings(lua_State* L, int tableIdx, const std::string& ns, std::string_view scope, std::span<const std::string_view> allowedKeys,
-                                     SSurfaceGlassSettings& settings) {
-    const std::string where     = scope.empty() ? std::format("for '{}'", ns) : std::format("in '{}' for '{}'", scope, ns);
-    const auto        allows    = [allowedKeys](std::string_view key) { return std::ranges::find(allowedKeys, key) != allowedKeys.end(); };
-    const auto        typeError = [L, &where](std::string_view setting, std::string_view expected) {
-        reportLuaError(L, "layer", std::format("'{}' {} expects {}", setting, where, expected));
-    };
-
-    lua_pushnil(L);
-    while (lua_next(L, tableIdx) != 0) {
-        if (lua_type(L, -2) != LUA_TSTRING)
-            reportLuaError(L, "layer", std::format("ignoring non-string key {}", where));
-        else if (!allows(lua_tostring(L, -2)))
-            reportLuaError(L, "layer", std::format("unknown setting '{}' {}", lua_tostring(L, -2), where));
-        lua_pop(L, 1);
-    }
-
-    lua_getfield(L, tableIdx, "preset");
-    if (lua_type(L, -1) == LUA_TSTRING) {
-        if (std::string preset = lua_tostring(L, -1); !preset.empty())
-            settings.preset = std::move(preset);
-    } else if (!lua_isnil(L, -1)) {
-        typeError("preset", "a preset name");
-    }
-    lua_pop(L, 1);
-
-    // Past 1 neither changes what is drawn (no alpha exceeds 1); the bound keeps them in float range.
-    lua_getfield(L, tableIdx, "mask_threshold");
-    if (const auto value = luaFiniteNumber(L, -1); value && *value >= 0.0)
-        settings.maskThreshold = static_cast<float>(std::min(*value, 1.0));
-    else if (!lua_isnil(L, -1))
-        typeError("mask_threshold", "a finite number, 0 or more");
-    lua_pop(L, 1);
-
-    lua_getfield(L, tableIdx, "mask_feather");
-    if (const auto value = luaFiniteNumber(L, -1); value && *value >= 0.0)
-        settings.maskFeather = static_cast<float>(std::min(*value, 1.0));
-    else if (!lua_isnil(L, -1))
-        typeError("mask_feather", "a finite number, 0 or more");
-    lua_pop(L, 1);
-
-    if (allows("live_resample")) {
-        lua_getfield(L, tableIdx, "live_resample");
-        if (lua_isboolean(L, -1))
-            settings.liveResample = lua_toboolean(L, -1) != 0;
-        else if (!lua_isnil(L, -1))
-            typeError("live_resample", "true or false");
-        lua_pop(L, 1);
-    }
-
-    lua_getfield(L, tableIdx, "mask_mode");
-    if (lua_type(L, -1) == LUA_TSTRING) {
-        settings.maskMode = parseLayerMaskMode(lua_tostring(L, -1));
-        if (!settings.maskMode)
-            typeError("mask_mode", "\"auto\", \"alpha\", \"region\" or \"contour\"");
-    } else if (!lua_isnil(L, -1)) {
-        typeError("mask_mode", "\"auto\", \"alpha\", \"region\" or \"contour\"");
-    }
-    lua_pop(L, 1);
-
-    lua_getfield(L, tableIdx, "shape");
-    if (!lua_isnil(L, -1)) {
-        settings.shape = lua_istable(L, -1) ? readLuaLayerShape(L, lua_gettop(L)) : std::nullopt;
-        if (!settings.shape)
-            reportLuaError(L, "layer", std::format("invalid shape {}, expected {{ inset = px or {{top, right, bottom, left}}, radius = px }}", where));
-    }
-    lua_pop(L, 1);
-}
-
 // og.style(name, { ...preset settings }): a preset like og.preset, also applied at once (og.preset
 // waits for the next config reload). Oblio's styles use it, so a change in Settings shows live;
 // settings.lua declares them again, so a reload keeps them.
@@ -1003,93 +873,9 @@ static int handleLuaShapes(lua_State* L) {
     return 0;
 }
 
-static int handleLuaLayer(lua_State* L) {
-    s_oblioGlassCalledThisReload = true;
-
-    if (lua_gettop(L) < 1 || !lua_isstring(L, 1)) {
-        reportLuaError(L, "layer", "first argument must be a namespace string: hg.layer(\"waybar\", { preset = \"subtle\" })");
-        return 0;
-    }
-
-    SPendingLayer entry;
-    entry.ns = lua_tostring(L, 1);
-
-    // from here on problems go to reportLuaError: a Lua error would unwind past entry's strings
-    const bool hasTable = lua_gettop(L) >= 2 && lua_istable(L, 2);
-    if (lua_gettop(L) >= 2 && !lua_isnil(L, 2) && !hasTable)
-        reportLuaError(L, "layer", std::format("settings for '{}' must be a table", entry.ns));
-
-    if (hasTable) {
-        if (entry.ns == LAYER_NAMESPACE_WILDCARD) {
-            lua_pushnil(L);
-            if (lua_next(L, 2) != 0) {
-                lua_pop(L, 2);
-                reportLuaError(L, "layer", "'*' takes no settings, put the settings for every layer in the layers table of oblio_glass.config");
-                return 0;
-            }
-        }
-
-        readSurfaceGlassSettings(L, 2, entry.ns, "", LAYER_SETTINGS, entry.surface);
-
-        lua_getfield(L, 2, "exclude");
-        if (lua_isboolean(L, -1)) {
-            entry.exclude = lua_toboolean(L, -1);
-        } else if (!lua_isnil(L, -1)) {
-            // keeping the entry would turn the exclusion into a whitelist entry
-            reportLuaError(L, "layer", std::format("'exclude' for '{}' expects true or false", entry.ns));
-            return 0;
-        }
-        lua_pop(L, 1);
-    }
-
-    s_pendingLayers.push_back(std::move(entry));
-    return 0;
-}
-
-static void clearPendingLayers() {
-    s_pendingLayers.clear();
-}
-
 void beginConfigReload() {
     clearPendingPresets();
-    clearPendingLayers();
     s_oblioGlassCalledThisReload = false;
-}
-
-// A hg.layer() line removed from the config must stop applying on the next reload.
-static void resetLayerNamespaces() {
-    g_pGlobalState->layerNamespaceFilter.clear();
-    g_pGlobalState->layerNamespaceExclude.clear();
-    g_pGlobalState->layerNamespaceSettings.clear();
-}
-
-// A later hg.layer() call for the same namespace wins for the settings it sets.
-static void mergeSurfaceGlassSettings(SSurfaceGlassSettings& target, const SSurfaceGlassSettings& overrides) {
-    const auto take = [](auto& field, const auto& value) {
-        if (value)
-            field = value;
-    };
-    take(target.preset, overrides.preset);
-    take(target.maskMode, overrides.maskMode);
-    take(target.maskThreshold, overrides.maskThreshold);
-    take(target.maskFeather, overrides.maskFeather);
-    take(target.shape, overrides.shape);
-    take(target.liveResample, overrides.liveResample);
-}
-
-void commitPendingLayers() {
-    if (!g_pGlobalState || keepCommittedState()) return;
-    resetLayerNamespaces();
-    for (const auto& entry : s_pendingLayers) {
-        if (entry.exclude) {
-            g_pGlobalState->layerNamespaceExclude.insert(entry.ns);
-        } else {
-            g_pGlobalState->layerNamespaceFilter.insert(entry.ns);
-            auto& settings = g_pGlobalState->layerNamespaceSettings[entry.ns];
-            mergeSurfaceGlassSettings(settings.surface, entry.surface);
-        }
-    }
-    s_pendingLayers.clear();
 }
 
 void validateConfig() {
@@ -1135,46 +921,6 @@ void validateConfig() {
             });
         }
     }
-}
-
-bool anySelfSampleConfigured(const SPluginConfig& config, const std::unordered_map<std::string, SCustomPreset>& customPresets) {
-    for (const auto* layer : {&config.global, &config.dark, &config.light}) {
-        if (auto ptr = layer->selfSample; ptr && *ptr && **ptr > 0.0)
-            return true;
-    }
-
-    for (const auto& [_, preset] : customPresets) {
-        if (preset.shared.selfSample > 0.0f || preset.dark.selfSample > 0.0f || preset.light.selfSample > 0.0f)
-            return true;
-    }
-
-    return false;
-}
-
-SSurfaceGlassSettings globalLayerSettings(const SPluginConfig& config) {
-    // "" and negative values leave the level unset
-    const auto name = [](const StringConfigPtr& pointer) -> std::optional<std::string> {
-        const auto value = readStringConfig(pointer);
-        return value.empty() ? std::nullopt : std::optional<std::string>(value);
-    };
-    const auto amount = [](Config::FLOAT* const* pointer) -> std::optional<float> {
-        if (!pointer || !*pointer || !std::isfinite(**pointer) || **pointer < 0.0f)
-            return std::nullopt;
-        return **pointer;
-    };
-    const auto flag = [](Config::BOOL* const* pointer) -> std::optional<bool> {
-        if (!pointer || !*pointer)
-            return std::nullopt;
-        return **pointer;
-    };
-
-    SSurfaceGlassSettings settings;
-    settings.preset        = name(config.layersPreset);
-    settings.maskMode      = parseLayerMaskMode(readStringConfig(config.layersMaskMode));
-    settings.maskThreshold = amount(config.layersMaskThreshold);
-    settings.maskFeather   = amount(config.layersMaskFeather);
-    settings.liveResample  = flag(config.layersLiveResample);
-    return settings;
 }
 
 // ── Preset-aware resolution ──────────────────────────────────────────────────

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Contour.hpp"
 #include "GlassLayerSurface.hpp"
 #include "Hash.hpp"
 #include "PluginConfig.hpp"
@@ -52,20 +51,6 @@ struct SGlobalState {
     // shared_ptr so CGlassLayerPassElement can hold a copy that survives map erasure mid-frame.
     std::unordered_map<Desktop::View::CLayerSurface*, std::shared_ptr<CGlassLayerSurface>> layerSurfaces;
 
-    // hg.layer() whitelist (empty or containing LAYER_NAMESPACE_WILDCARD = match all when layers enabled)
-    std::unordered_set<std::string> layerNamespaceFilter;
-    // hg.layer(..., { exclude = true }) blacklist (always excluded, takes priority over whitelist)
-    std::unordered_set<std::string> layerNamespaceExclude;
-    // hg.layer() settings per namespace
-    std::unordered_map<std::string, SLayerNamespaceSettings> layerNamespaceSettings;
-
-    // Contour (layers.mask_mode = "contour"): the render targets every layer's field build
-    // shares, and whether the GPU can do it at all. Once the GPU or the shaders turn out not
-    // to be up to it, every layer draws as with mask_mode = "alpha" until the plugin is reloaded.
-    Contour::SScratch   contourScratch;
-    std::optional<bool> contourGpuSupported;
-    bool                contourUnavailable = false;
-
     // Per-monitor generation counter, incremented when the scene behind layers
     // changes on that monitor. Layer surfaces compare to their cached value to
     // skip redundant blur work. Per-monitor avoids cross-monitor feedback loops
@@ -107,10 +92,6 @@ struct SGlobalState {
     std::vector<Hyprutils::Signal::CHyprSignalListener>         observerListeners;
     std::unordered_map<WP<CWLSurfaceResource>, SWatchedSurface> watchedSurfaces;
 
-    // Mirrors anySelfSampleConfigured(), refreshed with the observer. Read on every
-    // watched commit, so it must stay a plain bool and not a config walk.
-    bool selfSampleConfigured = false;
-
     // Bumped on RENDER_BEGIN, so one value per monitor frame. 0 is reserved for
     // renders we do not manage (snapshots, screencopy, overview framebuffers).
     uint64_t frameSerial = 0;
@@ -151,21 +132,6 @@ struct SGlobalState {
     // BackgroundDamageObserver). Hyprland's timer list holds its own reference,
     // so it must be removed from it, not just dropped, before the plugin unloads.
     SP<CEventLoopTimer> deferredResampleTimer;
-    // X-ray: per-monitor copy of the frame as it stood before any window was
-    // drawn, kept by CGlassSnapshotElement (see GlassSnapshotElement.hpp).
-    struct SBackgroundSnapshot {
-        SP<Render::IFramebuffer> framebuffer;
-        // Framebuffer pixels that still hold this monitor's current background:
-        // cut by each frame's damage at RENDER_BEGIN, refilled by each copy.
-        CRegion valid;
-        // Counted per monitor, so frames rendered on another monitor never age
-        // this one's snapshot.
-        uint64_t monitorFrames    = 0;
-        uint64_t lastRequestFrame = 0;
-        uint64_t queuedFrame      = 0;
-    };
-    std::unordered_map<MONITORID, SBackgroundSnapshot> backgroundSnapshots;
-
     // renderLayer hook
     CFunctionHook* renderLayerHook = nullptr;
 

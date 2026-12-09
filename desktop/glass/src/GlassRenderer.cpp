@@ -1,7 +1,6 @@
 #include "GlassRenderer.hpp"
 #include "BuiltInPresets.hpp"
 #include "Diagnostics.hpp"
-#include "Frost.hpp"
 #include "Globals.hpp"
 
 #include <algorithm>
@@ -238,133 +237,6 @@ void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sam
     g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, *sourceId);
 }
 
-void blendOwnContent(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window,
-                      PHLMONITOR monitor, const CBox& box, const SSampleMap& map, float amount, float cornerRadius, float roundingPower) {
-    if (amount <= 0.0f || !sampleFramebuffer || !window || !monitor)
-        return;
-
-    // Hyprland renders a transformed window through a redirected pass and blits the
-    // result; our untransformed copy would not match what the user sees.
-    if (window->effects().hasActiveTransformers())
-        return;
-
-    const auto hlSurface = window->wlSurface();
-    const auto root      = hlSurface ? hlSurface->resource() : nullptr;
-    if (!root)
-        return;
-
-    const Vector2D fbSize = sampleFramebuffer->m_size;
-
-    // The map only describes this framebuffer if sampleBackground() sized it with this
-    // map; otherwise boxes would project against one size and rasterise into another.
-    if (fbSize.x != map.width || fbSize.y != map.height)
-        return;
-
-    auto& renderData = ctx.m_data;
-
-    // Leave the caller the state sampleBackground leaves: scissor off, viewport from
-    // the re-bound framebuffer's own size.
-    // Declared before the framebuffer/draw-state guards so it runs last.
-    // By then currentFB and the GL framebuffer binding have been restored.
-    const Hyprutils::Utils::CScopeGuard restoreGLState([&] {
-        g_pHyprOpenGL->scissor(ctx, nullptr);
-        if (const auto& restored = renderData.currentFB)
-            g_pHyprOpenGL->setViewport(0, 0, static_cast<int>(restored->m_size.x), static_cast<int>(restored->m_size.y));
-    });
-
-    Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
-    auto state = ctx.saveDrawState();
-    g_pHyprRenderer->bindFB(ctx, sampleFramebuffer);
-
-    renderData.fbSize = fbSize;
-    g_pHyprRenderer->setProjectionType(ctx, Render::RPT_EXPORT);
-    // our boxes and damage rects are sample-framebuffer pixels, not monitor space
-    renderData.transformDamage = false;
-    // an overview plugin's modifier would otherwise be applied a second time
-    renderData.renderModif = {};
-    // a monitor-space clip would scissor the injection to the wrong rectangle
-    renderData.clipBox = {};
-    // Only for the rgbx shader variant, the one thing the texture draw cannot be told
-    // any other way. It also lets dim_inactive and the not-responding tint into the
-    // self image of those windows: accepted, there is no allowDim on this draw path.
-    if (window->m_ruleApplicator && window->m_ruleApplicator->RGBX().valueOrDefault())
-        renderData.currentWindow = window;
-
-    g_pHyprOpenGL->setViewport(0, 0, static_cast<int>(fbSize.x), static_cast<int>(fbSize.y));
-    // Premultiplied source-over. Not restored afterwards: m_blend is private, and every
-    // element boundary already leaves blending on with this same function.
-    g_pHyprRenderer->blend(true);
-
-    // Must be non-empty: renderTextureInternal drops empty damage, and an empty
-    // region here makes Hyprland substitute its own, which is in monitor space.
-    const CRegion fullDamage = CBox{0, 0, fbSize.x, fbSize.y};
-
-    root->breadthfirst(
-        [&](SP<CWLSurfaceResource> surface, const Vector2D& offset, void*) {
-            const auto texture = surface->m_current.texture;
-            // renderTextureInternal asserts on both, and an assert kills the compositor
-            if (!texture || !texture->ok())
-                return;
-            if (surface->m_current.size.x < 1 || surface->m_current.size.y < 1)
-                return;
-
-            const bool mainSurface = surface == root;
-
-            CBox       framebufferBox = box;
-            if (!mainSurface) {
-                framebufferBox = CBox{box.x + offset.x * monitor->m_scale, box.y + offset.y * monitor->m_scale,
-                                      surface->m_current.size.x * monitor->m_scale, surface->m_current.size.y * monitor->m_scale};
-                framebufferBox.round();
-            }
-
-            // Viewporter source crop, the one surface-state correction video players
-            // need. Small and misaligned surfaces keep their uncorrected placement.
-            // Each surface also blends at the same alpha, so where a subsurface covers
-            // the main one the desktop share is (1-amount)^2: visible as a ghost of the
-            // main surface at mid values, gone at 1.0. Fixing it needs a scratch target.
-            const auto& viewport   = surface->m_current.viewport;
-            const auto& bufferSize = surface->m_current.bufferSize;
-            bool        customUV   = false;
-            if (viewport.hasSource && bufferSize.x > 0 && bufferSize.y > 0) {
-                // The source is in surface space: the buffer transform and scale come first,
-                // as in IElementRenderer::calculateUVForSurface() for Hyprland's own draw.
-                auto           source      = viewport.source;
-                const Vector2D transformed = surface->m_current.transform % 2 == 1 ? Vector2D{bufferSize.y, bufferSize.x} : bufferSize;
-                source.scale(surface->m_current.scale);
-                source.transform(Math::wlTransformToHyprutils(Math::invertTransform(surface->m_current.transform)), transformed.x, transformed.y);
-
-                const Vector2D uvTopLeft{source.x / bufferSize.x, source.y / bufferSize.y};
-                const Vector2D uvBottomRight{(source.x + source.width) / bufferSize.x, (source.y + source.height) / bufferSize.y};
-                if (uvBottomRight.x > 0.00001 && uvBottomRight.y > 0.00001) {
-                    renderData.primarySurfaceUVTopLeft     = uvTopLeft;
-                    renderData.primarySurfaceUVBottomRight = uvBottomRight;
-                    customUV                               = true;
-                }
-            }
-            if (!customUV) {
-                renderData.primarySurfaceUVTopLeft     = Vector2D(-1, -1);
-                renderData.primarySurfaceUVBottomRight = Vector2D(-1, -1);
-            }
-
-            g_pHyprRenderer->draw(ctx, CTexPassElement::SRenderData{
-                .tex           = texture,
-                .box           = map.toSample(framebufferBox),
-                .a             = amount,
-                .damage        = fullDamage,
-                .round         = mainSurface ? static_cast<int>(cornerRadius * map.scaleX) : 0,
-                .roundingPower = roundingPower,
-                .allowCustomUV = customUV,
-                .surface       = surface,
-            });
-
-            // The texture path tracks no buffer of its own, and the window's real draw
-            // may be discarded as occluded, releasing the buffer we just read.
-            if (surface->m_current.buffer && !surface->m_current.buffer->isSynchronous())
-                Render::addSurfaceBufferUse(ctx.m_usedAsyncBuffers, surface, surface->m_current.buffer);
-        },
-        nullptr);
-}
-
 void blurBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer> sampleFramebuffer, float radius,
                      int iterations, SP<Render::IFramebuffer> callerFramebuffer,
                      SP<Render::IFramebuffer>* temporaryFramebuffer) {
@@ -455,79 +327,12 @@ void blurBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer> sample
         static_cast<int>(callerFramebuffer->m_size.y));
 }
 
-bool buildFrostCopy(Render::CRenderContext& ctx, const SP<Render::IFramebuffer>& sample, SP<Render::IFramebuffer>& copy,
-                    SP<Render::IFramebuffer>& temporary, float radius, int iterations,
-                    const SP<Render::IFramebuffer>& callerFramebuffer) {
-    if (!sample || !callerFramebuffer || !g_pGlobalState->shaderManager.isInitialized())
-        return false;
-
-    const int sampleWidth  = static_cast<int>(sample->m_size.x);
-    const int sampleHeight = static_cast<int>(sample->m_size.y);
-    const int width        = std::max(1, sampleWidth / 2);
-    const int height       = std::max(1, sampleHeight / 2);
-    if (sampleWidth < 1 || sampleHeight < 1)
-        return false;
-
-    if (!copy)
-        copy = g_pHyprRenderer->createFB("oblio_glass-frost");
-    if (copy->m_size.x != width || copy->m_size.y != height || copy->m_drmFormat != sample->m_drmFormat)
-        copy->alloc(width, height, sample->m_drmFormat);
-
-    // Dropped, so the caller sees a missing copy and retries rather than drawing a texture-less one.
-    if (!copy->isAllocated() || !copy->getTexture()) {
-        copy.reset();
-        return false;
-    }
-
-    const auto sampleId = fbId(sample);
-    const auto copyId   = fbId(copy);
-    const auto callerId = fbId(callerFramebuffer);
-    if (!sampleId || !copyId || !callerId)
-        return false;
-
-    // same as the sample blit: the render pass's damage scissor would clip it
-    g_pHyprOpenGL->setCapStatus(GL_SCISSOR_TEST, false);
-    if (glIsEnabled(GL_SCISSOR_TEST)) {
-        glDisable(GL_SCISSOR_TEST);
-        Diagnostics::recordStateDesync("scissor on before the frost blit");
-    }
-
-    g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, *sampleId);
-    g_pHyprOpenGL->bindFramebuffer(GL_DRAW_FRAMEBUFFER, *copyId);
-    glBlitFramebuffer(0, 0, sampleWidth, sampleHeight, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-
-    blurBackground(ctx, copy, radius, iterations, callerFramebuffer, &temporary);
-
-    // blurBackground() returns without binding when it has nothing to blur
-    g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *callerId);
-    return true;
-}
-
-// The optional effects (ShaderVariants.hpp) this draw's resolved settings turn on.
-// Must stay GLASS_FEATURE_NONE whenever every effect is at its off value, so the
-// draw runs the default program.
-static GlassFeatureMask glassFeaturesFor(float edgeHeight, float focusLight, bool frost, bool contour) {
-    GlassFeatureMask features = GLASS_FEATURE_NONE;
-    if (edgeHeight > 0.0f)
-        features |= GLASS_FEATURE_LENS_EDGE;
-    if (focusLight > 0.0f)
-        features |= GLASS_FEATURE_FOCUS_LIGHT;
-    if (frost)
-        features |= GLASS_FEATURE_FROST;
-    if (contour)
-        features |= GLASS_FEATURE_CONTOUR;
-    return features;
-}
-
-static constexpr int FROST_TEXTURE_UNIT   = 2; // 0 is the sample, 1 the layer surface mask
-static constexpr int CONTOUR_TEXTURE_UNIT = 3; // layers only, so never at the same time as frost
-
 void applyGlassEffect(Render::CRenderContext& ctx,
                        SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFramebuffer> targetFramebuffer,
                        const CBox& box,
                        float alpha, const std::array<float, 4>& radii, float roundingPower,
                        const SSampleMap& sampleMap, const SResolveContext& resolveContext,
-                       const SMaskInfo* mask, float focusLight, const SFrostInput* frost) {
+                       const SMaskInfo* mask) {
     if (!sampleFramebuffer || !targetFramebuffer)
         return;
     const auto targetId = fbId(targetFramebuffer);
@@ -539,21 +344,8 @@ void applyGlassEffect(Render::CRenderContext& ctx,
     if (const auto monitor = ctx.m_data.pMonitor.lock())
         Diagnostics::recordGlassPixels(monitor->m_id, box.w * box.h);
 
-    const float edgeHeightValue =
-        std::min(resolvePresetFloat(resolveContext, &SPresetValues::edgeHeight, &SOverridableConfig::edgeHeight), EDGE_HEIGHT_MAX);
-    // windows only: a masked draw is a layer or an item
-    const float focusLightValue = !mask && focusLight > 0.0f ? std::min(focusLight, 1.0f) : 0.0f;
-    // windows only, like the light
-    const bool  frosted         = !mask && frost && frost->copy && frost->copy->getTexture() && frost->amount > Frost::MINIMUM_AMOUNT;
-    // layers only too, and only when the layer has a field to draw
-    const bool  wantsContour    = mask && mask->contourTextureId != 0 && mask->contourReferencePx > 0.0f;
-    const auto  features        = glassFeaturesFor(edgeHeightValue, focusLightValue, frosted, wantsContour);
-
-    // Before any GL binding: a variant's first use compiles it, which rebinds the VAO and array buffer.
-    const auto& program  = g_pGlobalState->shaderManager.glassProgram(features);
+    const auto& program  = g_pGlobalState->shaderManager.glassProgram();
     const auto& uniforms = program.uniforms;
-    // A variant that failed to compile falls back to the default program: the layer then keeps its rectangle.
-    const bool  contoured = wantsContour && (program.features & GLASS_FEATURE_CONTOUR);
 
     // No transform: the pass is drawn unrotated, as Hyprland's own elements project their boxes.
     Mat3x3 glMatrix = g_pHyprRenderer->projectBoxToTarget(ctx, box);
@@ -564,18 +356,6 @@ void applyGlassEffect(Render::CRenderContext& ctx,
     g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, *targetId);
     g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0);
     texture->bind();
-
-    if (frosted) {
-        g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0 + FROST_TEXTURE_UNIT);
-        frost->copy->getTexture()->bind();
-        g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0);
-    }
-
-    if (contoured) {
-        g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0 + CONTOUR_TEXTURE_UNIT);
-        glBindTexture(GL_TEXTURE_2D, mask->contourTextureId);
-        g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0);
-    }
 
     // Layers only: bind the temp FBO texture (rendered surface) on texture unit 1.
     // The shader samples it to mask glass to visible content and composite surface on top.
@@ -599,11 +379,11 @@ void applyGlassEffect(Render::CRenderContext& ctx,
     const float safeRoundingPower = std::max(roundingPower, 1.0f);
 
     // The glass shape within the drawn box (see SMaskInfo::glassBoxSizePx): only
-    // subsurface items and shaped layers set one; the sentinel (negative) means the whole box.
+    // shaped layers set one; the sentinel (negative) means the whole box.
     // Bezel, lens and refraction are sized and centred on it, not on the drawn box.
     Vector2D glassBoxOffsetPx{0.0, 0.0};
     Vector2D glassBoxSizePx = fullSize;
-    if (mask && !contoured && mask->glassBoxSizePx.x >= 0.0 && mask->glassBoxSizePx.y >= 0.0) {
+    if (mask && mask->glassBoxSizePx.x >= 0.0 && mask->glassBoxSizePx.y >= 0.0) {
         glassBoxOffsetPx = mask->glassBoxOffsetPx;
         glassBoxSizePx   = mask->glassBoxSizePx;
     }
@@ -618,8 +398,7 @@ void applyGlassEffect(Render::CRenderContext& ctx,
         static_cast<float>(glassBoxSizePx.y > 0.0 ? glassBoxOffsetPx.y / glassBoxSizePx.y : 0.0));
 
     // Reciprocals computed once per draw instead of once per pixel in the shader.
-    // a contoured layer's edge is measured against a card's size, not the layer's
-    const float minDimensionPx = contoured ? mask->contourReferencePx : static_cast<float>(std::min(glassBoxSizePx.x, glassBoxSizePx.y));
+    const float minDimensionPx = static_cast<float>(std::min(glassBoxSizePx.x, glassBoxSizePx.y));
     glUniform2f(uniforms.invFullSize,
         1.0f / static_cast<float>(fullSize.x), 1.0f / static_cast<float>(fullSize.y));
     glUniform1f(uniforms.invRoundingPower, 1.0f / safeRoundingPower);
@@ -674,38 +453,6 @@ void applyGlassEffect(Render::CRenderContext& ctx,
 
     // bevel width is defined in logical px; scale it to framebuffer px per monitor
     glUniform1f(uniforms.monitorScale, monitorScale);
-
-    if (features & GLASS_FEATURE_LENS_EDGE) {
-        const float reflection =
-            resolvePresetFloat(resolveContext, &SPresetValues::fresnelReflection, &SOverridableConfig::fresnelReflection);
-        glUniform1f(uniforms.lensHeightPx, edgeHeightValue * monitorScale);
-        glUniform1f(uniforms.lensReflection, reflection > 0.0f ? std::min(reflection, 1.0f) : 0.0f);
-        glUniform1f(uniforms.lensReflectionReachPx, LENS_REFLECTION_REACH_PX);
-    }
-
-    if (features & GLASS_FEATURE_FOCUS_LIGHT) {
-        const int64_t focusLightColorValue =
-            resolvePresetInt(resolveContext, &SPresetValues::focusLightColor, &SOverridableConfig::focusLightColor);
-        glUniform1f(uniforms.focusLight, focusLightValue);
-        glUniform3f(uniforms.focusLightColor,
-            static_cast<float>((focusLightColorValue >> 24) & 0xFF) / 255.0f,
-            static_cast<float>((focusLightColorValue >> 16) & 0xFF) / 255.0f,
-            static_cast<float>((focusLightColorValue >> 8) & 0xFF) / 255.0f);
-        glUniform1f(uniforms.focusLightColorAlpha,
-            static_cast<float>(focusLightColorValue & 0xFF) / 255.0f);
-    }
-
-    if (features & GLASS_FEATURE_FROST) {
-        glUniform1i(uniforms.frostTex, FROST_TEXTURE_UNIT);
-        glUniform1f(uniforms.frostAmount, std::min(frost->amount, 1.0f));
-    }
-
-    if (contoured) {
-        glUniform1i(uniforms.contourTex, CONTOUR_TEXTURE_UNIT);
-        glUniform2f(uniforms.contourUVScale, static_cast<float>(mask->contourUVScale.x), static_cast<float>(mask->contourUVScale.y));
-        glUniform1f(uniforms.contourReferencePx, mask->contourReferencePx);
-        glUniform1f(uniforms.contourReachPx, mask->contourReachPx);
-    }
 
     uploadThemeUniforms(resolveContext, program);
 

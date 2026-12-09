@@ -12,7 +12,6 @@ class CGlassLayerCompositeElement : public IPassElement {
     struct SGlassLayerCompositeData {
         std::shared_ptr<CGlassLayerSurface> layerState;
         float                               alpha      = 1.0f;
-        CGlassLayerSurface::EMaskSource      maskSource = CGlassLayerSurface::EMaskSource::ALPHA_THRESHOLD;
     };
 
     explicit CGlassLayerCompositeElement(const SGlassLayerCompositeData& data);

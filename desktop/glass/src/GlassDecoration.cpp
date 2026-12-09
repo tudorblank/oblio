@@ -1,85 +1,18 @@
 #include "GlassDecoration.hpp"
 #include "BackgroundDamageObserver.hpp"
 #include "Diagnostics.hpp"
-#include "GlassPassElement.hpp"
+#include "Geometry.hpp"
 #include "GlassRenderer.hpp"
-#include "Globals.hpp"
-#include "Hash.hpp"
-#include "RenderGuards.hpp"
-#include "WindowGeometry.hpp"
-#include "WorkspaceAnimation.hpp"
+#include "GlobalState.hpp"
+#include "PassElements.hpp"
+#include "WindowGlass.hpp"
 
-#include <algorithm>
-#include <GLES3/gl32.h>
-#include <hyprland/src/desktop/view/window/Window.hpp>
-#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
-#include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 
-CGlassDecoration::CGlassDecoration(PHLWINDOW window)
-    : IHyprWindowDecoration(window), m_window(window) {
-}
-
 CGlassDecoration::~CGlassDecoration() {
-    withdrawNoBlur();
-}
-
-// Glass replaces Hyprland's blur for this window. Mark glassed windows with
-// the noblur property so Hyprland composites their translucency against the
-// live framebuffer (which contains the glass) instead of its pre-frame cached
-// blur snapshot, which is captured before plugin decorations render (#46).
-void CGlassDecoration::updateNoBlurProp(bool glassEnabled) {
-    const auto& config = g_pGlobalState->config;
-    const bool manage = config.manageWindowBlur && **config.manageWindowBlur;
-
-    if (!manage || !glassEnabled) {
-        withdrawNoBlur();
-        return;
-    }
-
-    if (m_noBlurApplied)
-        return;
-
-    const auto window = m_window.lock();
-    if (window && window->m_ruleApplicator) {
-        window->m_ruleApplicator->noBlur().set(true, Desktop::Types::PRIORITY_SET_PROP);
-        m_noBlurApplied = true;
-        damageEntire();
-    }
-}
-
-void CGlassDecoration::withdrawNoBlur() {
-    if (!m_noBlurApplied)
-        return;
-    m_noBlurApplied = false;
-
-    const auto window = m_window.lock();
-    if (window && window->m_ruleApplicator) {
-        window->m_ruleApplicator->noBlur().unset(Desktop::Types::PRIORITY_SET_PROP);
-        damageEntire();
-    }
-}
-
-// Fullscreen toggles re-apply window rules, which can drop the noblur prop
-// while m_noBlurApplied still claims it's held.
-void CGlassDecoration::onFullscreenStateChanged() {
-    m_noBlurApplied = false;
-    damageEntire();
-}
-
-CGlassDecoration::EEnabledResolution CGlassDecoration::resolveEnabled() const {
-    const auto window = m_window.lock();
-    return window && window->m_ruleApplicator && glassTagStyle(window->m_ruleApplicator->m_tagKeeper.getTags()) ? EEnabledResolution::Enabled :
-                                                                                                                  EEnabledResolution::Disabled;
-}
-
-const SStyle& CGlassDecoration::style() const {
-    std::string_view name;
-    if (const auto window = m_window.lock(); window && window->m_ruleApplicator)
-        name = glassTagStyle(window->m_ruleApplicator->m_tagKeeper.getTags()).value_or(std::string_view{});
-    return m_style.get(g_pGlobalState->styles, g_pGlobalState->stylesEpoch, name);
+    setNoBlur(false);
 }
 
 SDecorationPositioningInfo CGlassDecoration::getPositioningInfo() {
@@ -90,334 +23,176 @@ SDecorationPositioningInfo CGlassDecoration::getPositioningInfo() {
     return info;
 }
 
-void CGlassDecoration::onPositioningReply(const SDecorationPositioningReply& /*reply*/) {}
-
-void CGlassDecoration::queueGlassPass(Render::CRenderContext& ctx, float alpha) {
-    // A duplicate copy is redirected into the dedupe sink and dropped whole: it
-    // needs no glass, and stamping it would leave the surviving element stale.
-    if (g_pGlobalState->dedupe.guard)
-        return;
-
-    CGlassPassElement::SGlassPassData data{m_self, alpha};
-
-    // Only the real monitor pass is de-duplicated: snapshots, screencopy and
-    // overview framebuffers render the window once, out of frame order.
-    const bool managed = g_pGlobalState->frameSerial != 0 && !ctx.m_renderingSnapshot &&
-        ctx.m_data.projectionType == Render::RPT_MONITOR;
-
-    if (managed) {
-        if (m_glassFrameSerial != g_pGlobalState->frameSerial) {
-            m_glassFrameSerial = g_pGlobalState->frameSerial;
-            m_glassQueueIndex  = 0;
-        } else
-            ++m_glassQueueIndex;
-
-        data.frameSerial = m_glassFrameSerial;
-        data.queueIndex  = m_glassQueueIndex;
-    }
-
-    // The pass current at RENDER_PRE_WINDOW, not the one current now: draw() runs inside
-    // Hyprland's redirect for transformed windows (wobble, motion blur), whose nested
-    // pass renders into a work buffer cleared to transparent, so there is nothing to
-    // sample. A plugin's own redirect around renderWindow still receives it.
-    const auto windowPass = g_pGlobalState->dedupe.windowPass;
-    (windowPass ? *windowPass : g_pHyprRenderer->currentPass(ctx)).add(makeUnique<CGlassPassElement>(data));
+bool CGlassDecoration::glassed() const {
+    return WindowGlass::styleOf(window()).has_value();
 }
 
-// Render-order fingerprint: fold this window's identity/geometry/alpha into
-// the monitor's running hash in z-order, before resolveEnabled() so background
-// windows still count. Guarded by isForeignRender(), not a bare mainFB check,
-// since a foreign replay's z-order isn't this frame's real one. Folded at most
-// once per frameSerial: draw() itself runs 2-3x per monitor frame for a floating
-// window over fullscreen, and folding every copy would make the hash depend on
-// how many of those copies happened to render this frame rather than on the scene.
-void CGlassDecoration::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, float const& alpha, const Render::SWindowRenderPresentation&) {
-    if (!g_pGlobalState)
-        return;
-
-    const auto enabledResolution = resolveEnabled();
-    const bool enabled = enabledResolution == EEnabledResolution::Enabled;
-    updateNoBlurProp(enabled);
-    if (!enabled) {
-        // Only count a skip that resolveEnabled() itself attributes to
-        // skip_opaque_windows — a tag or global-disable skip doesn't have a
-        // counter of its own (see EEnabledResolution) and isn't counted here.
-        if (monitor && enabledResolution == EEnabledResolution::DisabledBecauseOpaque)
-            Diagnostics::recordWindowOpaqueSkipped(monitor->m_id);
-        return;
-    }
-
-    // A foreign render must not queue a pass element at all: it would sample its own
-    // framebuffer into this window's real, persistent background cache.
-    if (RenderGuards::isForeignRender(ctx))
-        return;
-
-    queueGlassPass(ctx, alpha);
-
-    // A slide translates the scene under us without any geometry change, and
-    // Hyprland's per-tick window damage carries none of our sampling padding.
-    // Damage only: no cache state may be touched from a render.
-    const auto window = m_window.lock();
-    if (window && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED)) {
-        const auto workspace = window->m_workspace;
-        if (workspace && workspace->m_renderOffset->isBeingAnimated())
-            damageEntire();
-    }
+const SStyle& CGlassDecoration::style() const {
+    const auto owner = window();
+    return m_style.get(g_state->styles, g_state->stylesEpoch, WindowGlass::styleOf(owner).value_or(std::string_view{}));
 }
 
-PHLWINDOW CGlassDecoration::getOwner() {
-    return m_window.lock();
+void CGlassDecoration::setNoBlur(bool on) {
+    const auto owner = window();
+    if (on == m_noBlurSet || !owner || !owner->m_ruleApplicator)
+        return;
+    m_noBlurSet = on;
+    if (on)
+        owner->m_ruleApplicator->noBlur().set(true, Desktop::Types::PRIORITY_SET_PROP);
+    else
+        owner->m_ruleApplicator->noBlur().unset(Desktop::Types::PRIORITY_SET_PROP);
+    damageEntire();
+}
+
+void CGlassDecoration::onFullscreenChanged() {
+    // the window's rules ran again, and may have dropped the property
+    m_noBlurSet = false;
+    damageEntire();
+}
+
+// ── Its place in the frame ───────────────────────────────────────────────────
+
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
+void CGlassDecoration::draw(Render::CRenderContext& ctx, PHLMONITOR, float const&, const Render::SWindowRenderPresentation&) {
+    if (!g_state)
+        return;
+    setNoBlur(glassed());
+    if (!m_noBlurSet || Geometry::isForeignRender(ctx))
+        return;
+    queue(ctx);
+
+    // a slide moves what is behind it, and Hyprland damages the window without our padding
+    const auto owner = window();
+    if (owner && !Geometry::isPinned(owner) && owner->m_workspace && owner->m_workspace->m_renderOffset->isBeingAnimated())
+        damageEntire();
+}
+
+void CGlassDecoration::queue(Render::CRenderContext& ctx) {
+    // a copy that will not be drawn
+    if (g_state->dedupe.guard)
+        return;
+    uint64_t serial = 0;
+    if (!ctx.m_renderingSnapshot && ctx.m_data.projectionType == Render::RPT_MONITOR) {
+        serial         = g_state->frameSerial;
+        m_queuedIndex  = m_queuedSerial == serial ? m_queuedIndex + 1 : 0;
+        m_queuedSerial = serial;
+    }
+    // Hyprland draws a transformed window (wobble, motion blur) in a pass of its own, over nothing:
+    // the glass goes into the one around it
+    auto* const pass = g_state->dedupe.windowPass;
+    (pass ? *pass : g_pHyprRenderer->currentPass(ctx)).add(makeUnique<CGlassWindowElement>(dynamicPointerCast<CGlassDecoration>(self()), serial, m_queuedIndex));
+}
+
+// ── What changes it ──────────────────────────────────────────────────────────
+
+// Not the window asked for: another plugin may draw ours through a handle of its own.
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
+void CGlassDecoration::updateWindow(PHLWINDOW) {
+    // in a frame, the window may stand somewhere only for that picture
+    if (g_pHyprRenderer->context().active() || !g_state || !glassed())
+        return;
+    damageEntire();
+
+    const auto owner   = window();
+    const auto monitor = owner->m_monitor.lock();
+    if (!monitor)
+        return;
+    const auto position = owner->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+    const auto size     = owner->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+    if (position == m_lastPosition && size == m_lastSize)
+        return;
+    m_lastPosition = position;
+    m_lastSize     = size;
+
+    // on a workspace not drawn it is behind nothing; one sliding or fading still is drawn
+    const auto workspace = owner->m_workspace;
+    if (workspace && !workspace->visible() && !workspace->m_forceRendering && !workspace->m_renderOffset->isBeingAnimated() && !workspace->m_alpha->isBeingAnimated() &&
+        !Geometry::isPinned(owner))
+        return;
+    g_state->sceneChanged(monitor);
+}
+
+void CGlassDecoration::damageEntire() {
+    // with its padding: what is sampled there must be drawn too
+    if (const auto box = Geometry::windowGlobalBox(window(), GlassRenderer::SAMPLE_PADDING_PX))
+        g_pHyprRenderer->damageBox(*box);
 }
 
 void CGlassDecoration::markBackgroundDirty() {
     if (m_backgroundDirty)
         return;
-
-    const auto& config = g_pGlobalState->config;
-    const int64_t fps = config.windowsLiveResampleFps ? **config.windowsLiveResampleFps : 0;
-    const auto now = std::chrono::steady_clock::now();
-    if (fps > 0) {
-        const auto interval = std::chrono::nanoseconds(1'000'000'000 / fps);
-        if (now - m_lastDirtyMark < interval) {
-            m_deferredResampleAt = m_lastDirtyMark + interval;
-            BackgroundDamageObserver::deferResample(*m_deferredResampleAt);
-            return;
-        }
+    if (!m_gate.pass(std::chrono::steady_clock::now(), g_state->config.windowsLiveResampleFps->value())) {
+        BackgroundDamageObserver::deferResample(*m_gate.heldUntil());
+        return;
     }
-    m_deferredResampleAt.reset();
-    m_lastDirtyMark = now;
-
     m_backgroundDirty = true;
-    // damage the full sample region: outside the committed area the framebuffer
-    // still holds our previous glass output, which must not be re-sampled
+    // all that is sampled: outside the commit's damage there is still our own glass
     damageEntire();
 }
 
-void CGlassDecoration::flushDeferredResample(std::chrono::steady_clock::time_point now) {
-    if (!m_deferredResampleAt)
-        return;
-
-    if (now < *m_deferredResampleAt) {
-        BackgroundDamageObserver::deferResample(*m_deferredResampleAt);
-        return;
-    }
-
-    m_deferredResampleAt.reset();
-    markBackgroundDirty();
+void CGlassDecoration::flushHeldMark() {
+    if (m_gate.heldUntil())
+        markBackgroundDirty(); // still early: held again
 }
 
-bool CGlassDecoration::wantsBackgroundResample(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& windowBox) const {
-    const auto& config = g_pGlobalState->config;
-    if (!config.windowsBackgroundCache || !**config.windowsBackgroundCache)
-        return true; // kill switch off: exact pre-cache behavior, no other state consulted
+// ── Drawing ──────────────────────────────────────────────────────────────────
 
-    if (!m_hasCachedSample)
-        return true; // first frame: nothing to reuse yet
-
-    // Per-monitor generation (see m_lastGenerationMonitor's declaration):
-    // covers future commit/close-behind-cache invalidation as well as
-    // existing event bumps, and forces a resample the instant a window
-    // lands on a different monitor even if that monitor's counter happens
-    // to numerically match the cached value.
-    if (!monitor || monitor->m_id != m_lastGenerationMonitor || g_pGlobalState->getSceneGeneration(monitor) != m_lastSceneGeneration)
-        return true;
-
-    if (m_backgroundDirty)
-        return true; // markBackgroundDirty() mark not yet escalated into a scene-generation bump
-
-    const auto window = m_window.lock();
-    if (!window)
-        return true;
-
-    // Own move/resize animation, re-checked every call rather than latched
-    // once: updateWindow() bumps scene generation only at the animation's
-    // start (no per-tick decoration callback exists), so every later frame of
-    // the same still-interpolating animation needs this live poll to keep
-    // resampling.
-    if (window->positionAnimation()->isBeingAnimated() || window->sizeAnimation()->isBeingAnimated())
-        return true;
-
-    // A workspace slide or fade moves the whole scene behind us without any
-    // geometry change of our own.
-    if (WorkspaceAnimation::anyWorkspaceAnimating(monitor))
-        return true;
-
+bool CGlassDecoration::wantsSample(const Render::CRenderContext& ctx, const PHLMONITOR& monitor, const CBox& box) const {
+    const auto owner  = window();
     const auto source = ctx.m_data.currentFB;
-    if (!m_sampleFramebuffer || !source)
+    if (!monitor || !owner || !source || !m_hasSample || !m_sample || m_backgroundDirty)
         return true;
-
-    // Monitor/scale/DPI/HDR change: recompute the size sampleBackground()
-    // would allocate this frame (never cached) and compare against the FBO's
-    // actual size/format from the last real sample.
-    const auto required = GlassRenderer::sampleMapFor(windowBox, source->m_size, GlassRenderer::planBlur(style(), blurFold()).downscale);
-
-    if (m_sampleFramebuffer->m_size.x != required.width || m_sampleFramebuffer->m_size.y != required.height ||
-        m_sampleFramebuffer->m_drmFormat != source->m_drmFormat)
+    // updateWindow() tells only the start of an animation
+    if (m_sampledGeneration != g_state->monitorState(monitor->m_id).generation || owner->positionAnimation()->isBeingAnimated() || owner->sizeAnimation()->isBeingAnimated() ||
+        Geometry::anyWorkspaceAnimating(monitor))
         return true;
-
-    return false;
+    // the sample a new one would be: a scale, blur or format change
+    const auto map = GlassRenderer::sampleMapFor(box, source->m_size, GlassRenderer::planBlur(style()).downscale);
+    return m_sample->m_size != Vector2D(map.width, map.height) || m_sample->m_drmFormat != source->m_drmFormat;
 }
 
-void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& /*alpha*/) {
-    // Belt and braces: draw() already refuses to queue a pass element for a foreign
-    // render, but a caller that reaches renderPass() during one anyway must not sample
-    // the foreign framebuffer into this decoration's persistent background cache.
-    if (RenderGuards::isForeignRender(ctx))
-        return;
-
-    auto& shaderManager = g_pGlobalState->shaderManager;
-    shaderManager.initializeIfNeeded();
-
-    if (!shaderManager.isInitialized())
-        return;
-
-    const auto window = m_window.lock();
-    if (!window)
-        return;
-
-    const auto source = ctx.m_data.currentFB;
-    if (!source)
-        return;
-
-    auto optBox = WindowGeometry::computeWindowBox(window, monitor);
-    if (!optBox)
-        return;
-
-    if (monitor)
-        Diagnostics::recordWindowGlassDraw(monitor->m_id);
-
-    const CBox windowBox = *optBox;
-
-    // Every non-discarded frame needs this regardless of cache hit/miss: a
-    // cache-hit frame has no sampleBackground()/blurBackground() call for it
-    // to sit after, and reusing a stale value here (e.g. glassAlpha after a
-    // fade, or cornerRadius after a fullscreen toggle) would silently
-    // mis-render the composite even though the cached sample itself is fine.
-    const SStyle& glassStyle = style();
-
-    float monitorScale = monitor->m_scale;
-
-    // Hyprland renders internal-fullscreen windows unrounded (dontRound), we need to
-    // match, or the glass would show rounded gaps at the screen corners
-    const bool fsUnrounded = Fullscreen::controller()->getFullscreenModes(window).internal == Fullscreen::FSMODE_FULLSCREEN;
-    float cornerRadius  = fsUnrounded ? 0.0f : window->presentation().rounding() * monitorScale;
-    float roundingPower = window->presentation().roundingPower();
-
-    // The render alpha Hyprland hands decorations is activeInactive * fade.
-    // Glass must follow fades (open/close, fullscreen, workspace moves) but
-    // not the active/inactive dimming or opacity rules: those make the surface
-    // more translucent — revealing more glass — and shouldn't wash out the
-    // glass pane itself. Rebuild the fade-only alpha from its components.
-    float glassAlpha = window->presentation().alpha().getTotalWithout(Desktop::View::WINDOW_ALPHA_ACTIVE);
-    if (const auto workspace = window->m_workspace; workspace && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED))
-        glassAlpha *= workspace->m_alpha->value();
-
-    const MONITORID monitorId = monitor ? monitor->m_id : -1; // -1 mirrors Hyprland's own MONITOR_INVALID
-
-    if (!wantsBackgroundResample(ctx, monitor, windowBox)) {
-        // Background unchanged since the last real sample — reuse it, skip
-        // the most expensive GPU work (blit + blur passes) entirely.
-        Diagnostics::recordWindowCacheHit(monitorId);
-    } else if (GlassRenderer::sampleRegionCovered(windowBox, source, ctx.m_data.damage)) {
-        const auto blur = GlassRenderer::planBlur(glassStyle, blurFold());
-
-        GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, source, windowBox, m_sampleMap, blur.downscale);
-        GlassRenderer::blurBackground(ctx, m_sampleFramebuffer, blur.radius, blur.iterations, source);
-
-        m_hasCachedSample       = true;
-        m_lastSceneGeneration   = g_pGlobalState->getSceneGeneration(monitor);
-        m_lastGenerationMonitor = monitorId;
-        m_backgroundDirty       = false;
-        Diagnostics::recordWindowCacheMiss(monitorId);
-    } else if (m_hasCachedSample) {
-        // Not enough of the padded box is damaged yet to safely re-sample
-        // (would pick up stale pixels outside this frame's damage). Force it
-        // into next frame's damage and draw the stale cache for now.
-        damageEntire();
-        Diagnostics::recordWindowDeferredResample(monitorId);
-    } else {
-        // No cache yet and not enough damage to sample cleanly: nothing valid to draw this frame.
-        damageEntire();
-        return;
+bool CGlassDecoration::refreshSample(Render::CRenderContext& ctx, const PHLMONITOR& monitor, const CBox& box) {
+    using enum Diagnostics::ECounter;
+    if (!wantsSample(ctx, monitor, box)) {
+        Diagnostics::add(WindowCacheHits, monitor->m_id);
+        return true;
     }
-
-    GlassRenderer::applyGlassEffect(ctx, m_sampleFramebuffer, source,
-                                     windowBox, glassAlpha,
-                                     std::array<float, 4>{cornerRadius, cornerRadius, cornerRadius, cornerRadius},
-                                     roundingPower, m_sampleMap, glassStyle);
+    const auto source = ctx.m_data.currentFB;
+    if (!GlassRenderer::sampleRegionCovered(box, source, ctx.m_data.damage)) {
+        // the framebuffer holds nothing of this frame outside its damage: all of it next frame
+        damageEntire();
+        Diagnostics::add(WindowDeferred, monitor->m_id);
+        return m_hasSample;
+    }
+    Diagnostics::add(WindowCacheMisses, monitor->m_id);
+    const auto blur = GlassRenderer::planBlur(style());
+    GlassRenderer::sampleBackground(ctx, m_sample, source, box, blur.downscale, m_sampleMap);
+    GlassRenderer::blurBackground(ctx, m_sample, blur, source);
+    m_hasSample         = true;
+    m_backgroundDirty   = false;
+    m_sampledGeneration = g_state->monitorState(monitor->m_id).generation;
+    return true;
 }
 
-eDecorationType CGlassDecoration::getDecorationType() {
-    return DECORATION_CUSTOM;
-}
-
-// Driven by the real position/size variables and by map/layout/rule changes,
-// unlike draw(), which sees whatever geometry the caller substituted. The
-// PHLWINDOW argument is ignored on purpose: a third-party replay passes its own
-// handle, while our state is keyed on the owner we were constructed with.
-void CGlassDecoration::updateWindow(PHLWINDOW) {
-    // A plugin may replay this mid-render under substituted geometry. The render
-    // context is active exactly between begin() and finishRender(). Above the
-    // m_last* store, so the next real update bumps.
-    if (g_pHyprRenderer->context().active())
+void CGlassDecoration::render(Render::CRenderContext& ctx) {
+    const auto owner   = window();
+    const auto monitor = ctx.m_data.pMonitor.lock();
+    const auto target  = ctx.m_data.currentFB;
+    const auto box     = Geometry::windowPixelBox(owner, monitor);
+    if (!box || !target || !g_state->shaders.ready() || Geometry::isForeignRender(ctx))
         return;
-
-    if (!g_pGlobalState || resolveEnabled() != EEnabledResolution::Enabled)
+    if (!refreshSample(ctx, monitor, *box))
         return;
+    Diagnostics::add(Diagnostics::ECounter::WindowDraws, monitor->m_id);
 
-    damageEntire();
+    // Hyprland draws a fullscreen window's corners square
+    const bool  square = Fullscreen::controller()->getFullscreenModes(owner).internal == Fullscreen::FSMODE_FULLSCREEN;
+    const float radius = square ? 0.0f : owner->presentation().rounding() * monitor->m_scale;
+    // It fades with the window, but not with a dim inactive one or an opacity rule: those show more of it.
+    float alpha = owner->presentation().alpha().getTotalWithout(Desktop::View::WINDOW_ALPHA_ACTIVE);
+    if (const auto workspace = owner->m_workspace; workspace && !Geometry::isPinned(owner))
+        alpha *= workspace->m_alpha->value();
 
-    const auto ownWindow = m_window.lock();
-    if (!ownWindow)
-        return;
-
-    const auto monitor = ownWindow->m_monitor.lock();
-    if (!monitor)
-        return;
-
-    const auto currentPosition = ownWindow->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-    const auto currentSize     = ownWindow->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-    if (currentPosition == m_lastPosition && currentSize == m_lastSize)
-        return;
-
-    m_lastPosition = currentPosition;
-    m_lastSize     = currentSize;
-
-    // A workspace the monitor is not rendering changes nothing behind a glassed
-    // layer; switching to it bumps on its own. Same predicate Hyprland renders
-    // by: a slide or fade keeps drawing an already-invisible workspace.
-    const auto workspace = ownWindow->m_workspace;
-    if (workspace && !workspace->visible() && !workspace->m_forceRendering && !workspace->m_renderOffset->isBeingAnimated() &&
-        !workspace->m_alpha->isBeingAnimated() && !(ownWindow->m_state & Desktop::View::WINDOW_STATE_PINNED))
-        return;
-
-    g_pGlobalState->bumpSceneGeneration(monitor);
-}
-
-void CGlassDecoration::damageEntire() {
-    const auto window = m_window.lock();
-    if (!window)
-        return;
-
-    // Padded so the render pass re-renders background content (wallpaper,
-    // other windows) in the sampling margin too. Without this, the scissored
-    // render pass leaves stale previous-frame content in the padding area,
-    // causing noise artifacts.
-    const auto box = WindowGeometry::computePaddedGlobalBox(window, GlassRenderer::SAMPLE_PADDING_PX);
-    if (!box)
-        return;
-
-    g_pHyprRenderer->damageBox(*box);
-}
-
-eDecorationLayer CGlassDecoration::getDecorationLayer() {
-    return DECORATION_LAYER_BOTTOM;
-}
-
-uint64_t CGlassDecoration::getDecorationFlags() {
-    return DECORATION_NON_SOLID;
-}
-
-std::string CGlassDecoration::getDisplayName() {
-    return "Oblio glass";
+    GlassRenderer::drawGlass(ctx, {.sample = m_sample, .sampleMap = m_sampleMap, .target = target, .box = *box, .alpha = alpha, .style = style()},
+                             GlassRenderer::SWindowGlass{.radii = {radius, radius, radius, radius}, .roundingPower = owner->presentation().roundingPower()});
 }

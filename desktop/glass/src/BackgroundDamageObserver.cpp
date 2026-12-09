@@ -1,10 +1,10 @@
 #include "BackgroundDamageObserver.hpp"
 
+#include "Geometry.hpp"
 #include "GlassDecoration.hpp"
 #include "GlassLayerSurface.hpp"
 #include "GlassRenderer.hpp"
-#include "Globals.hpp"
-#include "WindowGeometry.hpp"
+#include "GlobalState.hpp"
 
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/desktop/view/WLSurface.hpp>
@@ -16,7 +16,7 @@
 #include <hyprland/src/protocols/types/SurfaceRole.hpp>
 
 #include <algorithm>
-#include <format>
+#include <ranges>
 
 using namespace Desktop::View;
 
@@ -25,12 +25,11 @@ namespace {
     constexpr int MAX_TREE_DEPTH = 64;
 
     bool isEnabled() {
-        return g_pGlobalState && !g_pGlobalState->observerListeners.empty();
+        return !g_state->observerListeners.empty();
     }
 
-    // Root of the tree this surface belongs to: the window/layer/lock-screen root
-    // surface, or the topmost popup of a layer-owned popup chain. Mirrors how
-    // Hyprland propagates the T1 owner down subsurface and popup chains.
+    // Root of the tree a surface belongs to: the window's, layer's or lock screen's, or the topmost
+    // popup of a layer's.
     SP<CWLSurfaceResource> ownerRootSurface(SP<CWLSurfaceResource> resource) {
         for (int depth = 0; resource && depth < MAX_TREE_DEPTH; ++depth) {
             const auto role = resource->m_role;
@@ -62,7 +61,7 @@ namespace {
         return nullptr;
     }
 
-    // Window owning this surface's tree; null for layers and layer-owned popups.
+    // The window a surface belongs to; null for a layer's.
     PHLWINDOW ownerWindow(const PHLWINDOW& viewWindow, const SP<CWLSurfaceResource>& resource) {
         if (viewWindow)
             return viewWindow;
@@ -71,11 +70,8 @@ namespace {
         return ownerWl ? CWindow::fromView(ownerWl->view()) : nullptr;
     }
 
-    // Mirrors Hyprland's own commit-time damage gates (Window.cpp, Subsurface.cpp,
-    // Popup.cpp): a window that is unmapped, hidden or on an invisible workspace
-    // draws nothing, so its commits cannot change what a layer samples. Surfaces
-    // with no owning window (layers, layer-owned popups) are never gated.
-    bool passesVisibilityGate(const PHLVIEW& view, const PHLWINDOW& window) {
+    // What Hyprland does not draw changes nothing behind a glass (as it decides it itself on a commit).
+    bool isDrawn(const PHLVIEW& view, const PHLWINDOW& window) {
         if (!window)
             return true;
 
@@ -88,119 +84,65 @@ namespace {
         return !window->m_workspace || window->m_workspace->visible();
     }
 
-
     void onSurfaceCommit(const SP<CWLSurfaceResource>& resource) {
-        if (!g_pGlobalState || !resource)
-            return;
-
-        const auto& config = g_pGlobalState->config;
-
-        // Two independent sides can want this observer armed: layers (tracked
-        // surfaces + layers:enabled) and windows (any decoration + windows:live_resample).
-        // Early-out only when *neither* side has anything to gain from this commit.
-        const bool layersTracked  = config.layersEnabled && **config.layersEnabled && !g_pGlobalState->layerSurfaces.empty();
-        const bool windowsTracked = config.windowsLiveResample && **config.windowsLiveResample && !g_pGlobalState->decorations.empty();
-        if (!layersTracked && !windowsTracked)
-            return;
-
-        // cheap skip when nothing can want a live resample
-        const bool layersWantLive  = config.layersLiveResample && **config.layersLiveResample;
-        const bool windowsWantLive = config.windowsLiveResample && **config.windowsLiveResample;
-        if (!layersWantLive && !windowsWantLive)
-            return;
-
-        // same bit Hyprland tests: commits without damage change nothing behind us
-        if (!resource->m_current.updated.bits.damage)
+        const auto& config  = g_state->config;
+        const bool  layers  = config.layersEnabled->value() && config.layersLiveResample->value() && !g_state->layers.empty();
+        const bool  windows = config.windowsLiveResample->value() && !g_state->decorations.empty();
+        // as Hyprland tests it: without damage nothing changed
+        if ((!layers && !windows) || !resource->m_current.updated.bits.damage)
             return;
 
         const auto wlSurface = CWLSurface::fromResource(resource);
-        if (!wlSurface)
-            return;
-
-        const auto view = wlSurface->view();
-        // lock surfaces never reached the old damage path, and a glassed layer is
-        // not sampled from under the lock
+        const auto view      = wlSurface ? wlSurface->view() : nullptr;
+        // no glass is drawn under the lock
         if (!view || view->type() == VIEW_TYPE_LOCK_SCREEN)
             return;
 
-        const auto viewWindow = CWindow::fromView(view); // non-null only for a window root
-        // Resolved once, shared with the window loop's self-exclusion below.
+        const auto viewWindow       = CWindow::fromView(view); // only for a window's root surface
         const auto committingWindow = ownerWindow(viewWindow, resource);
-        if (!passesVisibilityGate(view, committingWindow))
+        if (!isDrawn(view, committingWindow))
             return;
 
-        // nullopt for anything Hyprland would not render (and for IME popups, which
-        // cannot be placed globally at all) — skipping is the only correct answer
+        // none for what Hyprland would not draw
         const auto box = wlSurface->getSurfaceBoxGlobal();
-        if (!box.has_value())
+        if (!box)
             return;
 
         CRegion damage = wlSurface->computeDamage(box);
-
-        // X11 clients draw at their own scale; only a window root carries it
+        // X11 clients draw at their own scale; only a root surface carries it
         if (viewWindow && viewWindow->backend().isX11() && viewWindow->backend().surfaceScale() != 1.f)
             damage.scale(1.0 / viewWindow->backend().surfaceScale());
-
-        // Hyprland's damageSurface ran first and consumed a dmabuf commit's damage
-        // (accumulateBufferDamage clears it): the bit is set, so the whole surface may have changed
+        // Hyprland has consumed a dmabuf commit's damage already: it may be all of the surface
         if (damage.empty())
             damage = CRegion(CBox{0.0, 0.0, box->w, box->h});
+        const CBox damaged = damage.translate(box->pos()).getExtents();
 
-        // the animated origin, not Hyprland's animation goal: it is where the
-        // content is actually drawn this frame
-        damage.translate(box->pos());
-        const CBox damagedBox = damage.getExtents();
-
-        for (const auto& [_, state] : g_pGlobalState->layerSurfaces) {
-            const auto layer = state->getLayerSurface();
-            if (!layer || !layer->mapped())
-                continue;
-
-            if (!layersWantLive)
-                continue;
-
-            const auto& sampleBox = state->watchBox();
-            if (!sampleBox || !sampleBox->overlaps(damagedBox))
-                continue;
-
-            // what the glass draws on top is not its background
-            if (state->ownsContentSurface(resource))
-                continue;
-
-            state->markBackgroundDirty();
-        }
-
-        // Single global switch: unlike layers, windows have no per-namespace
-        // live-resample override to fall back on.
-        if (windowsWantLive) {
-            for (const auto& decorationRef : g_pGlobalState->decorations) {
-                auto* decoration = decorationRef.get();
-                if (!decoration)
-                    continue;
-
-                const auto window = decoration->getOwner();
-                // Null (destroyed) or the committing surface's own tree: a
-                // window's popups/subsurfaces are its own content, not its
-                // background, regardless of tree depth.
+        // what a window or a layer draws itself is not behind its glass
+        if (layers)
+            for (const auto& state : g_state->layers | std::views::values) {
+                const auto layer = state->layer();
+                if (layer && layer->mapped() && state->watchBox() && state->watchBox()->overlaps(damaged) && !state->ownsSurface(resource))
+                    state->markBackgroundDirty();
+            }
+        if (windows)
+            for (const auto& ref : g_state->decorations) {
+                const auto decoration = ref.lock();
+                const auto window     = decoration ? decoration->window() : nullptr;
                 if (!window || window == committingWindow)
                     continue;
-
-                const auto paddedBox = WindowGeometry::computePaddedGlobalBox(window, GlassRenderer::SAMPLE_PADDING_PX);
-                if (!paddedBox || !paddedBox->overlaps(damagedBox))
-                    continue;
-
-                decoration->markBackgroundDirty();
+                const auto sampled = Geometry::windowGlobalBox(window, GlassRenderer::SAMPLE_PADDING_PX);
+                if (sampled && sampled->overlaps(damaged))
+                    decoration->markBackgroundDirty();
             }
-        }
     }
 
     void watchSurface(const SP<CWLSurfaceResource>& resource) {
-        if (!g_pGlobalState || !resource)
+        if (!resource)
             return;
 
         const WP<CWLSurfaceResource> key = resource;
 
-        auto&                        watched = g_pGlobalState->watchedSurfaces;
+        auto&                        watched = g_state->watchedSurfaces;
         if (watched.contains(key))
             return;
 
@@ -213,12 +155,8 @@ namespace {
             if (const auto surface = key.lock())
                 onSurfaceCommit(surface);
         });
-        // erasing from inside the callback is safe: the emitting signal holds a
-        // strong ref for the whole emit and the capture is by value
-        entry.destroy = wlSurface->m_events.destroy.listen([key] {
-            if (g_pGlobalState)
-                g_pGlobalState->watchedSurfaces.erase(key);
-        });
+        // safe in its own callback: the signal holds it for the whole emit
+        entry.destroy = wlSurface->m_events.destroy.listen([key] { g_state->watchedSurfaces.erase(key); });
     }
 
     void watchView(const PHLVIEW& view) {
@@ -228,99 +166,64 @@ namespace {
         watchSurface(view->resource());
     }
 
-    void flushDeferredResamples() {
-        if (!g_pGlobalState)
+    void flushHeldMarks() {
+        if (!g_state)
             return;
-
-        const auto now = std::chrono::steady_clock::now();
-        for (const auto& decoration : g_pGlobalState->decorations) {
-            if (auto* glassDecoration = decoration.get())
-                glassDecoration->flushDeferredResample(now);
-        }
-        for (const auto& [layer, state] : g_pGlobalState->layerSurfaces) {
-            if (state)
-                state->flushDeferredResample(now);
-        }
+        for (const auto& ref : g_state->decorations)
+            if (const auto decoration = ref.lock())
+                decoration->flushHeldMark();
+        for (const auto& state : g_state->layers | std::views::values)
+            state->flushHeldMark();
     }
 
-    // Removed from Hyprland's timer list, not just dropped: the list keeps its
-    // own reference, and the callback must not outlive the plugin.
-    void cancelDeferredResamples() {
-        auto& timer = g_pGlobalState->deferredResampleTimer;
-        if (!timer)
+    void enable() {
+        // the plugin may load before it: the next refresh() tries again
+        if (isEnabled() || !PROTO::compositor)
             return;
 
-        timer->cancel();
-        if (g_pEventLoopManager)
-            g_pEventLoopManager->removeTimer(timer);
-        timer.reset();
+        // windows, layers, popups and subsurfaces, after Hyprland's own commit handler
+        g_state->observerListeners.push_back(Event::bus()->m_events.view.create.listen([](const PHLVIEW& view) { watchView(view); }));
+        // an XWayland window has its surface only from its map on
+        g_state->observerListeners.push_back(Event::bus()->m_events.window.open.listen([](const PHLWINDOW& window) { watchView(window); }));
+        // those there are already
+        PROTO::compositor->forEachSurface([](const SP<CWLSurfaceResource>& resource) {
+            const auto wlSurface = CWLSurface::fromResource(resource);
+            if (wlSurface && wlSurface->view())
+                watchSurface(resource);
+        });
     }
+}
+
+void BackgroundDamageObserver::refresh() {
+    if (g_state->config.layersEnabled->value() || g_state->config.windowsLiveResample->value())
+        enable();
+    else
+        disable();
+}
+
+void BackgroundDamageObserver::disable() {
+    g_state->observerListeners.clear();
+    g_state->watchedSurfaces.clear();
+    auto& timer = g_state->deferredResampleTimer;
+    if (!timer)
+        return;
+    timer->cancel();
+    if (g_pEventLoopManager)
+        g_pEventLoopManager->removeTimer(timer);
+    timer.reset();
 }
 
 void BackgroundDamageObserver::deferResample(std::chrono::steady_clock::time_point deadline) {
-    // a disarmed observer has nobody owing a mark, and PLUGIN_EXIT disarms it first
-    if (!g_pGlobalState || !g_pEventLoopManager || !isEnabled())
+    if (!g_pEventLoopManager || !isEnabled())
         return;
-
     const auto delay = std::max(deadline - std::chrono::steady_clock::now(), std::chrono::steady_clock::duration::zero());
-    auto&      timer = g_pGlobalState->deferredResampleTimer;
+    auto&      timer = g_state->deferredResampleTimer;
     if (!timer) {
-        timer = makeShared<CEventLoopTimer>(delay, [](SP<CEventLoopTimer>, void*) { flushDeferredResamples(); }, nullptr);
+        timer = makeShared<CEventLoopTimer>(delay, [](const SP<CEventLoopTimer>&, void*) { flushHeldMarks(); }, nullptr);
         g_pEventLoopManager->addTimer(timer);
         return;
     }
-
-    // armed for an earlier deadline: that firing re-arms for this one
-    if (timer->armed() && timer->leftUs() <= std::chrono::duration_cast<std::chrono::microseconds>(delay).count())
-        return;
-
-    timer->updateTimeout(delay);
-}
-
-void BackgroundDamageObserver::refreshEnabled() {
-    if (!g_pGlobalState)
-        return;
-
-    // One predicate, computed here rather than duplicated per call site: any of
-    // layers, windows live-resample or self-sample wanting invalidation is
-    // reason enough to arm the observer, independent of the other two.
-    const auto& config = g_pGlobalState->config;
-    const bool layersWant  = config.layersEnabled && **config.layersEnabled;
-    const bool windowsWant = config.windowsLiveResample && **config.windowsLiveResample;
-    setEnabled(layersWant || windowsWant);
-}
-
-void BackgroundDamageObserver::setEnabled(bool enabled) {
-    if (!g_pGlobalState)
-        return;
-
-    if (!enabled) {
-        g_pGlobalState->observerListeners.clear();
-        g_pGlobalState->watchedSurfaces.clear();
-        cancelDeferredResamples();
-        return;
-    }
-
-    if (isEnabled())
-        return;
-
-    // before the compositor protocol exists there is nothing to watch; leave
-    // isEnabled() false so the next arm attempt retries
-    if (!PROTO::compositor)
-        return;
-
-    // view.create covers windows, layers, popups, subsurfaces and lock surfaces,
-    // and runs after Hyprland's own role commit handler
-    g_pGlobalState->observerListeners.push_back(Event::bus()->m_events.view.create.listen([](const PHLVIEW& view) { watchView(view); }));
-    // an XWayland window associates its wl_surface only after view.create, so its
-    // root is reachable no earlier than the map
-    g_pGlobalState->observerListeners.push_back(Event::bus()->m_events.window.open.listen([](PHLWINDOW window) { watchView(window); }));
-
-    // View state registries cannot enumerate popups/subsurfaces, so sweep every
-    // live surface and keep the ones that belong to a view.
-    PROTO::compositor->forEachSurface([](SP<CWLSurfaceResource> resource) {
-        const auto wlSurface = CWLSurface::fromResource(resource);
-        if (wlSurface && wlSurface->view())
-            watchSurface(resource);
-    });
+    // one due earlier arms it again for this one
+    if (!timer->armed() || timer->leftUs() > std::chrono::duration_cast<std::chrono::microseconds>(delay).count())
+        timer->updateTimeout(delay);
 }

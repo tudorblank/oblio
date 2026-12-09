@@ -1,124 +1,73 @@
 #pragma once
 
-#include "GlassRenderer.hpp"
-#include "PluginConfig.hpp"
+#include "ResampleGate.hpp"
+#include "SampleMap.hpp"
+#include "Style.hpp"
 
-#include <chrono>
-#include <optional>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprland/src/SharedDefs.hpp>
 
+// The glass of one window: one tagged oblio_glass:<style> has it (WindowGlass.cpp).
 class CGlassDecoration : public IHyprWindowDecoration {
   public:
-    explicit CGlassDecoration(PHLWINDOW window);
+    explicit CGlassDecoration(const PHLWINDOW& window) : IHyprWindowDecoration(window) {}
     ~CGlassDecoration() override;
 
     [[nodiscard]] SDecorationPositioningInfo getPositioningInfo() override;
-    void                                     onPositioningReply(const SDecorationPositioningReply& reply) override;
+    void                                     onPositioningReply(const SDecorationPositioningReply&) override {}
     void                                     draw(Render::CRenderContext& ctx, PHLMONITOR monitor, float const& alpha, const Render::SWindowRenderPresentation&) override;
-    [[nodiscard]] eDecorationType            getDecorationType() override;
+    [[nodiscard]] eDecorationType            getDecorationType() override { return DECORATION_CUSTOM; }
     void                                     updateWindow(PHLWINDOW window) override;
     void                                     damageEntire() override;
-    [[nodiscard]] eDecorationLayer           getDecorationLayer() override;
-    [[nodiscard]] uint64_t                   getDecorationFlags() override;
-    [[nodiscard]] std::string                getDisplayName() override;
+    [[nodiscard]] eDecorationLayer           getDecorationLayer() override { return DECORATION_LAYER_BOTTOM; }
+    [[nodiscard]] uint64_t                   getDecorationFlags() override { return DECORATION_NON_SOLID; }
+    [[nodiscard]] std::string                getDisplayName() override { return "Oblio glass"; }
 
-    [[nodiscard]] PHLWINDOW getOwner();
-    void                    renderPass(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& alpha);
-    void                    onFullscreenStateChanged();
-
-    // Content below committed damage in our sample region — resample next frame.
-    // Public: a future commit-driven invalidation pass calls this on any
-    // decoration whose padded box overlaps a commit from outside the
-    // window's own surface tree.
-    void markBackgroundDirty();
-
-    // Applies a mark markBackgroundDirty() owed under the rate limit once its
-    // deadline passed, or re-arms the shared timer for it.
-    void flushDeferredResample(std::chrono::steady_clock::time_point now);
-
-    // Pure predicate: true when the cached sample must not be reused as-is
-    // this frame. Called identically from CGlassPassElement::needsLiveBlur()
-    // (draw()-time) and from renderPass() itself — safe to call twice, no GL
-    // calls. windowBox is monitor-local physical pixels (see callers).
-    [[nodiscard]] bool wantsBackgroundResample(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& windowBox) const;
-
-    // Owner test without the shared_ptr copy getOwner() hands out.
-    [[nodiscard]] bool ownsWindow(const PHLWINDOW& window) const { return m_window == window; }
-
-    [[nodiscard]] bool isGlassEnabled() const { return resolveEnabled() == EEnabledResolution::Enabled; }
-    // The style its oblio_glass_preset_<name> tag names (DEFAULT_STYLE without one or for an unknown name).
+    [[nodiscard]] PHLWINDOW     window() const { return owningWindow(); }
+    [[nodiscard]] bool          glassed() const;
+    // The style its tag names; DEFAULT_STYLE for a name there is no style of.
     [[nodiscard]] const SStyle& style() const;
 
-    // Weak over the UP Hyprland owns: use .get()/-> only, never .lock().
-    WP<CGlassDecoration> m_self;
+    // Queues its element in the pass; from draw(), and for a fullscreen window, which Hyprland
+    // draws without its decorations.
+    void queue(Render::CRenderContext& ctx);
+    void onFullscreenChanged();
+
+    // What its element asks for:
+    // Hyprland draws a floating window over a fullscreen one twice: only the last copy's element counts.
+    [[nodiscard]] bool isLastQueued(uint64_t serial, uint32_t index) const { return serial == 0 || (serial == m_queuedSerial && index == m_queuedIndex); }
+    // The cached sample is missing or stale; `box` is the window's, in framebuffer px.
+    [[nodiscard]] bool wantsSample(const Render::CRenderContext& ctx, const PHLMONITOR& monitor, const CBox& box) const;
+    void               render(Render::CRenderContext& ctx);
+
+    // What is behind it changed: a new sample in the next frame, at most windows:live_resample_fps a second.
+    void markBackgroundDirty();
+    void flushHeldMark();
 
   private:
-    PHLWINDOWREF m_window;
-    SP<Render::IFramebuffer> m_sampleFramebuffer;
+    SP<Render::IFramebuffer>  m_sample;
     GlassRenderer::SSampleMap m_sampleMap;
+    uint64_t                  m_sampledGeneration = 0; // the monitor's (SMonitorState)
+    bool                      m_hasSample         = false;
+    bool                      m_backgroundDirty   = false;
+    CResampleGate             m_gate;
 
-    // Last geometry seen in updateWindow(), to detect real moves/resizes
+    // as updateWindow() last saw it
     Vector2D m_lastPosition;
     Vector2D m_lastSize;
 
-    // Window background cache state.
-    bool m_hasCachedSample = false;
-    bool m_backgroundDirty = false;
-    std::chrono::steady_clock::time_point m_lastDirtyMark{};
-    // A mark the rate limit held back: the last change of a burst must still land.
-    std::optional<std::chrono::steady_clock::time_point> m_deferredResampleAt;
+    bool m_noBlurSet = false;
 
-    // Scene generation at the last real sample, plus the monitor it was
-    // captured against. SGlobalState::sceneGeneration is deliberately keyed
-    // per-MONITORID (see Globals.hpp), so a bare generation compare could
-    // alias a value from a different monitor's independent counter sequence
-    // when this window is dragged across monitors — storing the monitor
-    // alongside the generation and treating any mismatch as "wants resample"
-    // closes that gap.
-    uint64_t  m_lastSceneGeneration   = 0;
-    MONITORID m_lastGenerationMonitor = 0;
-
-    // Whether we currently hold the noblur window property on our window.
-    // Glass replaces Hyprland's blur, and Hyprland's cached-blur optimization
-    // (blur:new_optimizations) composites translucent windows against a
-    // snapshot taken before plugin decorations render — without noblur the
-    // glass is invisible on static windows (#46).
-    bool m_noBlurApplied = false;
-
-    // Glass can start without a config reload (tags, hyprctl eval), and
-    // each start rechecks that Hyprland shadows are on.
+    uint64_t m_queuedSerial = 0;
+    uint32_t m_queuedIndex  = 0;
 
     mutable CStyleHandle m_style;
 
-    // Frame serial the last glass element was queued for, and its index in that
-    // frame. Hyprland renders a floating window over fullscreen more than once
-    // per frame, and only the last glass may sample and blur.
-    uint64_t m_glassFrameSerial = 0;
-    uint32_t m_glassQueueIndex  = 0;
-
-    void               queueGlassPass(Render::CRenderContext& ctx, float alpha);
-    [[nodiscard]] bool isCurrentGlassPass(uint64_t serial, uint32_t index) const {
-        return serial == 0 || (serial == m_glassFrameSerial && index == m_glassQueueIndex);
-    }
-
-    void updateNoBlurProp(bool glassEnabled);
-    void withdrawNoBlur();
-
-    // The reason resolveEnabled() reached its answer, so callers can
-    // attribute a Diagnostics counter to the actual cause instead of
-    // re-deriving "is it opaque" independently — a window can be opaque and
-    // still disabled for another reason (tag, global config) that took
-    // precedence, and re-deriving would mis-attribute those to opaque-skip.
-    enum class EEnabledResolution {
-        Enabled,
-        Disabled,              // oblio_glass_disabled tag, or enabled = false
-        DisabledBecauseOpaque, // skip_opaque_windows and the window is opaque
-    };
-
-    [[nodiscard]] EEnabledResolution resolveEnabled() const;
-
-    friend class CGlassPassElement;
+    // Glass takes the place of Hyprland's blur, which would draw its own, cached without the glass,
+    // over it: the window's noblur property is set while it is glassed.
+    void setNoBlur(bool on);
+    // m_sample is fit to draw: kept as it is or taken anew. False: nothing to draw this frame.
+    [[nodiscard]] bool refreshSample(Render::CRenderContext& ctx, const PHLMONITOR& monitor, const CBox& box);
 };

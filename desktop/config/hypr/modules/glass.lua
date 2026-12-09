@@ -11,8 +11,6 @@ if f then
 end
 
 if hl.plugin.oblio_glass then
-    hl.plugin.oblio_glass.config({
-        -- layers: only the shapes the shell sends; what moves behind them resampled at the screen's rate
-        layers = { enabled = true, live_resample_fps = 0 },
-    })
+    -- layers: only the shapes the shell sends; what moves behind them resampled at the screen's rate
+    hl.config({ plugin = { oblio_glass = { layers = { enabled = true, live_resample_fps = 0 } } } })
 end

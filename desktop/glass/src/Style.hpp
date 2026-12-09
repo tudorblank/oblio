@@ -1,16 +1,21 @@
 #pragma once
 
+// One glass look. No Hyprland include: tests/ builds it alone.
+
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <expected>
 #include <format>
-#include <algorithm>
 #include <functional>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <variant>
 
 // One glass look, every field set. The defaults are Oblio's base look ("pomme", dark):
 // whatever a style leaves out draws like that.
@@ -55,82 +60,86 @@ struct SStyle {
 
 inline constexpr SStyle DEFAULT_STYLE{};
 
-// Every field's Lua key: og.style takes all of them, nothing else.
-inline constexpr std::array<std::string_view, 34> STYLE_FIELDS = {
-    "blur_strength", "blur_iterations", "noise_strength", "refraction_strength", "refraction_mode", "refraction_falloff",
-    "refraction_corner_radius", "refraction_flow", "refraction_spread", "chromatic_aberration", "fresnel_strength", "fresnel_tint",
-    "fresnel_color", "specular_strength", "specular_angle", "bevel_strength", "bevel_size", "bevel_tint", "bevel_angle",
-    "bevel_shadow", "bevel_color", "glass_opacity", "edge_thickness", "edge_thickness_px", "lens_distortion", "pointer_glow",
-    "brightness", "contrast", "saturation", "vibrancy", "vibrancy_darkness", "adaptive_dim", "adaptive_boost", "tint_color",
+// A field of SStyle and its Lua key.
+struct SStyleField {
+    std::string_view                                         key;
+    std::variant<float SStyle::*, int64_t SStyle::*> member;
 };
 
-// Sets the field a Lua key names; false for a key no field has.
-[[nodiscard]] inline bool setStyleField(SStyle& style, std::string_view key, double value) {
-    const auto f = static_cast<float>(value);
-    const auto i = static_cast<int64_t>(value < -9.0e18 ? -9.0e18 : value > 9.0e18 ? 9.0e18 : value);
-    if (key == "blur_strength")                 style.blurStrength = f;
-    else if (key == "blur_iterations")          style.blurIterations = i;
-    else if (key == "noise_strength")           style.noiseStrength = f;
-    else if (key == "refraction_strength")      style.refractionStrength = f;
-    else if (key == "refraction_mode")          style.refractionMode = f;
-    else if (key == "refraction_falloff")       style.refractionFalloff = f;
-    else if (key == "refraction_corner_radius") style.refractionCornerRadius = f;
-    else if (key == "refraction_flow")          style.refractionFlow = f;
-    else if (key == "refraction_spread")        style.refractionSpread = f;
-    else if (key == "chromatic_aberration")     style.chromaticAberration = f;
-    else if (key == "fresnel_strength")         style.fresnelStrength = f;
-    else if (key == "fresnel_tint")             style.fresnelTint = f;
-    else if (key == "fresnel_color")            style.fresnelColor = i;
-    else if (key == "specular_strength")        style.specularStrength = f;
-    else if (key == "specular_angle")           style.specularAngle = f;
-    else if (key == "bevel_strength")           style.bevelStrength = f;
-    else if (key == "bevel_size")               style.bevelSize = f;
-    else if (key == "bevel_tint")               style.bevelTint = f;
-    else if (key == "bevel_angle")              style.bevelAngle = f;
-    else if (key == "bevel_shadow")             style.bevelShadow = f;
-    else if (key == "bevel_color")              style.bevelColor = i;
-    else if (key == "glass_opacity")            style.glassOpacity = f;
-    else if (key == "edge_thickness")           style.edgeThickness = f;
-    else if (key == "edge_thickness_px")        style.edgeThicknessPx = f;
-    else if (key == "lens_distortion")          style.lensDistortion = f;
-    else if (key == "pointer_glow")             style.pointerGlow = f;
-    else if (key == "brightness")               style.brightness = f;
-    else if (key == "contrast")                 style.contrast = f;
-    else if (key == "saturation")               style.saturation = f;
-    else if (key == "vibrancy")                 style.vibrancy = f;
-    else if (key == "vibrancy_darkness")        style.vibrancyDarkness = f;
-    else if (key == "adaptive_dim")             style.adaptiveDim = f;
-    else if (key == "adaptive_boost")           style.adaptiveBoost = f;
-    else if (key == "tint_color")               style.tintColor = i;
-    else
-        return false;
-    return true;
+// og.style takes all of these, nothing else.
+inline constexpr std::array STYLE_FIELDS = {
+    SStyleField{"blur_strength", &SStyle::blurStrength},
+    SStyleField{"blur_iterations", &SStyle::blurIterations},
+    SStyleField{"noise_strength", &SStyle::noiseStrength},
+    SStyleField{"refraction_strength", &SStyle::refractionStrength},
+    SStyleField{"refraction_mode", &SStyle::refractionMode},
+    SStyleField{"refraction_falloff", &SStyle::refractionFalloff},
+    SStyleField{"refraction_corner_radius", &SStyle::refractionCornerRadius},
+    SStyleField{"refraction_flow", &SStyle::refractionFlow},
+    SStyleField{"refraction_spread", &SStyle::refractionSpread},
+    SStyleField{"chromatic_aberration", &SStyle::chromaticAberration},
+    SStyleField{"fresnel_strength", &SStyle::fresnelStrength},
+    SStyleField{"fresnel_tint", &SStyle::fresnelTint},
+    SStyleField{"fresnel_color", &SStyle::fresnelColor},
+    SStyleField{"specular_strength", &SStyle::specularStrength},
+    SStyleField{"specular_angle", &SStyle::specularAngle},
+    SStyleField{"bevel_strength", &SStyle::bevelStrength},
+    SStyleField{"bevel_size", &SStyle::bevelSize},
+    SStyleField{"bevel_tint", &SStyle::bevelTint},
+    SStyleField{"bevel_angle", &SStyle::bevelAngle},
+    SStyleField{"bevel_shadow", &SStyle::bevelShadow},
+    SStyleField{"bevel_color", &SStyle::bevelColor},
+    SStyleField{"glass_opacity", &SStyle::glassOpacity},
+    SStyleField{"edge_thickness", &SStyle::edgeThickness},
+    SStyleField{"edge_thickness_px", &SStyle::edgeThicknessPx},
+    SStyleField{"lens_distortion", &SStyle::lensDistortion},
+    SStyleField{"pointer_glow", &SStyle::pointerGlow},
+    SStyleField{"brightness", &SStyle::brightness},
+    SStyleField{"contrast", &SStyle::contrast},
+    SStyleField{"saturation", &SStyle::saturation},
+    SStyleField{"vibrancy", &SStyle::vibrancy},
+    SStyleField{"vibrancy_darkness", &SStyle::vibrancyDarkness},
+    SStyleField{"adaptive_dim", &SStyle::adaptiveDim},
+    SStyleField{"adaptive_boost", &SStyle::adaptiveBoost},
+    SStyleField{"tint_color", &SStyle::tintColor},
+};
+
+// nullptr for a key no field has.
+[[nodiscard]] constexpr const SStyleField* styleField(std::string_view key) noexcept {
+    const auto* const it = std::ranges::find(STYLE_FIELDS, key, &SStyleField::key);
+    return it == STYLE_FIELDS.end() ? nullptr : it;
 }
 
-// A complete style from (key, value) pairs: every field once, finite, colours RRGGBBAA, 1..16 blur
-// passes; or what is wrong with it.
-[[nodiscard]] inline std::expected<SStyle, std::string> parseStyle(std::span<const std::pair<std::string_view, double>> fields) {
-    SStyle                              style;
+// A blur of more passes than this costs more than it shows.
+inline constexpr int64_t BLUR_ITERATIONS_LIMIT = 5;
+
+// A complete style from (key, value) pairs: every field once, finite, colours 0xRRGGBBAA, whole
+// blur passes; or what is wrong with it.
+[[nodiscard]] inline std::expected<SStyle, std::string> parseStyle(std::span<const std::pair<std::string_view, double>> values) {
+    SStyle                                style;
     std::array<bool, STYLE_FIELDS.size()> seen{};
-    for (const auto& [key, value] : fields) {
-        const auto at = std::ranges::find(STYLE_FIELDS, key);
-        if (at == STYLE_FIELDS.end())
+    for (const auto& [key, value] : values) {
+        const auto* const field = styleField(key);
+        if (!field)
             return std::unexpected(std::format("unknown field '{}'", key));
-        const auto index = static_cast<size_t>(at - STYLE_FIELDS.begin());
-        if (seen[index])
+        auto& given = seen[static_cast<size_t>(field - STYLE_FIELDS.data())];
+        if (given)
             return std::unexpected(std::format("'{}' given twice", key));
-        seen[index] = true;
-        if (!std::isfinite(value))
+        given = true;
+        if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max())
             return std::unexpected(std::format("'{}' is not a finite number", key));
-        if (key.ends_with("_color") && (value < 0.0 || value > 4294967295.0 || value != std::floor(value)))
-            return std::unexpected(std::format("'{}' must be a colour 0xRRGGBBAA", key));
-        if (key == "blur_iterations" && (value < 1.0 || value > 16.0 || value != std::floor(value)))
-            return std::unexpected(std::string("'blur_iterations' must be a whole number 1..16"));
-        (void)setStyleField(style, key, value);
+        if (const auto* const whole = std::get_if<int64_t SStyle::*>(&field->member)) {
+            const bool   passes = key == "blur_iterations";
+            const double low = passes ? 1.0 : 0.0, high = passes ? static_cast<double>(BLUR_ITERATIONS_LIMIT) : 4294967295.0;
+            if (value < low || value > high || value != std::floor(value))
+                return std::unexpected(std::format("'{}' must be {}", key, passes ? std::format("a whole number 1..{}", BLUR_ITERATIONS_LIMIT) : "a colour 0xRRGGBBAA"));
+            style.*(*whole) = static_cast<int64_t>(value);
+        } else
+            style.*std::get<float SStyle::*>(field->member) = static_cast<float>(value);
     }
     for (size_t i = 0; i < STYLE_FIELDS.size(); i++)
         if (!seen[i])
-            return std::unexpected(std::format("missing '{}'", STYLE_FIELDS[i]));
+            return std::unexpected(std::format("missing '{}'", STYLE_FIELDS[i].key));
     return style;
 }
 

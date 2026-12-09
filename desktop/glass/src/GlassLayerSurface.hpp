@@ -1,116 +1,87 @@
 #pragma once
 
-#include "GlassRenderer.hpp"
-#include "PluginConfig.hpp"
+#include "ResampleGate.hpp"
+#include "SampleMap.hpp"
+#include "Shapes.hpp"
+#include "Style.hpp"
 
-#include <chrono>
-#include <optional>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
+#include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
+#include <hyprland/src/render/Renderer.hpp>
 
-// Glass of one layer surface, drawn inside the shapes the shell sent for it (og.shapes).
+#include <optional>
+#include <vector>
+
+// The glass of one layer, drawn inside the shapes the shell sent for it (og.shapes). Two pass
+// elements draw it: sampleAndRedirect() before the layer, endRedirect() and composite() after it.
 class CGlassLayerSurface {
   public:
-    explicit CGlassLayerSurface(PHLLS layerSurface);
+    explicit CGlassLayerSurface(const PHLLS& layer) : m_layer(layer) {}
     ~CGlassLayerSurface();
 
-    // The glass box in global-logical coordinates, the family BackgroundDamageObserver's
-    // damagedBox uses. Nullopt: the layer is gone.
+    CGlassLayerSurface(const CGlassLayerSurface&)            = delete;
+    CGlassLayerSurface& operator=(const CGlassLayerSurface&) = delete;
+
+    [[nodiscard]] PHLLS                           layer() const { return m_layer.lock(); }
+    // nullptr without any
+    [[nodiscard]] const std::vector<SGlassShape>* shapes() const;
+    // DEFAULT_STYLE for a name there is no style of
+    [[nodiscard]] const SStyle&                   style() const;
+
+    // The layer, global logical px; none once it is gone.
     [[nodiscard]] std::optional<CBox> globalBox() const;
+    // What its glass is sampled and drawn over, framebuffer px: the shapes' box, or none.
+    [[nodiscard]] std::optional<CBox> glassBox(const PHLMONITOR& monitor) const;
+    // The layer and its glass, padded, as pass elements' bounding boxes.
+    [[nodiscard]] std::optional<CBox> paddedBox(const PHLMONITOR& monitor) const;
+    [[nodiscard]] std::optional<CBox> paddedGlassBox(const PHLMONITOR& monitor) const;
 
-    // globalBox() in monitor-local framebuffer pixels: the box every sample, mask and
-    // composite of this state is computed in.
-    [[nodiscard]] std::optional<CBox> pixelBox(PHLMONITOR monitor) const;
+    // The cached sample is missing or stale. needsLiveBlur() and sampleAndRedirect() must get the
+    // same answer in a frame.
+    [[nodiscard]] bool wantsSample(const PHLMONITOR& monitor) const;
 
-    // pixelBox() padded in monitor-local logical coordinates: the composite element's boundingBox().
-    [[nodiscard]] std::optional<CBox> paddedLogicalBox(PHLMONITOR monitor) const;
-
-    // The part of pixelBox() the glass is sampled and drawn over: the shapes' union, a little
-    // wider for their antialiased edges. Nullopt without shapes.
-    [[nodiscard]] std::optional<CBox> glassPixelBox(PHLMONITOR monitor) const;
-    // glassPixelBox() padded in monitor-local logical coordinates: the sample element's boundingBox().
-    [[nodiscard]] std::optional<CBox> paddedLogicalGlassBox(PHLMONITOR monitor) const;
-
-    // The surface draws what this glass shows on top (the layer's surface tree),
-    // so its commits are content, not background.
-    [[nodiscard]] bool ownsContentSurface(const SP<CWLSurfaceResource>& surface) const;
-
-    // Phase 1 (pre-surface): sample+blur background, redirect currentFB → temp FBO
-    void sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha);
-
-    // The cached sample is missing or stale, so sampleAndRedirect() takes a new one.
-    // CGlassLayerPassElement::needsLiveBlur() asks the same question before the draw:
-    // both must get the same answer, so neither keeps a copy of the conditions.
-    [[nodiscard]] bool wantsBackgroundResample(PHLMONITOR monitor) const;
-
-    // Phase 2 (post-surface): restore currentFB, apply glass masked by temp FBO, blit surface
-    void compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha);
-    // A redirect no composite undid (the layer gone in between): undoRedirect() restores currentFB
-    // when it is still this layer's temp FBO, dropRedirect() forgets it. Both true when there was one.
-    bool undoRedirect(Render::CRenderContext& ctx, const PHLMONITOR& monitor);
+    void sampleAndRedirect(Render::CRenderContext& ctx);
+    // True when the pass was still drawing into this layer's texture: it no longer is.
+    bool endRedirect(Render::CRenderContext& ctx);
+    // Forgets a redirect someone else ended; true when there was one.
     bool dropRedirect();
+    void composite(Render::CRenderContext& ctx, float alpha);
 
     void damageIfMoved();
 
-    // Content below committed damage in our sample region — resample next frame
-    void markBackgroundDirty();
-
-    // Applies a mark markBackgroundDirty() owed under the rate limit once its
-    // deadline passed, or re-arms the shared timer for it.
-    void flushDeferredResample(std::chrono::steady_clock::time_point now);
-
-    // The area whose commits are this glass's background: the padded glass box, global logical
-    // px, as of the last frame it was drawn (shapes that change are drawn the same frame).
-    [[nodiscard]] const std::optional<CBox>& watchBox() const { return m_watchBox; }
-
-    [[nodiscard]] PHLLS getLayerSurface() const;
-
-    // The shell's shapes for this layer (og.shapes), nullptr for none
-    [[nodiscard]] const std::vector<SGlassShape>* shapes() const;
-    // The style they are drawn in (DEFAULT_STYLE for none or an unknown name)
-    [[nodiscard]] const SStyle& style() const;
+    // What is behind it changed: a new sample in the next frame, at most layers:live_resample_fps a second.
+    void                                      markBackgroundDirty();
+    void                                      flushHeldMark();
+    // Whose commits are its background: the padded glass box, global logical px, as last drawn.
+    [[nodiscard]] const std::optional<CBox>&  watchBox() const { return m_watchBox; }
+    // A commit of the layer's own surfaces is not.
+    [[nodiscard]] bool                        ownsSurface(const SP<CWLSurfaceResource>& surface) const;
 
   private:
-    PHLLSREF                  m_layerSurface;
-    SP<Render::IFramebuffer>  m_sampleFramebuffer;
-    SP<Render::IFramebuffer>  m_tempFramebuffer; // the monitor's shared one, while redirected
+    PHLLSREF                  m_layer;
+    SP<Render::IFramebuffer>  m_sample;
     GlassRenderer::SSampleMap m_sampleMap;
-    // The glass box the cached sample was taken for: a glass box inside it reuses the sample.
-    CBox                      m_sampledBox;
+    CBox                      m_sampledBox;            // the glass box it was taken for: one inside it fits too
+    uint64_t                  m_sampledGeneration = 0; // the monitor's (SMonitorState)
+    bool                      m_hasSample         = false;
+    bool                      m_backgroundDirty   = false;
+    CResampleGate             m_gate;
     std::optional<CBox>       m_watchBox;
-    bool                      m_hasCachedSample = false;
-    bool                      m_backgroundDirty = false;
 
-    // markBackgroundDirty() rate limit (layers.live_resample_fps): when the last mark landed.
-    std::chrono::steady_clock::time_point m_lastDirtyMark{};
-    // A mark the rate limit held back: the last change of a burst must still land.
-    std::optional<std::chrono::steady_clock::time_point> m_deferredResampleAt;
+    // the monitor's shared framebuffer and what it stands in for, while the layer is drawn into it
+    SP<Render::IFramebuffer> m_layerFramebuffer;
+    SP<Render::IFramebuffer> m_redirectedFrom;
 
-    // Set at the end of sampleAndRedirect() when currentFB was actually redirected
-    // to the temp FBO this frame, cleared by compositeAndRestore() after it reads it.
-    // Guards against compositing against a stale temp FBO when the render pass
-    // discarded the pre-surface element (see disableSimplification() in
-    // GlassLayerPassElement.cpp).
-    bool m_redirectedThisFrame = false;
-
-    void damageSampleRegion();
-
-    // Last globalBox() position/size, to detect movement and expand damage
+    // globalBox() as last drawn
     Vector2D m_lastPosition;
     Vector2D m_lastSize;
 
-    // Scene generation at last blur — skip re-sampling when only the layer
-    // surface content changed (e.g. clock tick) but the background didn't.
-    uint64_t m_lastSceneGeneration = 0;
-
-    // Saved currentFB pointer, restored in compositeAndRestore
-    SP<Render::IFramebuffer> m_savedCurrentFB;
-
-    [[nodiscard]] bool contentMapped() const;
-    // The layer's position, size or fade is animating.
-    [[nodiscard]] bool contentAnimating() const;
+    mutable CStyleHandle m_style;
 
     [[nodiscard]] const SLayerShapes* layerShapes() const;
-
-    mutable CStyleHandle m_style;
+    [[nodiscard]] bool                animating() const;
+    // m_sample is fit to draw: kept as it is or taken anew. False: nothing to draw this frame.
+    [[nodiscard]] bool                refreshSample(Render::CRenderContext& ctx, const PHLMONITOR& monitor, const CBox& box);
+    void                              damageSampleRegion();
 };

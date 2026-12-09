@@ -1,5 +1,5 @@
 #include "LoadGuard.hpp"
-#include "Globals.hpp"
+#include "GlobalState.hpp"
 
 #include <hyprland/src/plugins/PluginSystem.hpp>
 

@@ -36,13 +36,26 @@ struct SGlobalState {
     CShaderManager                    shaderManager;
     SPluginConfig                     config;
 
-    // og.shapes(ns, {...}), live: a namespace with shapes is glassed inside them only
-    std::unordered_map<std::string, std::vector<SGlassShape>> layerShapes;
-    // og.shapes(ns, shapes, style): the preset (an og.style) those shapes are drawn in
-    std::unordered_map<std::string, std::string> layerShapeStyle;
+    // og.shapes(ns, shapes, style, monitor), live: namespace -> monitor name ("" = every monitor)
+    // -> the shapes it is glassed inside and their style
+    StringMap<StringMap<SLayerShapes>> layerShapes;
 
-    // User-defined presets (populated by oblio_glass.preset() calls, swapped in on config.reloaded)
-    std::unordered_map<std::string, SCustomPreset> customPresets;
+    // The shapes of a layer on a monitor: its own monitor's first, then the every-monitor ones.
+    [[nodiscard]] const SLayerShapes* findLayerShapes(std::string_view ns, std::string_view monitor) const {
+        const auto it = layerShapes.find(ns);
+        if (it == layerShapes.end())
+            return nullptr;
+        auto entry = it->second.find(monitor);
+        if (entry == it->second.end())
+            entry = it->second.find(std::string_view{});
+        return entry == it->second.end() ? nullptr : &entry->second;
+    }
+
+    // og.style: the live styles, and the ones this reload declared (they replace the live set
+    // once it is done). stylesEpoch changes whenever a name is added or dropped (CStyleHandle).
+    StyleMap styles;
+    StyleMap pendingStyles;
+    uint64_t stylesEpoch = 1;
 
     // Shared blur temp framebuffer (reused across all decorations since they render sequentially)
     SP<Render::IFramebuffer> blurTempFramebuffer;
@@ -157,3 +170,9 @@ inline constexpr std::string_view PLUGIN_AUTHOR      = "Oblio, based on hyprglas
 #define OBLIO_GLASS_VERSION "dev"
 #endif
 inline constexpr std::string_view PLUGIN_VERSION     = OBLIO_GLASS_VERSION;
+
+// plugin:oblio_glass:blur_fold, read where a blur is planned
+inline bool blurFold() {
+    const auto& fold = g_pGlobalState->config.blurFold;
+    return fold && **fold;
+}

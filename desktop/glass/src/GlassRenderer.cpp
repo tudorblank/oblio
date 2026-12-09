@@ -1,5 +1,4 @@
 #include "GlassRenderer.hpp"
-#include "BuiltInPresets.hpp"
 #include "Diagnostics.hpp"
 #include "Globals.hpp"
 
@@ -19,19 +18,18 @@
 
 namespace GlassRenderer {
 
-static void uploadThemeUniforms(const SResolveContext& ctx, const SGlassProgram& program) {
+static void uploadThemeUniforms(const SStyle& style, const SGlassProgram& program) {
     const auto& uniforms    = program.uniforms;
     const auto& glassShader = program.shader;
-    const auto& defaults = ctx.isDark ? DARK_THEME_DEFAULTS : LIGHT_THEME_DEFAULTS;
 
-    glassShader->setUniformFloat(SHADER_BRIGHTNESS, resolvePresetFloat(ctx, &SPresetValues::brightness, &SOverridableConfig::brightness, defaults.brightness));
-    glassShader->setUniformFloat(SHADER_CONTRAST,   resolvePresetFloat(ctx, &SPresetValues::contrast, &SOverridableConfig::contrast, defaults.contrast));
-    glUniform1f(uniforms.saturation,                 resolvePresetFloat(ctx, &SPresetValues::saturation, &SOverridableConfig::saturation, defaults.saturation));
-    glassShader->setUniformFloat(SHADER_VIBRANCY,   resolvePresetFloat(ctx, &SPresetValues::vibrancy, &SOverridableConfig::vibrancy, defaults.vibrancy));
-    glUniform1f(uniforms.vibrancyDarkness,           resolvePresetFloat(ctx, &SPresetValues::vibrancyDarkness, &SOverridableConfig::vibrancyDarkness, defaults.vibrancyDarkness));
+    glassShader->setUniformFloat(SHADER_BRIGHTNESS, style.brightness);
+    glassShader->setUniformFloat(SHADER_CONTRAST,   style.contrast);
+    glUniform1f(uniforms.saturation,                 style.saturation);
+    glassShader->setUniformFloat(SHADER_VIBRANCY,   style.vibrancy);
+    glUniform1f(uniforms.vibrancyDarkness,           style.vibrancyDarkness);
 
-    glUniform1f(uniforms.adaptiveDim,   resolvePresetFloat(ctx, &SPresetValues::adaptiveDim, &SOverridableConfig::adaptiveDim, defaults.adaptiveDim));
-    glUniform1f(uniforms.adaptiveBoost, resolvePresetFloat(ctx, &SPresetValues::adaptiveBoost, &SOverridableConfig::adaptiveBoost, defaults.adaptiveBoost));
+    glUniform1f(uniforms.adaptiveDim,   style.adaptiveDim);
+    glUniform1f(uniforms.adaptiveBoost, style.adaptiveBoost);
 }
 
 CBox SSampleMap::toSample(const CBox& framebufferBox) const {
@@ -125,11 +123,10 @@ SFoldedBlur splitBlurPasses(float radius, int iterations, bool fold) noexcept {
     return fold ? foldBlurPasses(radius, iterations) : SFoldedBlur{radius, iterations};
 }
 
-SBlurPlan planBlur(const SResolveContext& context) noexcept {
-    const float strength  = resolvePresetFloat(context, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+SBlurPlan planBlur(const SStyle& style, bool fold) noexcept {
+    const float strength  = style.blurStrength;
     const int   downscale = strength >= BLUR_DOWNSCALE_THRESHOLD ? BLUR_DOWNSCALE_MAX : 1;
-    const int   presetN   = std::clamp(static_cast<int>(resolvePresetInt(context, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
-    const bool  fold      = context.config.blurFold && **context.config.blurFold;
+    const int   presetN   = static_cast<int>(std::clamp<int64_t>(style.blurIterations, 1, 5));
     const auto  passes    = splitBlurPasses(strength * 12.0f / downscale, presetN, fold);
     return {downscale, passes.radius, passes.iterations};
 }
@@ -331,7 +328,7 @@ void applyGlassEffect(Render::CRenderContext& ctx,
                        SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFramebuffer> targetFramebuffer,
                        const CBox& box,
                        float alpha, const std::array<float, 4>& radii, float roundingPower,
-                       const SSampleMap& sampleMap, const SResolveContext& resolveContext,
+                       const SSampleMap& sampleMap, const SStyle& style,
                        const SMaskInfo* mask) {
     if (!sampleFramebuffer || !targetFramebuffer)
         return;
@@ -406,29 +403,28 @@ void applyGlassEffect(Render::CRenderContext& ctx,
     const auto  monitor            = ctx.m_data.pMonitor.lock();
     const float monitorScale       = monitor && monitor->m_scale > 0.0f ? monitor->m_scale : 1.0f;
     const float edgeThicknessValue = effectiveEdgeThickness(
-        resolvePresetFloat(resolveContext, &SPresetValues::edgeThickness, &SOverridableConfig::edgeThickness),
-        resolvePresetFloat(resolveContext, &SPresetValues::edgeThicknessPx, &SOverridableConfig::edgeThicknessPx),
+        style.edgeThickness,
+        style.edgeThicknessPx,
         monitorScale, minDimensionPx);
-    const float lensDistortionValue = resolvePresetFloat(resolveContext, &SPresetValues::lensDistortion, &SOverridableConfig::lensDistortion);
+    const float lensDistortionValue = style.lensDistortion;
     // Epsilon guard matches the shader's own degenerate-size behaviour (bezelWidthPx == 0 would divide by zero).
     glUniform1f(uniforms.invBezelWidthPx, 1.0f / std::max(edgeThicknessValue * minDimensionPx, 1e-4f));
     glUniform1f(uniforms.lensMaxPx, lensDistortionValue * minDimensionPx * 0.006f);
 
     // inf * 0 at a square lens corner would give NaN offsets
-    const float refractionStrengthValue = resolvePresetFloat(
-        resolveContext, &SPresetValues::refractionStrength, &SOverridableConfig::refractionStrength, GlobalDefaults::REFRACTION_STRENGTH);
+    const float refractionStrengthValue = style.refractionStrength;
     glUniform1f(uniforms.refractionStrength,  std::isfinite(refractionStrengthValue) ? refractionStrengthValue : 0.0f);
-    glUniform1f(uniforms.noiseStrength,       resolvePresetFloat(resolveContext, &SPresetValues::noiseStrength, &SOverridableConfig::noiseStrength));
-    glUniform1f(uniforms.chromaticAberration, resolvePresetFloat(resolveContext, &SPresetValues::chromaticAberration, &SOverridableConfig::chromaticAberration));
-    glUniform1f(uniforms.fresnelStrength,     resolvePresetFloat(resolveContext, &SPresetValues::fresnelStrength, &SOverridableConfig::fresnelStrength));
-    glUniform1f(uniforms.specularStrength,    resolvePresetFloat(resolveContext, &SPresetValues::specularStrength, &SOverridableConfig::specularStrength));
-    glUniform1f(uniforms.specularAngle,       resolvePresetFloat(resolveContext, &SPresetValues::specularAngle, &SOverridableConfig::specularAngle));
-    glUniform1f(uniforms.glassOpacity,        resolvePresetFloat(resolveContext, &SPresetValues::glassOpacity, &SOverridableConfig::glassOpacity, GlobalDefaults::GLASS_OPACITY) * alpha);
+    glUniform1f(uniforms.noiseStrength,       style.noiseStrength);
+    glUniform1f(uniforms.chromaticAberration, style.chromaticAberration);
+    glUniform1f(uniforms.fresnelStrength,     style.fresnelStrength);
+    glUniform1f(uniforms.specularStrength,    style.specularStrength);
+    glUniform1f(uniforms.specularAngle,       style.specularAngle);
+    glUniform1f(uniforms.glassOpacity,        style.glassOpacity * alpha);
     glUniform1f(uniforms.edgeThickness,       edgeThicknessValue);
     glUniform1f(uniforms.lensDistortion,      lensDistortionValue);
-    glUniform1f(uniforms.refractionFlow,      resolvePresetFloat(resolveContext, &SPresetValues::refractionFlow, &SOverridableConfig::refractionFlow));
-    glUniform1f(uniforms.refractionMode,      resolvePresetOnlyFloat(resolveContext, &SPresetValues::refractionMode, 0.0f));
-    glUniform1f(uniforms.pointerGlow,         resolvePresetOnlyFloat(resolveContext, &SPresetValues::pointerGlow, 0.0f));
+    glUniform1f(uniforms.refractionFlow,      style.refractionFlow);
+    glUniform1f(uniforms.refractionMode,      style.refractionMode);
+    glUniform1f(uniforms.pointerGlow,         style.pointerGlow);
     if (monitor) {
         const Vector2D pointer = (g_pInputManager->getMouseCoordsInternal() - monitor->m_position) * monitorScale;
         glUniform2f(uniforms.pointerPx, static_cast<float>(pointer.x - box.x), static_cast<float>(pointer.y - box.y));
@@ -439,24 +435,24 @@ void applyGlassEffect(Render::CRenderContext& ctx,
     } else {
         glUniform4f(uniforms.screenUV, -1e3f, -1e3f, 1e3f, 1e3f);
     }
-    glUniform1f(uniforms.refractionFalloff,   resolvePresetOnlyFloat(resolveContext, &SPresetValues::refractionFalloff, 1.0f));
+    glUniform1f(uniforms.refractionFalloff,   style.refractionFalloff);
     // unset (sentinel, negative) = the shape's own corners; px are scaled to the framebuffer
-    const float cornerPx = resolvePresetOnlyFloat(resolveContext, &SPresetValues::refractionCornerRadius, -1.0f);
+    const float cornerPx = style.refractionCornerRadius;
     glUniform1f(uniforms.refractionCornerRadius, cornerPx >= 0.0f ? cornerPx * monitorScale : -1.0f);
-    glUniform1f(uniforms.refractionSpread,    resolvePresetFloat(resolveContext, &SPresetValues::refractionSpread, &SOverridableConfig::refractionSpread));
-    glUniform1f(uniforms.fresnelTint,         resolvePresetFloat(resolveContext, &SPresetValues::fresnelTint, &SOverridableConfig::fresnelTint));
-    glUniform1f(uniforms.bevelStrength,       resolvePresetFloat(resolveContext, &SPresetValues::bevelStrength, &SOverridableConfig::bevelStrength));
-    glUniform1f(uniforms.bevelSize,           resolvePresetFloat(resolveContext, &SPresetValues::bevelSize, &SOverridableConfig::bevelSize));
-    glUniform1f(uniforms.bevelTint,           resolvePresetFloat(resolveContext, &SPresetValues::bevelTint, &SOverridableConfig::bevelTint));
-    glUniform1f(uniforms.bevelAngle,          resolvePresetFloat(resolveContext, &SPresetValues::bevelAngle, &SOverridableConfig::bevelAngle));
-    glUniform1f(uniforms.bevelShadow,         resolvePresetFloat(resolveContext, &SPresetValues::bevelShadow, &SOverridableConfig::bevelShadow));
+    glUniform1f(uniforms.refractionSpread,    style.refractionSpread);
+    glUniform1f(uniforms.fresnelTint,         style.fresnelTint);
+    glUniform1f(uniforms.bevelStrength,       style.bevelStrength);
+    glUniform1f(uniforms.bevelSize,           style.bevelSize);
+    glUniform1f(uniforms.bevelTint,           style.bevelTint);
+    glUniform1f(uniforms.bevelAngle,          style.bevelAngle);
+    glUniform1f(uniforms.bevelShadow,         style.bevelShadow);
 
     // bevel width is defined in logical px; scale it to framebuffer px per monitor
     glUniform1f(uniforms.monitorScale, monitorScale);
 
-    uploadThemeUniforms(resolveContext, program);
+    uploadThemeUniforms(style, program);
 
-    const int64_t tintColorValue = resolvePresetInt(resolveContext, &SPresetValues::tintColor, &SOverridableConfig::tintColor, GlobalDefaults::TINT_COLOR);
+    const int64_t tintColorValue = style.tintColor;
     glUniform3f(uniforms.tintColor,
         static_cast<float>((tintColorValue >> 24) & 0xFF) / 255.0f,
         static_cast<float>((tintColorValue >> 16) & 0xFF) / 255.0f,
@@ -464,7 +460,7 @@ void applyGlassEffect(Render::CRenderContext& ctx,
     glUniform1f(uniforms.tintAlpha,
         static_cast<float>(tintColorValue & 0xFF) / 255.0f);
 
-    const int64_t fresnelColorValue = resolvePresetInt(resolveContext, &SPresetValues::fresnelColor, &SOverridableConfig::fresnelColor);
+    const int64_t fresnelColorValue = style.fresnelColor;
     glUniform3f(uniforms.fresnelColor,
         static_cast<float>((fresnelColorValue >> 24) & 0xFF) / 255.0f,
         static_cast<float>((fresnelColorValue >> 16) & 0xFF) / 255.0f,
@@ -472,7 +468,7 @@ void applyGlassEffect(Render::CRenderContext& ctx,
     glUniform1f(uniforms.fresnelColorAlpha,
         static_cast<float>(fresnelColorValue & 0xFF) / 255.0f);
 
-    const int64_t bevelColorValue = resolvePresetInt(resolveContext, &SPresetValues::bevelColor, &SOverridableConfig::bevelColor);
+    const int64_t bevelColorValue = style.bevelColor;
     glUniform3f(uniforms.bevelColor,
         static_cast<float>((bevelColorValue >> 24) & 0xFF) / 255.0f,
         static_cast<float>((bevelColorValue >> 16) & 0xFF) / 255.0f,
@@ -510,8 +506,8 @@ void applyGlassEffect(Render::CRenderContext& ctx,
             glUniform4fv(uniforms.shapeRects, mask->shapeCount, mask->shapeRects[0].data());
             glUniform4fv(uniforms.shapeRadii, mask->shapeCount, mask->shapeRadii[0].data());
             glUniform1fv(uniforms.shapeStrength, mask->shapeCount, mask->shapeStrength.data());
-            const float edgePx = resolvePresetFloat(resolveContext, &SPresetValues::edgeThicknessPx, &SOverridableConfig::edgeThicknessPx);
-            const float edgeFr = resolvePresetFloat(resolveContext, &SPresetValues::edgeThickness, &SOverridableConfig::edgeThickness);
+            const float edgePx = style.edgeThicknessPx;
+            const float edgeFr = style.edgeThickness;
             glUniform1f(uniforms.shapeBezelPx, edgePx > 0.0f ? edgePx * monitorScale : 0.0f);
             glUniform1f(uniforms.shapeBezelFrac, edgeFr);
         }

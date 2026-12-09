@@ -53,9 +53,9 @@ class CGlassDecoration : public IHyprWindowDecoration {
     // Owner test without the shared_ptr copy getOwner() hands out.
     [[nodiscard]] bool ownsWindow(const PHLWINDOW& window) const { return m_window == window; }
 
-    [[nodiscard]] bool        isGlassEnabled() const { return resolveEnabled() == EEnabledResolution::Enabled; }
-    [[nodiscard]] bool        isThemeDark() const { return resolveThemeIsDark(); }
-    [[nodiscard]] std::string presetName() const { return resolvePresetName(); }
+    [[nodiscard]] bool isGlassEnabled() const { return resolveEnabled() == EEnabledResolution::Enabled; }
+    // The style its oblio_glass_preset_<name> tag names (DEFAULT_STYLE without one or for an unknown name).
+    [[nodiscard]] const SStyle& style() const;
 
     // Weak over the UP Hyprland owns: use .get()/-> only, never .lock().
     WP<CGlassDecoration> m_self;
@@ -97,6 +97,8 @@ class CGlassDecoration : public IHyprWindowDecoration {
     // each start rechecks that Hyprland shadows are on.
     bool m_glassWasEnabled = false;
 
+    mutable CStyleHandle m_style;
+
     // Frame serial the last glass element was queued for, and its index in that
     // frame. Hyprland renders a floating window over fullscreen more than once
     // per frame, and only the last glass may sample and blur.
@@ -130,8 +132,6 @@ class CGlassDecoration : public IHyprWindowDecoration {
     };
 
     [[nodiscard]] EEnabledResolution resolveEnabled() const;
-    [[nodiscard]] bool               resolveThemeIsDark() const;
-    [[nodiscard]] std::string        resolvePresetName() const;
 
     friend class CGlassPassElement;
 };

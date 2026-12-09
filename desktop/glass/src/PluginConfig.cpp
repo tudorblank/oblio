@@ -1,5 +1,4 @@
 #include "PluginConfig.hpp"
-#include "BuiltInPresets.hpp"
 #include "Globals.hpp"
 
 #include <algorithm>
@@ -30,19 +29,9 @@ static void addConfigValue(HANDLE handle, const char* name, Default defaultValue
 
 } // namespace
 
-// Forward declarations for Lua handlers (need access to file-static preset/layer data below)
-static int handleLuaPreset(lua_State* L);
 static int handleLuaConfig(lua_State* L);
 static int handleLuaShapes(lua_State* L);
 static int handleLuaStyle(lua_State* L);
-
-std::optional<ELayerMaskMode> parseLayerMaskMode(std::string_view value) {
-    if (value == "auto")   return ELayerMaskMode::AUTO;
-    if (value == "alpha")  return ELayerMaskMode::ALPHA;
-    if (value == "region") return ELayerMaskMode::REGION;
-    if (value == "contour") return ELayerMaskMode::CONTOUR;
-    return std::nullopt;
-}
 
 // Far beyond any monitor, but small enough that scaled sums and squares in the
 // shader and the box maths stay finite.
@@ -71,8 +60,6 @@ void registerConfig(HANDLE handle) {
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::MANAGE_WINDOW_BLUR, true);
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::SKIP_OPAQUE_WINDOWS, true);
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::BLUR_FOLD, true);
-    addConfigValue<Config::Values::String>(handle, ConfigKeys::DEFAULT_THEME, Config::STRING{"dark"});
-    addConfigValue<Config::Values::String>(handle, ConfigKeys::DEFAULT_PRESET, Config::STRING{"default"});
 
     // Performance diagnostics
     addConfigValue<Config::Values::String>(handle, ConfigKeys::DEBUG_MODE, Config::STRING{"off"});
@@ -80,7 +67,6 @@ void registerConfig(HANDLE handle) {
 
     // Layer surface support
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::LAYERS_ENABLED, false);
-    addConfigValue<Config::Values::String>(handle, ConfigKeys::LAYERS_PRESET, Config::STRING{});
     addConfigValue<Config::Values::Float>(handle, ConfigKeys::LAYERS_MASK_THRESHOLD, Config::FLOAT{0.001});
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE, true);
     addConfigValue<Config::Values::Int>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE_FPS, Config::INTEGER{30});
@@ -94,131 +80,7 @@ void registerConfig(HANDLE handle) {
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE, true);
     addConfigValue<Config::Values::Int>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE_FPS, Config::INTEGER{30});
 
-    addConfigValue<Config::Values::Bool>(handle, ConfigKeys::EVENTS_GEOMETRY, false);
-
-    // Global level — real defaults for effect settings,
-    // sentinel for theme-sensitive settings (fallback to hardcoded theme defaults)
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::BLUR_STRENGTH, Config::FLOAT{GlobalDefaults::BLUR_STRENGTH});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::BLUR_ITERATIONS, Config::INTEGER{GlobalDefaults::BLUR_ITERATIONS});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::NOISE_STRENGTH, Config::FLOAT{GlobalDefaults::NOISE_STRENGTH});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::REFRACTION_STRENGTH, Config::FLOAT{GlobalDefaults::REFRACTION_STRENGTH});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::CHROMATIC_ABERRATION, Config::FLOAT{GlobalDefaults::CHROMATIC_ABERRATION});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::FRESNEL_STRENGTH, Config::FLOAT{GlobalDefaults::FRESNEL_STRENGTH});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::SPECULAR_STRENGTH, Config::FLOAT{GlobalDefaults::SPECULAR_STRENGTH});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::SPECULAR_ANGLE, Config::FLOAT{GlobalDefaults::SPECULAR_ANGLE});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::GLASS_OPACITY, Config::FLOAT{GlobalDefaults::GLASS_OPACITY});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::EDGE_THICKNESS, Config::FLOAT{GlobalDefaults::EDGE_THICKNESS});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::EDGE_THICKNESS_PX, Config::FLOAT{GlobalDefaults::EDGE_THICKNESS_PX});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::EDGE_HEIGHT, Config::FLOAT{GlobalDefaults::EDGE_HEIGHT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::FRESNEL_REFLECTION, Config::FLOAT{GlobalDefaults::FRESNEL_REFLECTION});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::TINT_COLOR, Config::INTEGER{GlobalDefaults::TINT_COLOR});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LENS_DISTORTION, Config::FLOAT{GlobalDefaults::LENS_DISTORTION});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::BRIGHTNESS, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::CONTRAST, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::SATURATION, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::VIBRANCY, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::VIBRANCY_DARKNESS, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::ADAPTIVE_DIM, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::ADAPTIVE_BOOST, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::REFRACTION_FLOW, Config::FLOAT{GlobalDefaults::REFRACTION_FLOW});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::REFRACTION_SPREAD, Config::FLOAT{GlobalDefaults::REFRACTION_SPREAD});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::FRESNEL_TINT, Config::FLOAT{GlobalDefaults::FRESNEL_TINT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::BEVEL_STRENGTH, Config::FLOAT{GlobalDefaults::BEVEL_STRENGTH});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::BEVEL_SIZE, Config::FLOAT{GlobalDefaults::BEVEL_SIZE});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::FRESNEL_COLOR, Config::INTEGER{GlobalDefaults::FRESNEL_COLOR});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::BEVEL_COLOR, Config::INTEGER{GlobalDefaults::BEVEL_COLOR});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::BEVEL_TINT, Config::FLOAT{GlobalDefaults::BEVEL_TINT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::BEVEL_ANGLE, Config::FLOAT{GlobalDefaults::BEVEL_ANGLE});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::BEVEL_SHADOW, Config::FLOAT{GlobalDefaults::BEVEL_SHADOW});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::SELF_SAMPLE, Config::FLOAT{GlobalDefaults::SELF_SAMPLE});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::XRAY, Config::INTEGER{GlobalDefaults::XRAY});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::FOCUS_LIGHT, Config::FLOAT{GlobalDefaults::FOCUS_LIGHT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::FOCUS_LIGHT_COLOR, Config::INTEGER{GlobalDefaults::FOCUS_LIGHT_COLOR});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::FROST, Config::FLOAT{GlobalDefaults::FROST});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::FROST_BLUR, Config::FLOAT{GlobalDefaults::FROST_BLUR});
-
-    // Dark theme overrides — all sentinel (inherit from global)
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_BLUR_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::DARK_BLUR_ITERATIONS, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_NOISE_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_REFRACTION_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_CHROMATIC_ABERRATION, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_FRESNEL_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_SPECULAR_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_SPECULAR_ANGLE, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_GLASS_OPACITY, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_EDGE_THICKNESS, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_EDGE_THICKNESS_PX, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_EDGE_HEIGHT, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_FRESNEL_REFLECTION, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::DARK_TINT_COLOR, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_LENS_DISTORTION, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_BRIGHTNESS, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_CONTRAST, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_SATURATION, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_VIBRANCY, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_VIBRANCY_DARKNESS, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_ADAPTIVE_DIM, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_ADAPTIVE_BOOST, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_REFRACTION_FLOW, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_REFRACTION_SPREAD, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_FRESNEL_TINT, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_BEVEL_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_BEVEL_SIZE, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::DARK_FRESNEL_COLOR, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::DARK_BEVEL_COLOR, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_BEVEL_TINT, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_BEVEL_ANGLE, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_BEVEL_SHADOW, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_SELF_SAMPLE, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::DARK_XRAY, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_FOCUS_LIGHT, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::DARK_FOCUS_LIGHT_COLOR, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_FROST, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_FROST_BLUR, Config::FLOAT{SENTINEL_FLOAT});
-
-    // Light theme overrides — all sentinel (inherit from global)
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_BLUR_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::LIGHT_BLUR_ITERATIONS, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_NOISE_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_REFRACTION_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_CHROMATIC_ABERRATION, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_FRESNEL_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_SPECULAR_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_SPECULAR_ANGLE, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_GLASS_OPACITY, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_EDGE_THICKNESS, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_EDGE_THICKNESS_PX, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_EDGE_HEIGHT, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_FRESNEL_REFLECTION, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::LIGHT_TINT_COLOR, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_LENS_DISTORTION, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_BRIGHTNESS, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_CONTRAST, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_SATURATION, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_VIBRANCY, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_VIBRANCY_DARKNESS, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_ADAPTIVE_DIM, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_ADAPTIVE_BOOST, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_REFRACTION_FLOW, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_REFRACTION_SPREAD, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_FRESNEL_TINT, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_BEVEL_STRENGTH, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_BEVEL_SIZE, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::LIGHT_FRESNEL_COLOR, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::LIGHT_BEVEL_COLOR, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_BEVEL_TINT, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_BEVEL_ANGLE, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_BEVEL_SHADOW, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_SELF_SAMPLE, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::LIGHT_XRAY, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_FOCUS_LIGHT, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Int>(handle, ConfigKeys::LIGHT_FOCUS_LIGHT_COLOR, Config::INTEGER{SENTINEL_INT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_FROST, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_FROST_BLUR, Config::FLOAT{SENTINEL_FLOAT});
-
-    // Lua callbacks for custom presets, layers and config.
-    HyprlandAPI::addLuaFunction(handle, "oblio_glass", "preset", handleLuaPreset);
+    // Lua callbacks
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "config", handleLuaConfig);
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "shapes", handleLuaShapes);
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "style", handleLuaStyle);
@@ -241,266 +103,29 @@ static BoolConfigPtr getBoolPtr(HANDLE /*handle*/, const char* key) {
     return {.dataptr = value.dataptr, .type = value.type};
 }
 
-static void initOverridablePointers(HANDLE handle, SOverridableConfig& layer,
-                                    const char* blurStrength, const char* blurIterations,
-                                    const char* noiseStrength,
-                                    const char* refractionStrength, const char* chromaticAberration,
-                                    const char* fresnelStrength, const char* specularStrength,
-                                    const char* specularAngle,
-                                    const char* glassOpacity, const char* edgeThickness,
-                                    const char* edgeThicknessPx,
-                                    const char* edgeHeight, const char* fresnelReflection,
-                                    const char* tintColor, const char* lensDistortion,
-                                    const char* brightness, const char* contrast,
-                                    const char* saturation, const char* vibrancy,
-                                    const char* vibrancyDarkness, const char* adaptiveDim,
-                                    const char* adaptiveBoost,
-                                    const char* refractionFlow, const char* refractionSpread,
-                                    const char* fresnelTint, const char* bevelStrength,
-                                    const char* bevelSize, const char* fresnelColor,
-                                    const char* bevelColor, const char* bevelTint,
-                                    const char* bevelAngle, const char* bevelShadow,
-                                    const char* selfSample, const char* xray,
-                                    const char* focusLight, const char* focusLightColor,
-                                    const char* frost, const char* frostBlur) {
-    layer.blurStrength        = getStaticPtr<Config::FLOAT>(handle, blurStrength);
-    layer.blurIterations      = getStaticPtr<Config::INTEGER>(handle, blurIterations);
-    layer.noiseStrength       = getStaticPtr<Config::FLOAT>(handle, noiseStrength);
-    layer.refractionStrength  = getStaticPtr<Config::FLOAT>(handle, refractionStrength);
-    layer.chromaticAberration = getStaticPtr<Config::FLOAT>(handle, chromaticAberration);
-    layer.fresnelStrength     = getStaticPtr<Config::FLOAT>(handle, fresnelStrength);
-    layer.specularStrength    = getStaticPtr<Config::FLOAT>(handle, specularStrength);
-    layer.specularAngle       = getStaticPtr<Config::FLOAT>(handle, specularAngle);
-    layer.glassOpacity        = getStaticPtr<Config::FLOAT>(handle, glassOpacity);
-    layer.edgeThickness       = getStaticPtr<Config::FLOAT>(handle, edgeThickness);
-    layer.edgeThicknessPx     = getStaticPtr<Config::FLOAT>(handle, edgeThicknessPx);
-    layer.edgeHeight          = getStaticPtr<Config::FLOAT>(handle, edgeHeight);
-    layer.fresnelReflection   = getStaticPtr<Config::FLOAT>(handle, fresnelReflection);
-    layer.tintColor           = getStaticPtr<Config::INTEGER>(handle, tintColor);
-    layer.lensDistortion      = getStaticPtr<Config::FLOAT>(handle, lensDistortion);
-    layer.brightness          = getStaticPtr<Config::FLOAT>(handle, brightness);
-    layer.contrast            = getStaticPtr<Config::FLOAT>(handle, contrast);
-    layer.saturation          = getStaticPtr<Config::FLOAT>(handle, saturation);
-    layer.vibrancy            = getStaticPtr<Config::FLOAT>(handle, vibrancy);
-    layer.vibrancyDarkness    = getStaticPtr<Config::FLOAT>(handle, vibrancyDarkness);
-    layer.adaptiveDim         = getStaticPtr<Config::FLOAT>(handle, adaptiveDim);
-    layer.adaptiveBoost       = getStaticPtr<Config::FLOAT>(handle, adaptiveBoost);
-    layer.refractionFlow      = getStaticPtr<Config::FLOAT>(handle, refractionFlow);
-    layer.refractionSpread    = getStaticPtr<Config::FLOAT>(handle, refractionSpread);
-    layer.fresnelTint         = getStaticPtr<Config::FLOAT>(handle, fresnelTint);
-    layer.bevelStrength       = getStaticPtr<Config::FLOAT>(handle, bevelStrength);
-    layer.bevelSize           = getStaticPtr<Config::FLOAT>(handle, bevelSize);
-    layer.fresnelColor        = getStaticPtr<Config::INTEGER>(handle, fresnelColor);
-    layer.bevelColor          = getStaticPtr<Config::INTEGER>(handle, bevelColor);
-    layer.bevelTint           = getStaticPtr<Config::FLOAT>(handle, bevelTint);
-    layer.bevelAngle          = getStaticPtr<Config::FLOAT>(handle, bevelAngle);
-    layer.bevelShadow         = getStaticPtr<Config::FLOAT>(handle, bevelShadow);
-    layer.selfSample          = getStaticPtr<Config::FLOAT>(handle, selfSample);
-    layer.xray                = getStaticPtr<Config::INTEGER>(handle, xray);
-    layer.focusLight          = getStaticPtr<Config::FLOAT>(handle, focusLight);
-    layer.focusLightColor     = getStaticPtr<Config::INTEGER>(handle, focusLightColor);
-    layer.frost               = getStaticPtr<Config::FLOAT>(handle, frost);
-    layer.frostBlur           = getStaticPtr<Config::FLOAT>(handle, frostBlur);
-}
-
 void initConfigPointers(HANDLE handle, SPluginConfig& config) {
     config.enabled           = getStaticPtr<Config::BOOL>(handle, ConfigKeys::ENABLED);
     config.manageWindowBlur  = getStaticPtr<Config::BOOL>(handle, ConfigKeys::MANAGE_WINDOW_BLUR);
     config.skipOpaqueWindows = getStaticPtr<Config::BOOL>(handle, ConfigKeys::SKIP_OPAQUE_WINDOWS);
     config.blurFold          = getStaticPtr<Config::BOOL>(handle, ConfigKeys::BLUR_FOLD);
-    config.xpMode            = getBoolPtr(handle, "render:xp_mode");
-    config.animationsEnabled = getBoolPtr(handle, "animations:enabled");
-    config.defaultTheme  = getStringPtr(handle, ConfigKeys::DEFAULT_THEME);
-    config.defaultPreset = getStringPtr(handle, ConfigKeys::DEFAULT_PRESET);
 
     config.debugMode   = getStringPtr(handle, ConfigKeys::DEBUG_MODE);
     config.debugTimers = getStaticPtr<Config::BOOL>(handle, ConfigKeys::DEBUG_TIMERS);
 
     config.layersEnabled           = getStaticPtr<Config::BOOL>(handle, ConfigKeys::LAYERS_ENABLED);
-    config.layersPreset            = getStringPtr(handle, ConfigKeys::LAYERS_PRESET);
     config.layersMaskThreshold     = getStaticPtr<Config::FLOAT>(handle, ConfigKeys::LAYERS_MASK_THRESHOLD);
     config.layersLiveResample      = getStaticPtr<Config::BOOL>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE);
     config.layersLiveResampleFps   = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE_FPS);
     config.layersForceLiveResample = getStaticPtr<Config::BOOL>(handle, ConfigKeys::LAYERS_FORCE_LIVE_RESAMPLE);
-    config.layersMaskMode          = getStringPtr(handle, ConfigKeys::LAYERS_MASK_MODE);
     config.layersMaskFeather       = getStaticPtr<Config::FLOAT>(handle, ConfigKeys::LAYERS_MASK_FEATHER);
 
 
     config.windowsBackgroundCache = getStaticPtr<Config::BOOL>(handle, ConfigKeys::WINDOWS_BACKGROUND_CACHE);
     config.windowsLiveResample    = getStaticPtr<Config::BOOL>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE);
     config.windowsLiveResampleFps = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE_FPS);
-
-    config.eventsGeometry = getStaticPtr<Config::BOOL>(handle, ConfigKeys::EVENTS_GEOMETRY);
-
-    initOverridablePointers(handle, config.global,
-        ConfigKeys::BLUR_STRENGTH, ConfigKeys::BLUR_ITERATIONS, ConfigKeys::NOISE_STRENGTH,
-        ConfigKeys::REFRACTION_STRENGTH, ConfigKeys::CHROMATIC_ABERRATION,
-        ConfigKeys::FRESNEL_STRENGTH, ConfigKeys::SPECULAR_STRENGTH,
-        ConfigKeys::SPECULAR_ANGLE,
-        ConfigKeys::GLASS_OPACITY, ConfigKeys::EDGE_THICKNESS,
-        ConfigKeys::EDGE_THICKNESS_PX,
-        ConfigKeys::EDGE_HEIGHT, ConfigKeys::FRESNEL_REFLECTION,
-        ConfigKeys::TINT_COLOR, ConfigKeys::LENS_DISTORTION,
-        ConfigKeys::BRIGHTNESS, ConfigKeys::CONTRAST,
-        ConfigKeys::SATURATION, ConfigKeys::VIBRANCY,
-        ConfigKeys::VIBRANCY_DARKNESS, ConfigKeys::ADAPTIVE_DIM,
-        ConfigKeys::ADAPTIVE_BOOST,
-        ConfigKeys::REFRACTION_FLOW, ConfigKeys::REFRACTION_SPREAD,
-        ConfigKeys::FRESNEL_TINT, ConfigKeys::BEVEL_STRENGTH,
-        ConfigKeys::BEVEL_SIZE, ConfigKeys::FRESNEL_COLOR,
-        ConfigKeys::BEVEL_COLOR, ConfigKeys::BEVEL_TINT,
-        ConfigKeys::BEVEL_ANGLE, ConfigKeys::BEVEL_SHADOW,
-        ConfigKeys::SELF_SAMPLE, ConfigKeys::XRAY,
-        ConfigKeys::FOCUS_LIGHT, ConfigKeys::FOCUS_LIGHT_COLOR,
-        ConfigKeys::FROST, ConfigKeys::FROST_BLUR);
-
-    initOverridablePointers(handle, config.dark,
-        ConfigKeys::DARK_BLUR_STRENGTH, ConfigKeys::DARK_BLUR_ITERATIONS, ConfigKeys::DARK_NOISE_STRENGTH,
-        ConfigKeys::DARK_REFRACTION_STRENGTH, ConfigKeys::DARK_CHROMATIC_ABERRATION,
-        ConfigKeys::DARK_FRESNEL_STRENGTH, ConfigKeys::DARK_SPECULAR_STRENGTH,
-        ConfigKeys::DARK_SPECULAR_ANGLE,
-        ConfigKeys::DARK_GLASS_OPACITY, ConfigKeys::DARK_EDGE_THICKNESS,
-        ConfigKeys::DARK_EDGE_THICKNESS_PX,
-        ConfigKeys::DARK_EDGE_HEIGHT, ConfigKeys::DARK_FRESNEL_REFLECTION,
-        ConfigKeys::DARK_TINT_COLOR, ConfigKeys::DARK_LENS_DISTORTION,
-        ConfigKeys::DARK_BRIGHTNESS, ConfigKeys::DARK_CONTRAST,
-        ConfigKeys::DARK_SATURATION, ConfigKeys::DARK_VIBRANCY,
-        ConfigKeys::DARK_VIBRANCY_DARKNESS, ConfigKeys::DARK_ADAPTIVE_DIM,
-        ConfigKeys::DARK_ADAPTIVE_BOOST,
-        ConfigKeys::DARK_REFRACTION_FLOW, ConfigKeys::DARK_REFRACTION_SPREAD,
-        ConfigKeys::DARK_FRESNEL_TINT, ConfigKeys::DARK_BEVEL_STRENGTH,
-        ConfigKeys::DARK_BEVEL_SIZE, ConfigKeys::DARK_FRESNEL_COLOR,
-        ConfigKeys::DARK_BEVEL_COLOR, ConfigKeys::DARK_BEVEL_TINT,
-        ConfigKeys::DARK_BEVEL_ANGLE, ConfigKeys::DARK_BEVEL_SHADOW,
-        ConfigKeys::DARK_SELF_SAMPLE, ConfigKeys::DARK_XRAY,
-        ConfigKeys::DARK_FOCUS_LIGHT, ConfigKeys::DARK_FOCUS_LIGHT_COLOR,
-        ConfigKeys::DARK_FROST, ConfigKeys::DARK_FROST_BLUR);
-
-    initOverridablePointers(handle, config.light,
-        ConfigKeys::LIGHT_BLUR_STRENGTH, ConfigKeys::LIGHT_BLUR_ITERATIONS, ConfigKeys::LIGHT_NOISE_STRENGTH,
-        ConfigKeys::LIGHT_REFRACTION_STRENGTH, ConfigKeys::LIGHT_CHROMATIC_ABERRATION,
-        ConfigKeys::LIGHT_FRESNEL_STRENGTH, ConfigKeys::LIGHT_SPECULAR_STRENGTH,
-        ConfigKeys::LIGHT_SPECULAR_ANGLE,
-        ConfigKeys::LIGHT_GLASS_OPACITY, ConfigKeys::LIGHT_EDGE_THICKNESS,
-        ConfigKeys::LIGHT_EDGE_THICKNESS_PX,
-        ConfigKeys::LIGHT_EDGE_HEIGHT, ConfigKeys::LIGHT_FRESNEL_REFLECTION,
-        ConfigKeys::LIGHT_TINT_COLOR, ConfigKeys::LIGHT_LENS_DISTORTION,
-        ConfigKeys::LIGHT_BRIGHTNESS, ConfigKeys::LIGHT_CONTRAST,
-        ConfigKeys::LIGHT_SATURATION, ConfigKeys::LIGHT_VIBRANCY,
-        ConfigKeys::LIGHT_VIBRANCY_DARKNESS, ConfigKeys::LIGHT_ADAPTIVE_DIM,
-        ConfigKeys::LIGHT_ADAPTIVE_BOOST,
-        ConfigKeys::LIGHT_REFRACTION_FLOW, ConfigKeys::LIGHT_REFRACTION_SPREAD,
-        ConfigKeys::LIGHT_FRESNEL_TINT, ConfigKeys::LIGHT_BEVEL_STRENGTH,
-        ConfigKeys::LIGHT_BEVEL_SIZE, ConfigKeys::LIGHT_FRESNEL_COLOR,
-        ConfigKeys::LIGHT_BEVEL_COLOR, ConfigKeys::LIGHT_BEVEL_TINT,
-        ConfigKeys::LIGHT_BEVEL_ANGLE, ConfigKeys::LIGHT_BEVEL_SHADOW,
-        ConfigKeys::LIGHT_SELF_SAMPLE, ConfigKeys::LIGHT_XRAY,
-        ConfigKeys::LIGHT_FOCUS_LIGHT, ConfigKeys::LIGHT_FOCUS_LIGHT_COLOR,
-        ConfigKeys::LIGHT_FROST, ConfigKeys::LIGHT_FROST_BLUR);
 }
 
-// ── Preset values ────────────────────────────────────────────────────────────
-
-// Presets built during config parse, swapped into g_pGlobalState on configReloaded
-static std::unordered_map<std::string, SCustomPreset> s_pendingPresets;
-
-static float* presetFloatField(SPresetValues& values, std::string_view key) {
-    if (key == "blur_strength")        return &values.blurStrength;
-    if (key == "noise_strength")       return &values.noiseStrength;
-    if (key == "refraction_strength")  return &values.refractionStrength;
-    if (key == "chromatic_aberration") return &values.chromaticAberration;
-    if (key == "fresnel_strength")     return &values.fresnelStrength;
-    if (key == "specular_strength")    return &values.specularStrength;
-    if (key == "specular_angle")       return &values.specularAngle;
-    if (key == "glass_opacity")        return &values.glassOpacity;
-    if (key == "edge_thickness")       return &values.edgeThickness;
-    if (key == "edge_thickness_px")    return &values.edgeThicknessPx;
-    if (key == "edge_height")          return &values.edgeHeight;
-    if (key == "fresnel_reflection")   return &values.fresnelReflection;
-    if (key == "lens_distortion")      return &values.lensDistortion;
-    if (key == "brightness")           return &values.brightness;
-    if (key == "contrast")             return &values.contrast;
-    if (key == "saturation")           return &values.saturation;
-    if (key == "vibrancy")             return &values.vibrancy;
-    if (key == "vibrancy_darkness")    return &values.vibrancyDarkness;
-    if (key == "adaptive_dim")         return &values.adaptiveDim;
-    if (key == "adaptive_boost")       return &values.adaptiveBoost;
-    if (key == "refraction_flow")      return &values.refractionFlow;
-    if (key == "refraction_spread")    return &values.refractionSpread;
-    if (key == "fresnel_tint")         return &values.fresnelTint;
-    if (key == "bevel_strength")       return &values.bevelStrength;
-    if (key == "bevel_size")           return &values.bevelSize;
-    if (key == "bevel_tint")           return &values.bevelTint;
-    if (key == "bevel_angle")          return &values.bevelAngle;
-    if (key == "bevel_shadow")         return &values.bevelShadow;
-    if (key == "self_sample")          return &values.selfSample;
-    if (key == "focus_light")          return &values.focusLight;
-    if (key == "frost")                return &values.frost;
-    if (key == "frost_blur")           return &values.frostBlur;
-    if (key == "refraction_mode")      return &values.refractionMode;
-    if (key == "refraction_falloff")   return &values.refractionFalloff;
-    if (key == "refraction_corner_radius") return &values.refractionCornerRadius;
-    if (key == "pointer_glow")         return &values.pointerGlow;
-    return nullptr;
-}
-
-static int64_t* presetIntField(SPresetValues& values, std::string_view key) {
-    if (key == "blur_iterations") return &values.blurIterations;
-    if (key == "tint_color")      return &values.tintColor;
-    if (key == "fresnel_color")   return &values.fresnelColor;
-    if (key == "bevel_color")     return &values.bevelColor;
-    if (key == "xray")            return &values.xray;
-    if (key == "focus_light_color") return &values.focusLightColor;
-    return nullptr;
-}
-
-static void mergePresetValues(SPresetValues& target, const SPresetValues& overrides) {
-    auto mergeFloat = [](float& dst, float src) { if (src >= 0.0f) dst = src; };
-    auto mergeInt   = [](int64_t& dst, int64_t src) { if (src >= 0) dst = src; };
-
-    mergeFloat(target.blurStrength, overrides.blurStrength);
-    mergeFloat(target.refractionMode, overrides.refractionMode);
-    mergeFloat(target.refractionFalloff, overrides.refractionFalloff);
-    mergeFloat(target.refractionCornerRadius, overrides.refractionCornerRadius);
-    mergeFloat(target.pointerGlow, overrides.pointerGlow);
-    mergeInt(target.blurIterations, overrides.blurIterations);
-    mergeFloat(target.noiseStrength, overrides.noiseStrength);
-    mergeFloat(target.refractionStrength, overrides.refractionStrength);
-    mergeFloat(target.chromaticAberration, overrides.chromaticAberration);
-    mergeFloat(target.fresnelStrength, overrides.fresnelStrength);
-    mergeFloat(target.specularStrength, overrides.specularStrength);
-    mergeFloat(target.specularAngle, overrides.specularAngle);
-    mergeFloat(target.glassOpacity, overrides.glassOpacity);
-    mergeFloat(target.edgeThickness, overrides.edgeThickness);
-    mergeFloat(target.edgeThicknessPx, overrides.edgeThicknessPx);
-    mergeFloat(target.edgeHeight, overrides.edgeHeight);
-    mergeFloat(target.fresnelReflection, overrides.fresnelReflection);
-    mergeInt(target.tintColor, overrides.tintColor);
-    mergeFloat(target.lensDistortion, overrides.lensDistortion);
-    mergeFloat(target.brightness, overrides.brightness);
-    mergeFloat(target.contrast, overrides.contrast);
-    mergeFloat(target.saturation, overrides.saturation);
-    mergeFloat(target.vibrancy, overrides.vibrancy);
-    mergeFloat(target.vibrancyDarkness, overrides.vibrancyDarkness);
-    mergeFloat(target.adaptiveDim, overrides.adaptiveDim);
-    mergeFloat(target.adaptiveBoost, overrides.adaptiveBoost);
-    mergeFloat(target.refractionFlow, overrides.refractionFlow);
-    mergeFloat(target.refractionSpread, overrides.refractionSpread);
-    mergeFloat(target.fresnelTint, overrides.fresnelTint);
-    mergeFloat(target.bevelStrength, overrides.bevelStrength);
-    mergeFloat(target.bevelSize, overrides.bevelSize);
-    mergeInt(target.fresnelColor, overrides.fresnelColor);
-    mergeInt(target.bevelColor, overrides.bevelColor);
-    mergeFloat(target.bevelTint, overrides.bevelTint);
-    mergeFloat(target.bevelAngle, overrides.bevelAngle);
-    mergeFloat(target.bevelShadow, overrides.bevelShadow);
-    mergeFloat(target.selfSample, overrides.selfSample);
-    mergeInt(target.xray, overrides.xray);
-    mergeFloat(target.focusLight, overrides.focusLight);
-    mergeInt(target.focusLightColor, overrides.focusLightColor);
-    mergeFloat(target.frost, overrides.frost);
-    mergeFloat(target.frostBlur, overrides.frostBlur);
-}
+// ── Styles ───────────────────────────────────────────────────────────────────
 
 // Set by every oblio_glass.* call, cleared before each reload.
 static bool s_oblioGlassCalledThisReload = false;
@@ -513,33 +138,20 @@ static bool keepCommittedState() {
     return !s_oblioGlassCalledThisReload && !Config::mgr()->configVerifPassed();
 }
 
-static void clearPendingPresets() {
-    s_pendingPresets.clear();
-}
-
-void commitPendingPresets() {
+void commitPendingStyles() {
     if (!g_pGlobalState) return;
-
-    // customPresets always holds the built-ins once committed; empty means nothing to keep yet
-    if (!g_pGlobalState->customPresets.empty() && keepCommittedState())
+    auto& state = *g_pGlobalState;
+    if (keepCommittedState())
         return;
-
-    // Start with built-in presets, then merge user-defined overrides (non-sentinel fields win)
-    auto merged = BuiltInPresets::getAll();
-    for (auto& [name, userPreset] : s_pendingPresets) {
-        if (auto it = merged.find(name); it != merged.end()) {
-            if (!userPreset.inherits.empty())
-                it->second.inherits = userPreset.inherits;
-            mergePresetValues(it->second.shared, userPreset.shared);
-            mergePresetValues(it->second.dark, userPreset.dark);
-            mergePresetValues(it->second.light, userPreset.light);
-        } else {
-            merged[name] = std::move(userPreset);
+    if (state.styles != state.pendingStyles) {
+        state.styles = std::move(state.pendingStyles);
+        state.stylesEpoch++;
+        for (const auto& monitor : State::monitorState()->monitors()) {
+            state.bumpSceneGeneration(monitor);
+            g_pHyprRenderer->damageMonitor(monitor);
         }
     }
-
-    g_pGlobalState->customPresets = std::move(merged);
-    s_pendingPresets.clear();
+    state.pendingStyles.clear();
 }
 
 // ── Lua config handler ──────────────────────────────────────────────────────
@@ -684,103 +296,90 @@ static std::optional<double> luaFiniteNumber(lua_State* L, int index) {
     return std::nullopt;
 }
 
-// Booleans read as 0/1, so a flag like xray takes `true` as oblio_glass.config() does.
-static std::optional<double> luaPresetValue(lua_State* L, int index) {
-    if (lua_isboolean(L, index))
-        return lua_toboolean(L, index) ? 1.0 : 0.0;
-    return luaFiniteNumber(L, index);
-}
-
-// Stack: the key (a string) at -2 and its value at -1. scope names the table in the messages.
-static void readPresetField(lua_State* L, SPresetValues& values, const std::string& scope) {
+// og.style(name, { field = value, ..., dark = { ... }, light = { ... } }): a complete look, applied at
+// once. Fields it leaves out keep DEFAULT_STYLE's value; a negative one counts as left out. The
+// shell resolves the theme itself and sends the same `dark` and `light`: `dark` is applied over the
+// rest, `light` and `inherits` are read and ignored. settings.lua declares the styles again, so a
+// reload keeps them; a restyle that changes nothing invalidates nothing.
+static void readStyleField(lua_State* L, SStyle& style, const std::string& scope) {
     const std::string_view key = lua_tostring(L, -2);
-
-    float*   floatField = presetFloatField(values, key);
-    int64_t* intField   = floatField ? nullptr : presetIntField(values, key);
-    if (!floatField && !intField) {
-        reportLuaError(L, "preset", std::format("unknown setting '{}' in '{}'", key, scope));
-        return;
-    }
-
-    const auto value = luaPresetValue(L, -1);
+    const auto             value = luaFiniteNumber(L, -1);
     if (!value) {
-        reportLuaError(L, "preset", std::format("'{}' in '{}' expects a number or true/false", key, scope));
+        reportLuaError(L, "style", std::format("'{}' in '{}' expects a number", key, scope));
         return;
     }
-
-    if (floatField)
-        *floatField = static_cast<float>(*value);
-    else
-        *intField = static_cast<int64_t>(std::clamp(*value, -9.0e18, 9.0e18)); // keeps the cast defined
+    if (*value < 0.0)
+        return;
+    SStyle probe = style;
+    if (!setStyleField(probe, key, *value)) {
+        reportLuaError(L, "style", std::format("unknown setting '{}' in '{}'", key, scope));
+        return;
+    }
+    style = probe;
 }
 
-static void readPresetValuesFromTable(lua_State* L, int tableIdx, SPresetValues& values, const std::string& scope) {
+static void readStyleTable(lua_State* L, int tableIdx, SStyle& style, const std::string& scope) {
     lua_pushnil(L);
     while (lua_next(L, tableIdx) != 0) {
         if (lua_type(L, -2) == LUA_TSTRING)
-            readPresetField(L, values, scope);
+            readStyleField(L, style, scope);
         else
-            reportLuaError(L, "preset", std::format("ignoring non-string key in '{}'", scope));
+            reportLuaError(L, "style", std::format("ignoring non-string key in '{}'", scope));
         lua_pop(L, 1);
     }
 }
 
-// preset("clear", { glass_opacity = 0.8, dark = { brightness = 0.7 }, ... })
-static int handleLuaPreset(lua_State* L) {
+static int handleLuaStyle(lua_State* L) {
     s_oblioGlassCalledThisReload = true;
 
-    // reported, not raised: a Lua error here would abort the rest of the user's config
     if (lua_gettop(L) != 2 || !lua_isstring(L, 1) || !lua_istable(L, 2)) {
-        reportLuaError(L, "preset", "expected a name and a table of settings: hg.preset(\"name\", { glass_opacity = 0.8 })");
+        reportLuaError(L, "style", "expected a name and a table of settings: og.style(\"name\", { blur_strength = 1 })");
         return 0;
     }
 
-    const std::string baseName = stripDynamicTagMarker(lua_tostring(L, 1));
-    auto&             preset   = s_pendingPresets[baseName];
-    preset.name                = baseName;
+    const std::string name = stripDynamicTagMarker(lua_tostring(L, 1));
+    SStyle            style;
 
     lua_pushnil(L);
     while (lua_next(L, 2) != 0) {
         if (lua_type(L, -2) != LUA_TSTRING) {
-            reportLuaError(L, "preset", std::format("ignoring non-string key in '{}'", baseName));
+            reportLuaError(L, "style", std::format("ignoring non-string key in '{}'", name));
         } else {
             const std::string_view key = lua_tostring(L, -2);
-
             if (key == "inherits") {
-                if (lua_type(L, -1) == LUA_TSTRING)
-                    preset.inherits = stripDynamicTagMarker(lua_tostring(L, -1));
-                else
-                    reportLuaError(L, "preset", std::format("'inherits' in '{}' expects a preset name", baseName));
+                if (lua_type(L, -1) != LUA_TSTRING)
+                    reportLuaError(L, "style", std::format("'inherits' in '{}' expects a name", name));
             } else if (key == "dark" || key == "light") {
-                if (lua_istable(L, -1))
-                    readPresetValuesFromTable(L, lua_gettop(L), key == "dark" ? preset.dark : preset.light, std::format("{}.{}", baseName, key));
-                else
-                    reportLuaError(L, "preset", std::format("'{}' in '{}' expects a table", key, baseName));
+                if (!lua_istable(L, -1))
+                    reportLuaError(L, "style", std::format("'{}' in '{}' expects a table", key, name));
             } else {
-                readPresetField(L, preset.shared, baseName);
+                readStyleField(L, style, name);
             }
         }
         lua_pop(L, 1);
     }
-    return 0;
-}
+    lua_getfield(L, 2, "dark");
+    if (lua_istable(L, -1))
+        readStyleTable(L, lua_gettop(L), style, name + ".dark");
+    lua_pop(L, 1);
 
-// og.style(name, { ...preset settings }): a preset like og.preset, also applied at once (og.preset
-// waits for the next config reload). Oblio's styles use it, so a change in Settings shows live;
-// settings.lua declares them again, so a reload keeps them.
-static int handleLuaStyle(lua_State* L) {
-    // a style replaces its preset whole: a field it no longer sets goes back to its default
-    if (lua_gettop(L) >= 1 && lua_isstring(L, 1))
-        s_pendingPresets.erase(stripDynamicTagMarker(lua_tostring(L, 1)));
-    handleLuaPreset(L);
-    if (lua_gettop(L) < 1 || !lua_isstring(L, 1) || !g_pGlobalState || g_pGlobalState->customPresets.empty())
+    if (!g_pGlobalState)
         return 0;
-    const std::string name = stripDynamicTagMarker(lua_tostring(L, 1));
-    if (const auto it = s_pendingPresets.find(name); it != s_pendingPresets.end())
-        g_pGlobalState->customPresets[name] = it->second;
+    auto& state = *g_pGlobalState;
+    state.pendingStyles.insert_or_assign(name, style);
+
+    const auto it = state.styles.find(name);
+    if (it != state.styles.end() && it->second == style)
+        return 0;
+    if (it != state.styles.end())
+        it->second = style; // handles point at it: they see the new values
+    else {
+        state.styles.emplace(name, style);
+        state.stylesEpoch++;
+    }
     // cached samples were blurred with the old settings: take new ones
     for (const auto& monitor : State::monitorState()->monitors()) {
-        g_pGlobalState->bumpSceneGeneration(monitor);
+        state.bumpSceneGeneration(monitor);
         g_pHyprRenderer->damageMonitor(monitor);
     }
     return 0;
@@ -840,16 +439,19 @@ static int handleLuaShapes(lua_State* L) {
     if (!g_pGlobalState)
         return 0;
     const std::string monitorName = lua_gettop(L) >= 4 && lua_isstring(L, 4) ? lua_tostring(L, 4) : "";
-    const std::string key         = shapesKey(ns, monitorName);
-    const bool        any = !shapes.empty();
-    if (any)
-        g_pGlobalState->layerShapes[key] = std::move(shapes);
-    else
-        g_pGlobalState->layerShapes.erase(key);
-    if (any && lua_gettop(L) >= 3 && lua_isstring(L, 3))
-        g_pGlobalState->layerShapeStyle[key] = lua_tostring(L, 3);
-    else
-        g_pGlobalState->layerShapeStyle.erase(key);
+    auto&             byMonitor   = g_pGlobalState->layerShapes;
+    if (!shapes.empty()) {
+        auto& entry  = byMonitor[ns][monitorName];
+        entry.shapes = std::move(shapes);
+        if (lua_gettop(L) >= 3 && lua_isstring(L, 3))
+            entry.style = lua_tostring(L, 3);
+        else
+            entry.style.clear();
+    } else if (const auto it = byMonitor.find(ns); it != byMonitor.end()) {
+        it->second.erase(monitorName);
+        if (it->second.empty())
+            byMonitor.erase(it);
+    }
 
     // repaint only the layers these shapes belong to (they come every frame while the shell
     // animates); a layer drawn with glass for the first time has no state yet: whole monitors then
@@ -872,7 +474,8 @@ static int handleLuaShapes(lua_State* L) {
 }
 
 void beginConfigReload() {
-    clearPendingPresets();
+    if (g_pGlobalState)
+        g_pGlobalState->pendingStyles.clear();
     s_oblioGlassCalledThisReload = false;
 }
 
@@ -880,24 +483,6 @@ void validateConfig() {
     if (!g_pGlobalState) return;
 
     const auto& config = g_pGlobalState->config;
-
-    const auto theme = readStringConfig(config.defaultTheme);
-    if (theme != "dark" && theme != "light") {
-        HyprlandAPI::addNotificationV2(PHANDLE, {
-            {"text", std::string("[oblio_glass] Invalid default_theme '") + std::string(theme) + "', expected 'dark' or 'light'. Falling back to 'dark'."},
-            {"time", (uint64_t)5000},
-            {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
-        });
-    }
-
-    const auto maskMode = readStringConfig(config.layersMaskMode);
-    if (!parseLayerMaskMode(maskMode)) {
-        HyprlandAPI::addNotificationV2(PHANDLE, {
-            {"text", std::string("[oblio_glass] Invalid layers.mask_mode '") + std::string(maskMode) + "', expected 'auto', 'alpha', 'region' or 'contour'. Falling back to 'auto'."},
-            {"time", (uint64_t)5000},
-            {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
-        });
-    }
 
     const auto debugMode = readStringConfig(config.debugMode);
     if (!parseDebugMode(debugMode)) {
@@ -907,134 +492,4 @@ void validateConfig() {
             {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
         });
     }
-
-    const auto preset = readStringConfig(config.defaultPreset);
-    if (!preset.empty() && preset != "default") {
-        const auto& presets = g_pGlobalState->customPresets;
-        if (presets.find(std::string(preset)) == presets.end()) {
-            HyprlandAPI::addNotificationV2(PHANDLE, {
-                {"text", std::string("[oblio_glass] Unknown default_preset '") + std::string(preset) + "'. Using 'default' resolution chain."},
-                {"time", (uint64_t)5000},
-                {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
-            });
-        }
-    }
-}
-
-// ── Preset-aware resolution ──────────────────────────────────────────────────
-
-static float resolvePresetFloatImpl(
-    const std::string& presetName, bool isDark,
-    float SPresetValues::* presetField,
-    Config::FLOAT* const* SOverridableConfig::* configField,
-    const SPluginConfig& config,
-    const std::unordered_map<std::string, SCustomPreset>& customPresets,
-    float hardcodedDefault, int depth
-) {
-    if (depth < MAX_PRESET_INHERITANCE_DEPTH) {
-        if (auto it = customPresets.find(presetName); it != customPresets.end()) {
-            const auto& preset = it->second;
-
-            const auto& themeVariant = isDark ? preset.dark : preset.light;
-            if (themeVariant.*presetField >= 0.0f) return themeVariant.*presetField;
-
-            if (preset.shared.*presetField >= 0.0f) return preset.shared.*presetField;
-
-            if (!preset.inherits.empty())
-                return resolvePresetFloatImpl(preset.inherits, isDark, presetField, configField,
-                                             config, customPresets, hardcodedDefault, depth + 1);
-        }
-    }
-
-    // Built-in theme override
-    const auto& themeConfig = isDark ? config.dark : config.light;
-    if (auto ptr = themeConfig.*configField; ptr && *ptr) {
-        const float themeValue = static_cast<float>(**ptr);
-        if (themeValue >= 0.0f) return themeValue;
-    }
-
-    // Global
-    if (auto ptr = config.global.*configField; ptr && *ptr) {
-        const float globalValue = static_cast<float>(**ptr);
-        if (globalValue >= 0.0f) return globalValue;
-    }
-
-    return hardcodedDefault;
-}
-
-float resolvePresetOnlyFloat(const SResolveContext& context, float SPresetValues::* presetField, float hardcodedDefault) {
-    std::string name = context.presetName;
-    for (int depth = 0; depth < MAX_PRESET_INHERITANCE_DEPTH; depth++) {
-        const auto it = context.customPresets.find(name);
-        if (it == context.customPresets.end())
-            break;
-        const auto& preset = it->second;
-        if (const float v = (context.isDark ? preset.dark : preset.light).*presetField; v >= 0.0f)
-            return v;
-        if (preset.shared.*presetField >= 0.0f)
-            return preset.shared.*presetField;
-        if (preset.inherits.empty())
-            break;
-        name = preset.inherits;
-    }
-    return hardcodedDefault;
-}
-
-float resolvePresetFloat(
-    const SResolveContext& context,
-    float SPresetValues::* presetField,
-    Config::FLOAT* const* SOverridableConfig::* configField,
-    float hardcodedDefault
-) {
-    return resolvePresetFloatImpl(context.presetName, context.isDark, presetField, configField,
-                                 context.config, context.customPresets, hardcodedDefault, 0);
-}
-
-static int64_t resolvePresetIntImpl(
-    const std::string& presetName, bool isDark,
-    int64_t SPresetValues::* presetField,
-    Config::INTEGER* const* SOverridableConfig::* configField,
-    const SPluginConfig& config,
-    const std::unordered_map<std::string, SCustomPreset>& customPresets,
-    int64_t hardcodedDefault, int depth
-) {
-    if (depth < MAX_PRESET_INHERITANCE_DEPTH) {
-        if (auto it = customPresets.find(presetName); it != customPresets.end()) {
-            const auto& preset = it->second;
-
-            const auto& themeVariant = isDark ? preset.dark : preset.light;
-            if (themeVariant.*presetField >= 0) return themeVariant.*presetField;
-
-            if (preset.shared.*presetField >= 0) return preset.shared.*presetField;
-
-            if (!preset.inherits.empty())
-                return resolvePresetIntImpl(preset.inherits, isDark, presetField, configField,
-                                           config, customPresets, hardcodedDefault, depth + 1);
-        }
-    }
-
-    // Built-in theme override
-    const auto& themeConfig = isDark ? config.dark : config.light;
-    if (auto ptr = themeConfig.*configField; ptr && *ptr) {
-        const int64_t themeValue = **ptr;
-        if (themeValue >= 0) return themeValue;
-    }
-
-    // Global
-    if (auto ptr = config.global.*configField; ptr && *ptr) {
-        const int64_t globalValue = **ptr;
-        if (globalValue >= 0) return globalValue;
-    }
-
-    return hardcodedDefault;
-}
-
-int64_t resolvePresetInt(
-    const SResolveContext& context,
-    int64_t SPresetValues::* presetField,
-    Config::INTEGER* const* SOverridableConfig::* configField,
-    int64_t hardcodedDefault
-) {
-    return resolvePresetIntImpl(context.presetName, context.isDark, presetField, configField,
-                                context.config, context.customPresets, hardcodedDefault, 0);
 }

@@ -69,7 +69,7 @@ struct SBlurPlan {
     float radius;
     int   iterations;
 };
-[[nodiscard]] SBlurPlan planBlur(const SResolveContext& context) noexcept;
+[[nodiscard]] SBlurPlan planBlur(const SStyle& style, bool fold) noexcept;
 
 // Above half the smaller side the bezel already covers the whole glass, so a larger
 // edge_thickness_px could only flatten the centre's falloff further.
@@ -209,7 +209,7 @@ void applyGlassEffect(Render::CRenderContext& ctx,
                        SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFramebuffer> targetFramebuffer,
                        const CBox& box,
                        float alpha, const std::array<float, 4>& radii, float roundingPower,
-                       const SSampleMap& sampleMap, const SResolveContext& resolveContext,
+                       const SSampleMap& sampleMap, const SStyle& style,
                        const SMaskInfo* mask = nullptr);
 
 } // namespace GlassRenderer

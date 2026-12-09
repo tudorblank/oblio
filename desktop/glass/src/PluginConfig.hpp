@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Style.hpp"
+
 #include <array>
 
 #include <hyprland/src/config/shared/Types.hpp>
@@ -9,9 +11,9 @@
 #include <string_view>
 #include <typeinfo>
 #include <unordered_map>
+#include <vector>
 
-// Window tags for theme and preset selection
-inline constexpr std::string_view TAG_THEME_PREFIX  = "oblio_glass_theme_";
+// Window tag naming the style a window's glass is drawn in
 inline constexpr std::string_view TAG_PRESET_PREFIX = "oblio_glass_preset_";
 
 // Window tags for per-window enable/disable. Override the global `enabled` setting.
@@ -29,19 +31,6 @@ inline std::string stripDynamicTagMarker(std::string_view tag) {
     return std::string(tag);
 }
 
-// Sentinel: "not set by user, inherit from parent layer"
-inline constexpr Config::FLOAT   SENTINEL_FLOAT = -1.0;
-inline constexpr Config::INTEGER SENTINEL_INT   = -1;
-
-inline constexpr int MAX_PRESET_INHERITANCE_DEPTH = 8;
-
-// Layer glass masking strategy: how oblio_glass decides which pixels of a layer
-// surface get the glass effect.
-enum class ELayerMaskMode { AUTO, ALPHA, REGION, CONTOUR };
-
-// Parses "auto"/"alpha"/"region"/"contour"; nullopt for anything else.
-[[nodiscard]] std::optional<ELayerMaskMode> parseLayerMaskMode(std::string_view value);
-
 // A glass shape the shell sends for its layer (og.shapes): layer-local logical px; radii top-left,
 // top-right, bottom-right, bottom-left, a negative one a capsule's.
 struct SGlassShape {
@@ -51,10 +40,11 @@ struct SGlassShape {
     float                strength = 1.0f; // materialized 0..1: lensing and presence ramp in together
 };
 
-// og.shapes key: "ns" for every monitor, "ns@monitor" for one
-inline std::string shapesKey(const std::string& ns, const std::string& monitor) {
-    return monitor.empty() ? ns : ns + "@" + monitor;
-}
+// What og.shapes gave a layer on one monitor: its shapes and the style they are drawn in.
+struct SLayerShapes {
+    std::vector<SGlassShape> shapes;
+    std::string              style;
+};
 
 
 // Instrumentation mode (plugin:oblio_glass:debug:mode). Isolates the render-pass
@@ -72,258 +62,24 @@ enum class EDebugMode { OFF, HINTS_ONLY, GL_WORK_ONLY };
 [[nodiscard]] EDebugMode currentDebugMode();
 
 namespace ConfigKeys {
-
-// Global-only
 inline constexpr auto ENABLED             = "plugin:oblio_glass:enabled";
-inline constexpr auto DEFAULT_THEME       = "plugin:oblio_glass:default_theme";
-inline constexpr auto DEFAULT_PRESET      = "plugin:oblio_glass:default_preset";
 inline constexpr auto MANAGE_WINDOW_BLUR  = "plugin:oblio_glass:manage_window_blur";
 inline constexpr auto SKIP_OPAQUE_WINDOWS = "plugin:oblio_glass:skip_opaque_windows";
 inline constexpr auto BLUR_FOLD           = "plugin:oblio_glass:blur_fold";
-
-// Performance diagnostics
 inline constexpr auto DEBUG_MODE   = "plugin:oblio_glass:debug:mode";
 inline constexpr auto DEBUG_TIMERS = "plugin:oblio_glass:debug:timers";
-
-// Overridable — global level
-inline constexpr auto BLUR_STRENGTH        = "plugin:oblio_glass:blur_strength";
-inline constexpr auto BLUR_ITERATIONS      = "plugin:oblio_glass:blur_iterations";
-inline constexpr auto NOISE_STRENGTH       = "plugin:oblio_glass:noise_strength";
-inline constexpr auto REFRACTION_STRENGTH  = "plugin:oblio_glass:refraction_strength";
-inline constexpr auto CHROMATIC_ABERRATION = "plugin:oblio_glass:chromatic_aberration";
-inline constexpr auto FRESNEL_STRENGTH     = "plugin:oblio_glass:fresnel_strength";
-inline constexpr auto SPECULAR_STRENGTH    = "plugin:oblio_glass:specular_strength";
-inline constexpr auto SPECULAR_ANGLE       = "plugin:oblio_glass:specular_angle";
-inline constexpr auto GLASS_OPACITY        = "plugin:oblio_glass:glass_opacity";
-inline constexpr auto EDGE_THICKNESS       = "plugin:oblio_glass:edge_thickness";
-inline constexpr auto EDGE_THICKNESS_PX    = "plugin:oblio_glass:edge_thickness_px";
-inline constexpr auto EDGE_HEIGHT          = "plugin:oblio_glass:edge_height";
-inline constexpr auto FRESNEL_REFLECTION   = "plugin:oblio_glass:fresnel_reflection";
-inline constexpr auto TINT_COLOR           = "plugin:oblio_glass:tint_color";
-inline constexpr auto LENS_DISTORTION      = "plugin:oblio_glass:lens_distortion";
-inline constexpr auto BRIGHTNESS           = "plugin:oblio_glass:brightness";
-inline constexpr auto CONTRAST             = "plugin:oblio_glass:contrast";
-inline constexpr auto SATURATION           = "plugin:oblio_glass:saturation";
-inline constexpr auto VIBRANCY             = "plugin:oblio_glass:vibrancy";
-inline constexpr auto VIBRANCY_DARKNESS    = "plugin:oblio_glass:vibrancy_darkness";
-inline constexpr auto ADAPTIVE_DIM          = "plugin:oblio_glass:adaptive_dim";
-inline constexpr auto ADAPTIVE_BOOST        = "plugin:oblio_glass:adaptive_boost";
-inline constexpr auto REFRACTION_FLOW       = "plugin:oblio_glass:refraction_flow";
-inline constexpr auto REFRACTION_SPREAD     = "plugin:oblio_glass:refraction_spread";
-inline constexpr auto FRESNEL_TINT          = "plugin:oblio_glass:fresnel_tint";
-inline constexpr auto BEVEL_STRENGTH        = "plugin:oblio_glass:bevel_strength";
-inline constexpr auto BEVEL_SIZE            = "plugin:oblio_glass:bevel_size";
-inline constexpr auto FRESNEL_COLOR         = "plugin:oblio_glass:fresnel_color";
-inline constexpr auto BEVEL_COLOR           = "plugin:oblio_glass:bevel_color";
-inline constexpr auto BEVEL_TINT            = "plugin:oblio_glass:bevel_tint";
-inline constexpr auto BEVEL_ANGLE           = "plugin:oblio_glass:bevel_angle";
-inline constexpr auto BEVEL_SHADOW          = "plugin:oblio_glass:bevel_shadow";
-inline constexpr auto SELF_SAMPLE           = "plugin:oblio_glass:self_sample";
-inline constexpr auto XRAY                  = "plugin:oblio_glass:xray";
-inline constexpr auto FOCUS_LIGHT           = "plugin:oblio_glass:focus_light";
-inline constexpr auto FOCUS_LIGHT_COLOR     = "plugin:oblio_glass:focus_light_color";
-inline constexpr auto FROST                 = "plugin:oblio_glass:frost";
-inline constexpr auto FROST_BLUR            = "plugin:oblio_glass:frost_blur";
-
-// Layer surface support
 inline constexpr auto LAYERS_ENABLED            = "plugin:oblio_glass:layers:enabled";
-inline constexpr auto LAYERS_PRESET             = "plugin:oblio_glass:layers:preset";
 inline constexpr auto LAYERS_MASK_THRESHOLD             = "plugin:oblio_glass:layers:mask_threshold";
 inline constexpr auto LAYERS_LIVE_RESAMPLE              = "plugin:oblio_glass:layers:live_resample";
 inline constexpr auto LAYERS_LIVE_RESAMPLE_FPS          = "plugin:oblio_glass:layers:live_resample_fps";
 inline constexpr auto LAYERS_FORCE_LIVE_RESAMPLE        = "plugin:oblio_glass:layers:force_live_resample";
+// accepted and ignored: shapes decide what gets glass (glass.lua still sets it)
 inline constexpr auto LAYERS_MASK_MODE                  = "plugin:oblio_glass:layers:mask_mode";
-// Alpha mask only: alpha range above mask_threshold over which layer glass fades in; 0 keeps the hard mask.
 inline constexpr auto LAYERS_MASK_FEATHER               = "plugin:oblio_glass:layers:mask_feather";
-// Window background cache kill switch; commit-driven invalidation (single
-// global bool, no per-namespace concept for windows) and its throttle —
-// mirrors the layers:live_resample/live_resample_fps keys above.
 inline constexpr auto WINDOWS_BACKGROUND_CACHE  = "plugin:oblio_glass:windows:background_cache";
 inline constexpr auto WINDOWS_LIVE_RESAMPLE     = "plugin:oblio_glass:windows:live_resample";
 inline constexpr auto WINDOWS_LIVE_RESAMPLE_FPS = "plugin:oblio_glass:windows:live_resample_fps";
-
-// Socket2 line on every floating window move or resize (GeometryEvents).
-inline constexpr auto EVENTS_GEOMETRY = "plugin:oblio_glass:events:geometry";
-
-// Overridable — dark theme overrides
-inline constexpr auto DARK_BLUR_STRENGTH        = "plugin:oblio_glass:dark:blur_strength";
-inline constexpr auto DARK_BLUR_ITERATIONS      = "plugin:oblio_glass:dark:blur_iterations";
-inline constexpr auto DARK_NOISE_STRENGTH       = "plugin:oblio_glass:dark:noise_strength";
-inline constexpr auto DARK_REFRACTION_STRENGTH  = "plugin:oblio_glass:dark:refraction_strength";
-inline constexpr auto DARK_CHROMATIC_ABERRATION = "plugin:oblio_glass:dark:chromatic_aberration";
-inline constexpr auto DARK_FRESNEL_STRENGTH     = "plugin:oblio_glass:dark:fresnel_strength";
-inline constexpr auto DARK_SPECULAR_STRENGTH    = "plugin:oblio_glass:dark:specular_strength";
-inline constexpr auto DARK_SPECULAR_ANGLE       = "plugin:oblio_glass:dark:specular_angle";
-inline constexpr auto DARK_GLASS_OPACITY        = "plugin:oblio_glass:dark:glass_opacity";
-inline constexpr auto DARK_EDGE_THICKNESS       = "plugin:oblio_glass:dark:edge_thickness";
-inline constexpr auto DARK_EDGE_THICKNESS_PX    = "plugin:oblio_glass:dark:edge_thickness_px";
-inline constexpr auto DARK_EDGE_HEIGHT          = "plugin:oblio_glass:dark:edge_height";
-inline constexpr auto DARK_FRESNEL_REFLECTION   = "plugin:oblio_glass:dark:fresnel_reflection";
-inline constexpr auto DARK_TINT_COLOR           = "plugin:oblio_glass:dark:tint_color";
-inline constexpr auto DARK_LENS_DISTORTION      = "plugin:oblio_glass:dark:lens_distortion";
-inline constexpr auto DARK_BRIGHTNESS           = "plugin:oblio_glass:dark:brightness";
-inline constexpr auto DARK_CONTRAST             = "plugin:oblio_glass:dark:contrast";
-inline constexpr auto DARK_SATURATION           = "plugin:oblio_glass:dark:saturation";
-inline constexpr auto DARK_VIBRANCY             = "plugin:oblio_glass:dark:vibrancy";
-inline constexpr auto DARK_VIBRANCY_DARKNESS    = "plugin:oblio_glass:dark:vibrancy_darkness";
-inline constexpr auto DARK_ADAPTIVE_DIM          = "plugin:oblio_glass:dark:adaptive_dim";
-inline constexpr auto DARK_ADAPTIVE_BOOST        = "plugin:oblio_glass:dark:adaptive_boost";
-inline constexpr auto DARK_REFRACTION_FLOW      = "plugin:oblio_glass:dark:refraction_flow";
-inline constexpr auto DARK_REFRACTION_SPREAD    = "plugin:oblio_glass:dark:refraction_spread";
-inline constexpr auto DARK_FRESNEL_TINT         = "plugin:oblio_glass:dark:fresnel_tint";
-inline constexpr auto DARK_BEVEL_STRENGTH       = "plugin:oblio_glass:dark:bevel_strength";
-inline constexpr auto DARK_BEVEL_SIZE           = "plugin:oblio_glass:dark:bevel_size";
-inline constexpr auto DARK_FRESNEL_COLOR        = "plugin:oblio_glass:dark:fresnel_color";
-inline constexpr auto DARK_BEVEL_COLOR          = "plugin:oblio_glass:dark:bevel_color";
-inline constexpr auto DARK_BEVEL_TINT           = "plugin:oblio_glass:dark:bevel_tint";
-inline constexpr auto DARK_BEVEL_ANGLE          = "plugin:oblio_glass:dark:bevel_angle";
-inline constexpr auto DARK_BEVEL_SHADOW         = "plugin:oblio_glass:dark:bevel_shadow";
-inline constexpr auto DARK_SELF_SAMPLE          = "plugin:oblio_glass:dark:self_sample";
-inline constexpr auto DARK_XRAY                 = "plugin:oblio_glass:dark:xray";
-inline constexpr auto DARK_FOCUS_LIGHT          = "plugin:oblio_glass:dark:focus_light";
-inline constexpr auto DARK_FOCUS_LIGHT_COLOR    = "plugin:oblio_glass:dark:focus_light_color";
-inline constexpr auto DARK_FROST                = "plugin:oblio_glass:dark:frost";
-inline constexpr auto DARK_FROST_BLUR           = "plugin:oblio_glass:dark:frost_blur";
-
-// Overridable — light theme overrides
-inline constexpr auto LIGHT_BLUR_STRENGTH        = "plugin:oblio_glass:light:blur_strength";
-inline constexpr auto LIGHT_BLUR_ITERATIONS      = "plugin:oblio_glass:light:blur_iterations";
-inline constexpr auto LIGHT_NOISE_STRENGTH       = "plugin:oblio_glass:light:noise_strength";
-inline constexpr auto LIGHT_REFRACTION_STRENGTH  = "plugin:oblio_glass:light:refraction_strength";
-inline constexpr auto LIGHT_CHROMATIC_ABERRATION = "plugin:oblio_glass:light:chromatic_aberration";
-inline constexpr auto LIGHT_FRESNEL_STRENGTH     = "plugin:oblio_glass:light:fresnel_strength";
-inline constexpr auto LIGHT_SPECULAR_STRENGTH    = "plugin:oblio_glass:light:specular_strength";
-inline constexpr auto LIGHT_SPECULAR_ANGLE       = "plugin:oblio_glass:light:specular_angle";
-inline constexpr auto LIGHT_GLASS_OPACITY        = "plugin:oblio_glass:light:glass_opacity";
-inline constexpr auto LIGHT_EDGE_THICKNESS       = "plugin:oblio_glass:light:edge_thickness";
-inline constexpr auto LIGHT_EDGE_THICKNESS_PX    = "plugin:oblio_glass:light:edge_thickness_px";
-inline constexpr auto LIGHT_EDGE_HEIGHT          = "plugin:oblio_glass:light:edge_height";
-inline constexpr auto LIGHT_FRESNEL_REFLECTION   = "plugin:oblio_glass:light:fresnel_reflection";
-inline constexpr auto LIGHT_TINT_COLOR           = "plugin:oblio_glass:light:tint_color";
-inline constexpr auto LIGHT_LENS_DISTORTION      = "plugin:oblio_glass:light:lens_distortion";
-inline constexpr auto LIGHT_BRIGHTNESS           = "plugin:oblio_glass:light:brightness";
-inline constexpr auto LIGHT_CONTRAST             = "plugin:oblio_glass:light:contrast";
-inline constexpr auto LIGHT_SATURATION           = "plugin:oblio_glass:light:saturation";
-inline constexpr auto LIGHT_VIBRANCY             = "plugin:oblio_glass:light:vibrancy";
-inline constexpr auto LIGHT_VIBRANCY_DARKNESS    = "plugin:oblio_glass:light:vibrancy_darkness";
-inline constexpr auto LIGHT_ADAPTIVE_DIM          = "plugin:oblio_glass:light:adaptive_dim";
-inline constexpr auto LIGHT_ADAPTIVE_BOOST        = "plugin:oblio_glass:light:adaptive_boost";
-inline constexpr auto LIGHT_REFRACTION_FLOW      = "plugin:oblio_glass:light:refraction_flow";
-inline constexpr auto LIGHT_REFRACTION_SPREAD    = "plugin:oblio_glass:light:refraction_spread";
-inline constexpr auto LIGHT_FRESNEL_TINT         = "plugin:oblio_glass:light:fresnel_tint";
-inline constexpr auto LIGHT_BEVEL_STRENGTH       = "plugin:oblio_glass:light:bevel_strength";
-inline constexpr auto LIGHT_BEVEL_SIZE           = "plugin:oblio_glass:light:bevel_size";
-inline constexpr auto LIGHT_FRESNEL_COLOR        = "plugin:oblio_glass:light:fresnel_color";
-inline constexpr auto LIGHT_BEVEL_COLOR          = "plugin:oblio_glass:light:bevel_color";
-inline constexpr auto LIGHT_BEVEL_TINT           = "plugin:oblio_glass:light:bevel_tint";
-inline constexpr auto LIGHT_BEVEL_ANGLE          = "plugin:oblio_glass:light:bevel_angle";
-inline constexpr auto LIGHT_BEVEL_SHADOW         = "plugin:oblio_glass:light:bevel_shadow";
-inline constexpr auto LIGHT_SELF_SAMPLE          = "plugin:oblio_glass:light:self_sample";
-inline constexpr auto LIGHT_XRAY                 = "plugin:oblio_glass:light:xray";
-inline constexpr auto LIGHT_FOCUS_LIGHT          = "plugin:oblio_glass:light:focus_light";
-inline constexpr auto LIGHT_FOCUS_LIGHT_COLOR    = "plugin:oblio_glass:light:focus_light_color";
-inline constexpr auto LIGHT_FROST               = "plugin:oblio_glass:light:frost";
-inline constexpr auto LIGHT_FROST_BLUR          = "plugin:oblio_glass:light:frost_blur";
-
 } // namespace ConfigKeys
-
-// Cached pointers for a single config layer (built-in dark/light/global)
-struct SOverridableConfig {
-    Config::FLOAT* const*   blurStrength        = nullptr;
-    Config::INTEGER* const* blurIterations      = nullptr;
-    Config::FLOAT* const*   noiseStrength       = nullptr;
-    Config::FLOAT* const*   refractionStrength  = nullptr;
-    Config::FLOAT* const*   chromaticAberration = nullptr;
-    Config::FLOAT* const*   fresnelStrength     = nullptr;
-    Config::FLOAT* const*   specularStrength    = nullptr;
-    Config::FLOAT* const*   specularAngle       = nullptr;
-    Config::FLOAT* const*   glassOpacity        = nullptr;
-    Config::FLOAT* const*   edgeThickness       = nullptr;
-    Config::FLOAT* const*   edgeThicknessPx     = nullptr;
-    Config::FLOAT* const*   edgeHeight          = nullptr;
-    Config::FLOAT* const*   fresnelReflection   = nullptr;
-    Config::INTEGER* const* tintColor           = nullptr;
-    Config::FLOAT* const*   lensDistortion      = nullptr;
-    Config::FLOAT* const*   brightness          = nullptr;
-    Config::FLOAT* const*   contrast            = nullptr;
-    Config::FLOAT* const*   saturation          = nullptr;
-    Config::FLOAT* const*   vibrancy            = nullptr;
-    Config::FLOAT* const*   vibrancyDarkness    = nullptr;
-    Config::FLOAT* const*   adaptiveDim         = nullptr;
-    Config::FLOAT* const*   adaptiveBoost       = nullptr;
-    Config::FLOAT* const*   refractionFlow      = nullptr;
-    Config::FLOAT* const*   refractionSpread    = nullptr;
-    Config::FLOAT* const*   fresnelTint         = nullptr;
-    Config::FLOAT* const*   bevelStrength       = nullptr;
-    Config::FLOAT* const*   bevelSize           = nullptr;
-    Config::INTEGER* const* fresnelColor        = nullptr;
-    Config::INTEGER* const* bevelColor          = nullptr;
-    Config::FLOAT* const*   bevelTint           = nullptr;
-    Config::FLOAT* const*   bevelAngle          = nullptr;
-    Config::FLOAT* const*   bevelShadow         = nullptr;
-    Config::FLOAT* const*   selfSample          = nullptr;
-    Config::INTEGER* const* xray                = nullptr;
-    Config::FLOAT* const*   focusLight          = nullptr;
-    Config::INTEGER* const* focusLightColor     = nullptr;
-    Config::FLOAT* const*   frost               = nullptr;
-    Config::FLOAT* const*   frostBlur           = nullptr;
-};
-
-// Plain values for a user-defined preset layer (all sentinel = not set → inherit)
-struct SPresetValues {
-    float   blurStrength       = static_cast<float>(SENTINEL_FLOAT);
-    int64_t blurIterations     = SENTINEL_INT;
-    float   noiseStrength      = static_cast<float>(SENTINEL_FLOAT);
-    float   refractionStrength = static_cast<float>(SENTINEL_FLOAT);
-    float   chromaticAberration = static_cast<float>(SENTINEL_FLOAT);
-    float   fresnelStrength    = static_cast<float>(SENTINEL_FLOAT);
-    float   specularStrength   = static_cast<float>(SENTINEL_FLOAT);
-    float   specularAngle      = static_cast<float>(SENTINEL_FLOAT);
-    float   glassOpacity       = static_cast<float>(SENTINEL_FLOAT);
-    float   edgeThickness      = static_cast<float>(SENTINEL_FLOAT);
-    float   edgeThicknessPx    = static_cast<float>(SENTINEL_FLOAT);
-    float   edgeHeight         = static_cast<float>(SENTINEL_FLOAT);
-    float   fresnelReflection  = static_cast<float>(SENTINEL_FLOAT);
-    int64_t tintColor          = SENTINEL_INT;
-    float   lensDistortion     = static_cast<float>(SENTINEL_FLOAT);
-    float   brightness         = static_cast<float>(SENTINEL_FLOAT);
-    float   contrast           = static_cast<float>(SENTINEL_FLOAT);
-    float   saturation         = static_cast<float>(SENTINEL_FLOAT);
-    float   vibrancy           = static_cast<float>(SENTINEL_FLOAT);
-    float   vibrancyDarkness   = static_cast<float>(SENTINEL_FLOAT);
-    float   adaptiveDim        = static_cast<float>(SENTINEL_FLOAT);
-    float   adaptiveBoost      = static_cast<float>(SENTINEL_FLOAT);
-    float   refractionFlow     = static_cast<float>(SENTINEL_FLOAT);
-    float   refractionSpread   = static_cast<float>(SENTINEL_FLOAT);
-    float   fresnelTint        = static_cast<float>(SENTINEL_FLOAT);
-    float   bevelStrength      = static_cast<float>(SENTINEL_FLOAT);
-    float   bevelSize          = static_cast<float>(SENTINEL_FLOAT);
-    int64_t fresnelColor       = SENTINEL_INT;
-    int64_t bevelColor         = SENTINEL_INT;
-    float   bevelTint          = static_cast<float>(SENTINEL_FLOAT);
-    float   bevelAngle         = static_cast<float>(SENTINEL_FLOAT);
-    float   bevelShadow        = static_cast<float>(SENTINEL_FLOAT);
-    float   selfSample         = static_cast<float>(SENTINEL_FLOAT);
-    int64_t xray               = SENTINEL_INT;
-    float   focusLight         = static_cast<float>(SENTINEL_FLOAT);
-    int64_t focusLightColor    = SENTINEL_INT;
-    float   frost              = static_cast<float>(SENTINEL_FLOAT);
-    float   frostBlur          = static_cast<float>(SENTINEL_FLOAT);
-    // Oblio, preset-only (no global config keys): refraction_mode 0 bulge / 1 concave, refraction_falloff
-    // (power on the edge curve), refraction_corner_radius (px; unset = the shape's own)
-    float   refractionMode         = static_cast<float>(SENTINEL_FLOAT);
-    float   refractionFalloff      = static_cast<float>(SENTINEL_FLOAT);
-    float   refractionCornerRadius = static_cast<float>(SENTINEL_FLOAT);
-    float   pointerGlow            = static_cast<float>(SENTINEL_FLOAT);
-};
-
-struct SCustomPreset {
-    std::string   name;
-    std::string   inherits;
-    SPresetValues shared;
-    SPresetValues dark;
-    SPresetValues light;
-};
 
 struct StringConfigPtr {
     void* const*          dataptr = nullptr;
@@ -369,61 +125,23 @@ struct SPluginConfig {
     // Derives a smaller blur pass count from the requested radius (GlassRenderer::
     // foldBlurPasses) instead of always running blur_iterations passes at full radius.
     Config::BOOL* const*    blurFold          = nullptr;
-    // Hyprland's render:xp_mode: no wallpaper or bottom layers are drawn, so
-    // there is nothing for x-ray to show.
-    BoolConfigPtr           xpMode;
-    // Hyprland's animations:enabled: off, the focus light switches without a fade.
-    BoolConfigPtr           animationsEnabled;
-    StringConfigPtr         defaultTheme;
-    StringConfigPtr         defaultPreset;
 
     // Performance diagnostics (see Diagnostics.hpp for the hyprctl side)
     StringConfigPtr         debugMode;
     Config::BOOL* const*    debugTimers = nullptr;
 
     Config::BOOL* const*    layersEnabled                 = nullptr;
-    StringConfigPtr         layersPreset;
     Config::FLOAT* const*   layersMaskThreshold           = nullptr;
     Config::BOOL* const*    layersLiveResample            = nullptr;
     Config::INTEGER* const* layersLiveResampleFps         = nullptr;
     Config::BOOL* const*    layersForceLiveResample       = nullptr;
-    StringConfigPtr         layersMaskMode;
     Config::FLOAT* const*   layersMaskFeather             = nullptr;
 
     Config::BOOL* const*    windowsBackgroundCache = nullptr;
     Config::BOOL* const*    windowsLiveResample    = nullptr;
     Config::INTEGER* const* windowsLiveResampleFps = nullptr;
 
-    Config::BOOL* const* eventsGeometry = nullptr;
-
-    SOverridableConfig global;
-    SOverridableConfig dark;
-    SOverridableConfig light;
 };
-
-// Context for preset-aware value resolution
-struct SResolveContext {
-    const std::string&                                    presetName;
-    bool                                                  isDark;
-    const SPluginConfig&                                  config;
-    const std::unordered_map<std::string, SCustomPreset>& customPresets;
-};
-
-// Preset-aware resolution: preset chain → built-in theme → global → hardcoded
-// A preset-only field: the preset chain, else hardcodedDefault (no global config behind it)
-[[nodiscard]] float resolvePresetOnlyFloat(const SResolveContext& context, float SPresetValues::* presetField, float hardcodedDefault);
-
-[[nodiscard]] float resolvePresetFloat(
-    const SResolveContext& context,
-    float SPresetValues::* presetField,
-    Config::FLOAT* const* SOverridableConfig::* configField,
-    float hardcodedDefault = static_cast<float>(SENTINEL_FLOAT));
-
-[[nodiscard]] int64_t resolvePresetInt(
-    const SResolveContext& context,
-    int64_t SPresetValues::* presetField,
-    Config::INTEGER* const* SOverridableConfig::* configField,
-    int64_t hardcodedDefault = SENTINEL_INT);
 
 void registerConfig(HANDLE handle);
 void initConfigPointers(HANDLE handle, SPluginConfig& config);
@@ -433,7 +151,7 @@ void beginConfigReload();
 
 // Swap pending data into active maps (reloaded callback). A reload that stopped before running
 // any oblio_glass.* call and failed keeps what the last good one committed.
-void commitPendingPresets();
+void commitPendingStyles();
 
 // Validate config values and notify user of misconfigurations
 void validateConfig();

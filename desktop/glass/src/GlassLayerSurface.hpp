@@ -59,6 +59,8 @@ class CGlassLayerSurface {
 
     // The shell's shapes for this layer (og.shapes), nullptr for none
     [[nodiscard]] const std::vector<SGlassShape>* shapes() const;
+    // The style they are drawn in (DEFAULT_STYLE for none or an unknown name)
+    [[nodiscard]] const SStyle& style() const;
 
   private:
     PHLLSREF                  m_layerSurface;
@@ -97,6 +99,7 @@ class CGlassLayerSurface {
     // The layer's position, size or fade is animating.
     [[nodiscard]] bool contentAnimating() const;
 
-    [[nodiscard]] bool        resolveThemeIsDark() const;
-    [[nodiscard]] std::string resolvePresetName() const;
+    [[nodiscard]] const SLayerShapes* layerShapes() const;
+
+    mutable CStyleHandle m_style;
 };

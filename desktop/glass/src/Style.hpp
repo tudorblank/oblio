@@ -1,0 +1,125 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+
+// One glass look, every field set. The defaults are Oblio's base look ("pomme", dark):
+// whatever a style leaves out draws like that.
+struct SStyle {
+    float   blurStrength        = 1.0f; // 1 = 12 px of blur radius
+    int64_t blurIterations      = 2;
+    float   noiseStrength       = 0.0f;
+    float   refractionStrength  = 2.0f;
+    float   refractionMode      = 0.0f; // 0 bulge, 1 concave
+    float   refractionFalloff   = 1.0f; // power on the edge curve
+    float   refractionCornerRadius = -1.0f; // px; negative = the shape's own corners
+    float   refractionFlow      = 1.0f;
+    float   refractionSpread    = 1.0f;
+    float   chromaticAberration = 0.0f;
+    float   fresnelStrength     = 0.1f;
+    float   fresnelTint         = 0.0f;
+    int64_t fresnelColor        = 0xffffff00; // RRGGBBAA
+    float   specularStrength    = 0.4f;
+    float   specularAngle       = 0.0f;
+    float   bevelStrength       = 0.5f;
+    float   bevelSize           = 4.0f; // logical px
+    float   bevelTint           = 0.5f;
+    float   bevelAngle          = 315.0f;
+    float   bevelShadow         = 0.0f;
+    int64_t bevelColor          = 0xffffff00;
+    float   glassOpacity        = 1.0f;
+    float   edgeThickness       = 0.024f; // of the shape's short side
+    float   edgeThicknessPx     = 0.0f;   // logical px; 0 = edgeThickness
+    float   lensDistortion      = 0.0f;
+    float   pointerGlow         = 0.0f;
+    float   brightness          = 1.1f;
+    float   contrast            = 0.9f;
+    float   saturation          = 1.0f;
+    float   vibrancy            = 0.0f;
+    float   vibrancyDarkness    = 0.0f;
+    float   adaptiveDim         = 0.0f;
+    float   adaptiveBoost       = 0.0f;
+    int64_t tintColor           = 0x1a1a1a4a;
+
+    bool operator==(const SStyle&) const = default;
+};
+
+inline constexpr SStyle DEFAULT_STYLE{};
+
+// Sets the field a Lua key names; false for a key no field has.
+[[nodiscard]] inline bool setStyleField(SStyle& style, std::string_view key, double value) {
+    const auto f = static_cast<float>(value);
+    const auto i = static_cast<int64_t>(value < -9.0e18 ? -9.0e18 : value > 9.0e18 ? 9.0e18 : value);
+    if (key == "blur_strength")                 style.blurStrength = f;
+    else if (key == "blur_iterations")          style.blurIterations = i;
+    else if (key == "noise_strength")           style.noiseStrength = f;
+    else if (key == "refraction_strength")      style.refractionStrength = f;
+    else if (key == "refraction_mode")          style.refractionMode = f;
+    else if (key == "refraction_falloff")       style.refractionFalloff = f;
+    else if (key == "refraction_corner_radius") style.refractionCornerRadius = f;
+    else if (key == "refraction_flow")          style.refractionFlow = f;
+    else if (key == "refraction_spread")        style.refractionSpread = f;
+    else if (key == "chromatic_aberration")     style.chromaticAberration = f;
+    else if (key == "fresnel_strength")         style.fresnelStrength = f;
+    else if (key == "fresnel_tint")             style.fresnelTint = f;
+    else if (key == "fresnel_color")            style.fresnelColor = i;
+    else if (key == "specular_strength")        style.specularStrength = f;
+    else if (key == "specular_angle")           style.specularAngle = f;
+    else if (key == "bevel_strength")           style.bevelStrength = f;
+    else if (key == "bevel_size")               style.bevelSize = f;
+    else if (key == "bevel_tint")               style.bevelTint = f;
+    else if (key == "bevel_angle")              style.bevelAngle = f;
+    else if (key == "bevel_shadow")             style.bevelShadow = f;
+    else if (key == "bevel_color")              style.bevelColor = i;
+    else if (key == "glass_opacity")            style.glassOpacity = f;
+    else if (key == "edge_thickness")           style.edgeThickness = f;
+    else if (key == "edge_thickness_px")        style.edgeThicknessPx = f;
+    else if (key == "lens_distortion")          style.lensDistortion = f;
+    else if (key == "pointer_glow")             style.pointerGlow = f;
+    else if (key == "brightness")               style.brightness = f;
+    else if (key == "contrast")                 style.contrast = f;
+    else if (key == "saturation")               style.saturation = f;
+    else if (key == "vibrancy")                 style.vibrancy = f;
+    else if (key == "vibrancy_darkness")        style.vibrancyDarkness = f;
+    else if (key == "adaptive_dim")             style.adaptiveDim = f;
+    else if (key == "adaptive_boost")           style.adaptiveBoost = f;
+    else if (key == "tint_color")               style.tintColor = i;
+    else
+        return false;
+    return true;
+}
+
+// String-keyed maps looked up by string_view without building a string.
+struct STransparentHash {
+    using is_transparent = void;
+    size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
+};
+template <typename T>
+using StringMap = std::unordered_map<std::string, T, STransparentHash, std::equal_to<>>;
+
+using StyleMap = StringMap<SStyle>;
+
+// A layer's or a window's style, kept between frames: looked up again only when its name or the
+// set of styles changed (an og.style that adds or drops one bumps the epoch; a restyle edits the
+// entry in place, which the pointer sees).
+class CStyleHandle {
+  public:
+    const SStyle& get(const StyleMap& styles, uint64_t epoch, std::string_view name) {
+        if (!m_style || epoch != m_epoch || name != m_name) {
+            if (name != m_name)
+                m_name.assign(name);
+            const auto it = styles.find(name);
+            m_style       = it != styles.end() ? &it->second : &DEFAULT_STYLE;
+            m_epoch       = epoch;
+        }
+        return *m_style;
+    }
+
+  private:
+    std::string   m_name;
+    const SStyle* m_style = nullptr;
+    uint64_t      m_epoch = 0;
+};

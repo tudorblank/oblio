@@ -346,12 +346,9 @@ static bool shouldGlassLayer(const PHLLS& layerSurface) {
     if (!layerSurface)
         return false;
 
-    const auto& ns = layerSurface->m_namespace;
-
     // the shell sent shapes for it (on every monitor, or on this one)
-    const auto& shapes  = g_pGlobalState->layerShapes;
-    const auto  monitor = layerSurface->m_monitor.lock();
-    return shapes.contains(ns) || (monitor && shapes.contains(shapesKey(ns, monitor->m_name)));
+    const auto monitor = layerSurface->m_monitor.lock();
+    return g_pGlobalState->findLayerShapes(layerSurface->m_namespace, monitor ? std::string_view(monitor->m_name) : std::string_view{}) != nullptr;
 }
 
 // Lazy state of a layer, replacing a stale entry whose weak ref died (a new object
@@ -647,7 +644,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         if (!g_pGlobalState)
             return;
         initConfigPointers(PHANDLE, g_pGlobalState->config);
-        commitPendingPresets();
+        commitPendingStyles();
         validateConfig();
         // config values are only final here: Hyprland reloads the config after PLUGIN_INIT returns
         BackgroundDamageObserver::refreshEnabled();
@@ -695,7 +692,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // No reloadConfig(): Hyprland reloads the config after every plugin load.
     // Until then the values parsed so far are committed here.
     initConfigPointers(PHANDLE, g_pGlobalState->config);
-    commitPendingPresets();
+    commitPendingStyles();
     validateConfig();
     BackgroundDamageObserver::refreshEnabled();
 

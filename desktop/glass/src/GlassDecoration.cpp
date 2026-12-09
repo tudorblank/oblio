@@ -1,6 +1,5 @@
 #include "GlassDecoration.hpp"
 #include "BackgroundDamageObserver.hpp"
-#include "BuiltInPresets.hpp"
 #include "Diagnostics.hpp"
 #include "GlassPassElement.hpp"
 #include "GlassRenderer.hpp"
@@ -105,44 +104,19 @@ CGlassDecoration::EEnabledResolution CGlassDecoration::resolveEnabled() const {
     return globalEnabled ? EEnabledResolution::Enabled : EEnabledResolution::Disabled;
 }
 
-bool CGlassDecoration::resolveThemeIsDark() const {
-    try {
-        const auto window = m_window.lock();
-        if (window && window->m_ruleApplicator) {
-            const std::string lightTag = std::string(TAG_THEME_PREFIX) + "light";
-            const std::string darkTag  = std::string(TAG_THEME_PREFIX) + "dark";
-            if (window->m_ruleApplicator->m_tagKeeper.isTagged(lightTag))
-                return false;
-            if (window->m_ruleApplicator->m_tagKeeper.isTagged(darkTag))
-                return true;
+const SStyle& CGlassDecoration::style() const {
+    std::string_view name;
+    if (const auto window = m_window.lock(); window && window->m_ruleApplicator) {
+        for (const auto& tag : window->m_ruleApplicator->m_tagKeeper.getTags()) {
+            if (!tag.starts_with(TAG_PRESET_PREFIX))
+                continue;
+            name = std::string_view(tag).substr(TAG_PRESET_PREFIX.size());
+            if (name.ends_with('*'))
+                name.remove_suffix(1);
+            break;
         }
-
-        const auto& config = g_pGlobalState->config;
-        const auto theme = readStringConfig(config.defaultTheme);
-        if (!theme.empty())
-            return theme != "light";
-    } catch (...) {}
-
-    return true;
-}
-
-std::string CGlassDecoration::resolvePresetName() const {
-    try {
-        const auto window = m_window.lock();
-        if (window && window->m_ruleApplicator) {
-            for (const auto& tag : window->m_ruleApplicator->m_tagKeeper.getTags()) {
-                if (tag.starts_with(TAG_PRESET_PREFIX))
-                    return stripDynamicTagMarker(tag.substr(TAG_PRESET_PREFIX.size()));
-            }
-        }
-
-        const auto& config = g_pGlobalState->config;
-        const auto preset = readStringConfig(config.defaultPreset);
-        if (!preset.empty())
-            return std::string(preset);
-    } catch (...) {}
-
-    return "default";
+    }
+    return m_style.get(g_pGlobalState->styles, g_pGlobalState->stylesEpoch, name);
 }
 
 SDecorationPositioningInfo CGlassDecoration::getPositioningInfo() {
@@ -340,10 +314,7 @@ bool CGlassDecoration::wantsBackgroundResample(Render::CRenderContext& ctx, PHLM
     // Monitor/scale/DPI/HDR change: recompute the size sampleBackground()
     // would allocate this frame (never cached) and compare against the FBO's
     // actual size/format from the last real sample.
-    const bool isDark                     = resolveThemeIsDark();
-    const std::string preset              = resolvePresetName();
-    const SResolveContext resolveContext  = {preset, isDark, config, g_pGlobalState->customPresets};
-    const auto required = GlassRenderer::sampleMapFor(windowBox, source->m_size, GlassRenderer::planBlur(resolveContext).downscale);
+    const auto required = GlassRenderer::sampleMapFor(windowBox, source->m_size, GlassRenderer::planBlur(style(), blurFold()).downscale);
 
     if (m_sampleFramebuffer->m_size.x != required.width || m_sampleFramebuffer->m_size.y != required.height ||
         m_sampleFramebuffer->m_drmFormat != source->m_drmFormat)
@@ -387,9 +358,7 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
     // to sit after, and reusing a stale value here (e.g. glassAlpha after a
     // fade, or cornerRadius after a fullscreen toggle) would silently
     // mis-render the composite even though the cached sample itself is fine.
-    const bool isDark          = resolveThemeIsDark();
-    const std::string preset   = resolvePresetName();
-    const SResolveContext resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+    const SStyle& glassStyle = style();
 
     float monitorScale = monitor->m_scale;
 
@@ -415,7 +384,7 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
         // the most expensive GPU work (blit + blur passes) entirely.
         Diagnostics::recordWindowCacheHit(monitorId);
     } else if (GlassRenderer::sampleRegionCovered(windowBox, source, ctx.m_data.damage)) {
-        const auto blur = GlassRenderer::planBlur(resolveContext);
+        const auto blur = GlassRenderer::planBlur(glassStyle, blurFold());
 
         GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, source, windowBox, m_sampleMap, blur.downscale);
         GlassRenderer::blurBackground(ctx, m_sampleFramebuffer, blur.radius, blur.iterations, source);
@@ -440,7 +409,7 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
     GlassRenderer::applyGlassEffect(ctx, m_sampleFramebuffer, source,
                                      windowBox, glassAlpha,
                                      std::array<float, 4>{cornerRadius, cornerRadius, cornerRadius, cornerRadius},
-                                     roundingPower, m_sampleMap, resolveContext);
+                                     roundingPower, m_sampleMap, glassStyle);
 }
 
 eDecorationType CGlassDecoration::getDecorationType() {

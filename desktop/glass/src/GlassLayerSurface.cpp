@@ -71,40 +71,9 @@ CGlassLayerSurface::~CGlassLayerSurface() {
     }
 }
 
-bool CGlassLayerSurface::resolveThemeIsDark() const {
-    try {
-        const auto& config = g_pGlobalState->config;
-        const auto theme = readStringConfig(config.defaultTheme);
-        if (!theme.empty())
-            return theme != "light";
-    } catch (...) {}
-
-    return true;
-}
-
-std::string CGlassLayerSurface::resolvePresetName() const {
-    // shaped by the shell: its style for them wins
-    if (shapes()) {
-        const auto layer = m_layerSurface.lock();
-        const auto& styles  = g_pGlobalState->layerShapeStyle;
-        const auto  monitor = layer->m_monitor.lock();
-        auto        it      = monitor ? styles.find(shapesKey(layer->m_namespace, monitor->m_name)) : styles.end();
-        if (it == styles.end())
-            it = styles.find(layer->m_namespace);
-        if (it != styles.end())
-            return it->second;
-    }
-    try {
-        if (const auto preset = readStringConfig(g_pGlobalState->config.layersPreset); !preset.empty())
-            return std::string(preset);
-
-        // Fall back to global default preset
-        const auto defaultPreset = readStringConfig(g_pGlobalState->config.defaultPreset);
-        if (!defaultPreset.empty())
-            return std::string(defaultPreset);
-    } catch (...) {}
-
-    return "default";
+const SStyle& CGlassLayerSurface::style() const {
+    const auto* entry = layerShapes();
+    return m_style.get(g_pGlobalState->styles, g_pGlobalState->stylesEpoch, entry ? std::string_view(entry->style) : std::string_view{});
 }
 
 bool CGlassLayerSurface::liveResampleEnabled() const {
@@ -116,16 +85,17 @@ PHLLS CGlassLayerSurface::getLayerSurface() const {
     return m_layerSurface.lock();
 }
 
-const std::vector<SGlassShape>* CGlassLayerSurface::shapes() const {
+const SLayerShapes* CGlassLayerSurface::layerShapes() const {
     const auto layer = m_layerSurface.lock();
     if (!layer)
         return nullptr;
-    const auto& shapes  = g_pGlobalState->layerShapes;
-    const auto  monitor = layer->m_monitor.lock();
-    auto        it      = monitor ? shapes.find(shapesKey(layer->m_namespace, monitor->m_name)) : shapes.end();
-    if (it == shapes.end())
-        it = shapes.find(layer->m_namespace);
-    return it == shapes.end() || it->second.empty() ? nullptr : &it->second;
+    const auto monitor = layer->m_monitor.lock();
+    return g_pGlobalState->findLayerShapes(layer->m_namespace, monitor ? std::string_view(monitor->m_name) : std::string_view{});
+}
+
+const std::vector<SGlassShape>* CGlassLayerSurface::shapes() const {
+    const auto* entry = layerShapes();
+    return entry && !entry->shapes.empty() ? &entry->shapes : nullptr;
 }
 
 void CGlassLayerSurface::damageIfMoved() {
@@ -280,11 +250,7 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
     } else if (backgroundChanged) {
         Diagnostics::recordLayerCacheMiss(monitorId);
 
-        const bool isDark                     = resolveThemeIsDark();
-        const std::string preset              = resolvePresetName();
-        const SResolveContext resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
-
-        const auto blur = GlassRenderer::planBlur(resolveContext);
+        const auto blur = GlassRenderer::planBlur(style(), blurFold());
 
         GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, source, sampleBox, m_sampleMap, blur.downscale);
 
@@ -403,9 +369,7 @@ void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMON
 
     const CBox box = *layerBox;
 
-    const bool isDark                     = resolveThemeIsDark();
-    const std::string preset              = resolvePresetName();
-    const SResolveContext resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+    const SStyle& glassStyle = style();
 
     constexpr float cornerRadius  = 0.0f;
     constexpr float roundingPower = 2.0f;
@@ -463,6 +427,6 @@ void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMON
                                      m_sampleFramebuffer, target,
                                      box, alpha,
                                      std::array<float, 4>{cornerRadius, cornerRadius, cornerRadius, cornerRadius},
-                                     roundingPower, m_sampleMap, resolveContext,
+                                     roundingPower, m_sampleMap, glassStyle,
                                      &maskInfo);
 }

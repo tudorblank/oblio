@@ -31,14 +31,10 @@ enum class EVerdict {
 };
 
 // Only the exact build: the same commit when both name one, else the same full tag
-// (a patch release can change the ABI). commitOnly: Nix builds of hyprland-git report
-// "v" + VERSION as their tag, so a build whose API changes between commits needs the commit.
-[[nodiscard]] constexpr EVerdict compare(std::string_view builtTag, std::string_view builtHash, std::string_view runningTag, std::string_view runningHash,
-                                         bool commitOnly = false) noexcept {
+// (a patch release can change the ABI).
+[[nodiscard]] constexpr EVerdict compare(std::string_view builtTag, std::string_view builtHash, std::string_view runningTag, std::string_view runningHash) noexcept {
     if (isCommitHash(builtHash) && isCommitHash(runningHash))
         return builtHash == runningHash ? EVerdict::Match : EVerdict::Mismatch;
-    if (commitOnly)
-        return isCommitHash(builtHash) ? EVerdict::Mismatch : EVerdict::Unknown;
     if (isTag(builtTag) && isTag(runningTag))
         return builtTag == runningTag ? EVerdict::Match : EVerdict::Mismatch;
     return EVerdict::Unknown;

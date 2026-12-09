@@ -366,37 +366,6 @@ static std::shared_ptr<CGlassLayerSurface> layerGlassState(const PHLLS& layerSur
     return it->second;
 }
 
-// Makes shouldBlur(PHLLS) return false for one renderLayer() call by mutating the
-// surface state it reads; restored before any deferred pass element runs.
-struct SLayerBlurSuppression {
-    SP<Desktop::View::CWLSurface> surface;
-    bool                          mutatedRegion    = false;
-    bool                          mutatedHasEffect = false;
-    CRegion                       savedRegion;
-
-    explicit SLayerBlurSuppression(SP<Desktop::View::CWLSurface> wlSurface) : surface(std::move(wlSurface)) {
-        if (!surface)
-            return;
-        if (surface->m_hasBackgroundEffect) {
-            savedRegion = surface->m_blurRegion;
-            surface->m_blurRegion.clear();
-            mutatedRegion = true;
-        } else {
-            surface->m_hasBackgroundEffect = true;
-            mutatedHasEffect               = true;
-        }
-    }
-
-    ~SLayerBlurSuppression() {
-        if (!surface)
-            return;
-        if (mutatedRegion)
-            surface->m_blurRegion = savedRegion;
-        if (mutatedHasEffect)
-            surface->m_hasBackgroundEffect = false;
-    }
-};
-
 using renderLayerFn = void (*)(Render::IHyprRenderer*, Render::CRenderContext&, PHLLS, PHLMONITOR, const Time::steady_tp&, bool, bool, bool);
 
 // Mirrors renderLayer()'s abovelock early-out: while locked, every layer is
@@ -482,18 +451,8 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext
         CGlassLayerPassElement::SGlassLayerPassData preData{state, alpha};
         g_pHyprRenderer->currentPass(ctx).add(makeUnique<CGlassLayerPassElement>(preData));
 
-        const bool manageBlur = config.layersManageBlur && **config.layersManageBlur;
-        std::optional<SLayerBlurSuppression> blurSuppression;
-        if (manageBlur) {
-            if (auto wlSurface = layerSurface->wlSurface())
-                blurSuppression.emplace(wlSurface);
-        }
-
-        // Original renderLayer: surface renders into the redirected temp FBO.
-        // The suppression must wrap only this call: shouldBlur() runs inside it,
-        // and the composite element must later see the real protocol state.
+        // Original renderLayer: the surface renders into the redirected temp FBO.
         ((renderLayerFn)g_pGlobalState->renderLayerHook->m_original)(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
-        blurSuppression.reset();
 
         // Post-surface: restore currentFB, apply glass masked by temp FBO alpha, blit surface
         CGlassLayerCompositeElement::SGlassLayerCompositeData postData{state, alpha};

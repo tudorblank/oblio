@@ -2,7 +2,7 @@
 
 Oblio's glass: one renderer for app windows and the shell's own surfaces (bar, dock, menus,
 settings), drawn by Hyprland as a plugin. A fork of [hyprglass](https://github.com/hyprnux/hyprglass)
-(BSD-3-Clause, see LICENSE), pinned to the Hyprland version in `.hyprland-version`.
+(BSD-3-Clause, see LICENSE). setup builds it against the installed Hyprland.
 
 What Oblio adds:
 

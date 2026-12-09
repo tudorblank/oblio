@@ -135,7 +135,6 @@ inline constexpr auto LAYERS_FORCE_LIVE_RESAMPLE        = "plugin:oblio_glass:la
 inline constexpr auto LAYERS_MASK_MODE                  = "plugin:oblio_glass:layers:mask_mode";
 // Alpha mask only: alpha range above mask_threshold over which layer glass fades in; 0 keeps the hard mask.
 inline constexpr auto LAYERS_MASK_FEATHER               = "plugin:oblio_glass:layers:mask_feather";
-inline constexpr auto LAYERS_MANAGE_BLUR                = "plugin:oblio_glass:layers:manage_blur";
 // Window background cache kill switch; commit-driven invalidation (single
 // global bool, no per-namespace concept for windows) and its throttle —
 // mirrors the layers:live_resample/live_resample_fps keys above.
@@ -390,7 +389,6 @@ struct SPluginConfig {
     Config::BOOL* const*    layersForceLiveResample       = nullptr;
     StringConfigPtr         layersMaskMode;
     Config::FLOAT* const*   layersMaskFeather             = nullptr;
-    Config::BOOL* const*    layersManageBlur              = nullptr;
 
     Config::BOOL* const*    windowsBackgroundCache = nullptr;
     Config::BOOL* const*    windowsLiveResample    = nullptr;

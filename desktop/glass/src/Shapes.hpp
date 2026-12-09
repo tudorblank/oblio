@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -80,7 +81,8 @@ struct SLayerShapes {
 // the box. The corner stays an even number of px from the layer's, so a half-resolution sample
 // keeps the grid a whole-box one has. None without a shape that has an area.
 [[nodiscard]] inline std::optional<Hyprutils::Math::CBox> shapesPixelBox(const std::vector<SGlassShape>& shapes, const Hyprutils::Math::CBox& layer, double scale) {
-    double x0 = layer.w, y0 = layer.h, x1 = 0.0, y1 = 0.0;
+    constexpr double FAR = std::numeric_limits<double>::infinity();
+    double x0 = FAR, y0 = FAR, x1 = -FAR, y1 = -FAR;
     int    count = 0;
     for (const auto& shape : shapes) {
         if (count >= MAX_SHAPES)

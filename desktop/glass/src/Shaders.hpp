@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <GLES3/gl32.h>
 #include <hyprland/src/helpers/memory/Memory.hpp>
 #include <hyprland/src/render/Shader.hpp>
@@ -86,7 +87,7 @@ class CShaders {
     [[nodiscard]] const SBlurProgram&  blur() const noexcept { return m_blur; }
 
   private:
-    enum class EState {
+    enum class EState : uint8_t {
         Pending,
         Ready,
         Failed,

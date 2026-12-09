@@ -28,13 +28,13 @@ constexpr std::array<float, 9> FULLSCREEN_PROJECTION = {
 
 // Off, whatever Hyprland's tracker believes: it skips the GL call when it already thinks so.
 void disableTest(GLenum test) {
-    g_pHyprOpenGL->setCapStatus(test, false);
+    g_pHyprOpenGL->setCapStatus(static_cast<int>(test), false);
     glDisable(test);
 }
 
 // 0xRRGGBBAA
 std::array<float, 4> unpackColor(int64_t color) {
-    const auto channel = [color](int shift) { return static_cast<float>((color >> shift) & 0xFF) / 255.0f; };
+    const auto channel = [rgba = static_cast<uint64_t>(color)](unsigned shift) { return static_cast<float>((rgba >> shift) & 0xFFU) / 255.0f; };
     return {channel(24), channel(16), channel(8), channel(0)};
 }
 

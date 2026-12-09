@@ -10,7 +10,7 @@
 #include <hyprland/src/SharedDefs.hpp>
 
 // The glass of one window: one tagged oblio_glass:<style> has it (WindowGlass.cpp).
-class CGlassDecoration : public IHyprWindowDecoration {
+class CGlassDecoration final : public IHyprWindowDecoration {
   public:
     explicit CGlassDecoration(const PHLWINDOW& window) : IHyprWindowDecoration(window) {}
     ~CGlassDecoration() override;

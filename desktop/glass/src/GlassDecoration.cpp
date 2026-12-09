@@ -124,7 +124,8 @@ void CGlassDecoration::markBackgroundDirty() {
     if (m_backgroundDirty)
         return;
     if (!m_gate.pass(std::chrono::steady_clock::now(), g_state->config.windowsLiveResampleFps->value())) {
-        BackgroundDamageObserver::deferResample(*m_gate.heldUntil());
+        if (const auto& held = m_gate.heldUntil())
+            BackgroundDamageObserver::deferResample(*held);
         return;
     }
     m_backgroundDirty = true;

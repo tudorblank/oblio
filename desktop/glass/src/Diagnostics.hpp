@@ -15,7 +15,7 @@
 // with plugin:oblio_glass:debug:timers on.
 namespace Diagnostics {
 
-enum class ECounter : size_t {
+enum class ECounter : uint8_t {
     Frames,
     WindowDraws,
     WindowCacheHits,
@@ -34,7 +34,7 @@ enum class ECounter : size_t {
 
 // A layer's two stages cover what it calls of the others: GL has one GL_TIME_ELAPSED query open at
 // a time, so a bracket inside another records nothing.
-enum class EStage : size_t {
+enum class EStage : uint8_t {
     SampleBackground,
     BlurBackground,
     ApplyGlassEffect,

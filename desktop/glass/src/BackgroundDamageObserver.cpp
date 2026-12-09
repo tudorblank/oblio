@@ -111,7 +111,7 @@ namespace {
         CRegion damage = wlSurface->computeDamage(box);
         // X11 clients draw at their own scale; only a root surface carries it
         if (viewWindow && viewWindow->backend().isX11() && viewWindow->backend().surfaceScale() != 1.f)
-            damage.scale(1.0 / viewWindow->backend().surfaceScale());
+            damage.scale(static_cast<float>(1.0 / viewWindow->backend().surfaceScale()));
         // Hyprland has consumed a dmabuf commit's damage already: it may be all of the surface
         if (damage.empty())
             damage = CRegion(CBox{0.0, 0.0, box->w, box->h});
@@ -224,6 +224,6 @@ void BackgroundDamageObserver::deferResample(std::chrono::steady_clock::time_poi
         return;
     }
     // one due earlier arms it again for this one
-    if (!timer->armed() || timer->leftUs() > std::chrono::duration_cast<std::chrono::microseconds>(delay).count())
+    if (!timer->armed() || timer->leftUs() > std::chrono::duration<float, std::micro>(delay).count())
         timer->updateTimeout(delay);
 }

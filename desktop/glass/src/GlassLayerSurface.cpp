@@ -103,7 +103,8 @@ void CGlassLayerSurface::markBackgroundDirty() {
     if (m_backgroundDirty)
         return;
     if (!m_gate.pass(std::chrono::steady_clock::now(), g_state->config.layersLiveResampleFps->value())) {
-        BackgroundDamageObserver::deferResample(*m_gate.heldUntil());
+        if (const auto& held = m_gate.heldUntil())
+            BackgroundDamageObserver::deferResample(*held);
         return;
     }
     m_backgroundDirty = true;
@@ -164,6 +165,8 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx) {
     if (!ls || !monitor || !source || !g_state->shaders.ready())
         return;
     const auto global = globalBox();
+    if (!global)
+        return;
     const auto box    = Geometry::toMonitorPixels(*global, monitor);
     const auto glass  = glassBox(monitor);
     m_watchBox        = paddedGlassBox(monitor);

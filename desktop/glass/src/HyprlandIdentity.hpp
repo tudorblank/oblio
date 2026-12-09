@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <format>
@@ -24,7 +25,7 @@ namespace HyprlandIdentity {
     return true;
 }
 
-enum class EVerdict {
+enum class EVerdict : uint8_t {
     Match,
     Mismatch,
     Unknown, // no usable tag or commit on one side

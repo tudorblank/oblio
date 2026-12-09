@@ -1,8 +1,9 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
-enum class ENotice {
+enum class ENotice : uint8_t {
     Warning,
     Error,
 };

@@ -10,7 +10,7 @@ template <>
 struct std::hash<Hyprutils::Math::Vector2D> {
     size_t operator()(const Hyprutils::Math::Vector2D& value) const noexcept {
         size_t seed = std::hash<double>{}(value.x);
-        seed ^= std::hash<double>{}(value.y) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+        seed ^= std::hash<double>{}(value.y) + 0x9e3779b9 + (seed << 6U) + (seed >> 2U);
         return seed;
     }
 };
@@ -23,7 +23,7 @@ namespace Hash {
 // hash without allocating.
 template <typename T, typename... Rest>
 inline void hashCombine(size_t& seed, const T& value, const Rest&... rest) {
-    seed ^= std::hash<T>{}(value) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+    seed ^= std::hash<T>{}(value) + 0x9e3779b9 + (seed << 6U) + (seed >> 2U);
     if constexpr (sizeof...(rest) > 0)
         hashCombine(seed, rest...);
 }

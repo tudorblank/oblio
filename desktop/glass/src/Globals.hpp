@@ -146,8 +146,6 @@ struct SGlobalState {
         }
     } dedupe;
 
-    // Pending re-enable of Hyprland shadows after a config reload (see main.cpp)
-    UP<SEventLoopDoLaterLock> shadowFixLock;
     // One timer for every resample the live_resample_fps limit deferred (see
     // BackgroundDamageObserver). Hyprland's timer list holds its own reference,
     // so it must be removed from it, not just dropped, before the plugin unloads.
@@ -168,7 +166,6 @@ inline std::unique_ptr<SGlobalState> g_pGlobalState;
 CGlassDecoration* glassDecorationFor(const PHLWINDOW& window);
 
 // Turns Hyprland shadows back on if window glass is in use and they are off.
-void scheduleShadowsForWindowGlass();
 
 inline constexpr std::string_view PLUGIN_NAME        = "oblio-glass";
 inline constexpr std::string_view PLUGIN_DESCRIPTION = "Oblio's glass for windows and the shell";

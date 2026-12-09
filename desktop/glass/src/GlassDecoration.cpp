@@ -42,14 +42,12 @@ void CGlassDecoration::updateNoBlurProp(bool glassEnabled) {
     if (m_noBlurApplied)
         return;
 
-    try {
-        const auto window = m_window.lock();
-        if (window && window->m_ruleApplicator) {
-            window->m_ruleApplicator->noBlur().set(true, Desktop::Types::PRIORITY_SET_PROP);
-            m_noBlurApplied = true;
-            damageEntire();
-        }
-    } catch (...) {}
+    const auto window = m_window.lock();
+    if (window && window->m_ruleApplicator) {
+        window->m_ruleApplicator->noBlur().set(true, Desktop::Types::PRIORITY_SET_PROP);
+        m_noBlurApplied = true;
+        damageEntire();
+    }
 }
 
 void CGlassDecoration::withdrawNoBlur() {
@@ -57,13 +55,11 @@ void CGlassDecoration::withdrawNoBlur() {
         return;
     m_noBlurApplied = false;
 
-    try {
-        const auto window = m_window.lock();
-        if (window && window->m_ruleApplicator) {
-            window->m_ruleApplicator->noBlur().unset(Desktop::Types::PRIORITY_SET_PROP);
-            damageEntire();
-        }
-    } catch (...) {}
+    const auto window = m_window.lock();
+    if (window && window->m_ruleApplicator) {
+        window->m_ruleApplicator->noBlur().unset(Desktop::Types::PRIORITY_SET_PROP);
+        damageEntire();
+    }
 }
 
 // Fullscreen toggles re-apply window rules, which can drop the noblur prop
@@ -94,7 +90,7 @@ SDecorationPositioningInfo CGlassDecoration::getPositioningInfo() {
     return info;
 }
 
-void CGlassDecoration::onPositioningReply(const SDecorationPositioningReply& reply) {}
+void CGlassDecoration::onPositioningReply(const SDecorationPositioningReply& /*reply*/) {}
 
 void CGlassDecoration::queueGlassPass(Render::CRenderContext& ctx, float alpha) {
     // A duplicate copy is redirected into the dedupe sink and dropped whole: it
@@ -142,9 +138,6 @@ void CGlassDecoration::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, flo
     const auto enabledResolution = resolveEnabled();
     const bool enabled = enabledResolution == EEnabledResolution::Enabled;
     updateNoBlurProp(enabled);
-    if (enabled && !m_glassWasEnabled)
-        scheduleShadowsForWindowGlass();
-    m_glassWasEnabled = enabled;
     if (!enabled) {
         // Only count a skip that resolveEnabled() itself attributes to
         // skip_opaque_windows — a tag or global-disable skip doesn't have a
@@ -265,7 +258,7 @@ bool CGlassDecoration::wantsBackgroundResample(Render::CRenderContext& ctx, PHLM
     return false;
 }
 
-void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& alpha) {
+void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& /*alpha*/) {
     // Belt and braces: draw() already refuses to queue a pass element for a foreign
     // render, but a caller that reaches renderPass() during one anyway must not sample
     // the foreign framebuffer into this decoration's persistent background cache.

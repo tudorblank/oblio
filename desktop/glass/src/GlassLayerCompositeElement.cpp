@@ -17,10 +17,8 @@ void CGlassLayerCompositeElement::drawGlass(Render::CRenderContext& ctx) {
 }
 
 void CGlassLayerCompositeElement::discard(Render::CRenderContext& ctx) {
-    RenderGuards::contain("layer glass composite discard", [&] {
-        if (m_data.layerState && !m_data.layerState->undoRedirect(ctx, ctx.m_data.pMonitor.lock()))
-            m_data.layerState->dropRedirect();
-    });
+    if (m_data.layerState && !m_data.layerState->undoRedirect(ctx, ctx.m_data.pMonitor.lock()))
+        m_data.layerState->dropRedirect();
     IPassElement::discard(ctx);
 }
 
@@ -44,17 +42,17 @@ static void settleAllRedirects(Render::CRenderContext& ctx) {
 }
 
 std::vector<UP<IPassElement>> CGlassLayerRedirectGuard::draw(Render::CRenderContext& ctx) {
-    RenderGuards::contain("layer glass end of frame", [&] { settleAllRedirects(ctx); });
+    settleAllRedirects(ctx);
     return {};
 }
 
 void CGlassLayerRedirectGuard::discard(Render::CRenderContext& ctx) {
-    RenderGuards::contain("layer glass end of frame", [&] { settleAllRedirects(ctx); });
+    settleAllRedirects(ctx);
     IPassElement::discard(ctx);
 }
 
 std::vector<UP<IPassElement>> CGlassLayerCompositeElement::draw(Render::CRenderContext& ctx) {
-    RenderGuards::contain("layer glass composite", [&] { drawGlass(ctx); });
+    drawGlass(ctx);
     return {};
 }
 

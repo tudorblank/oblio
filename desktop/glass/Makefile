@@ -1,7 +1,7 @@
 # Oblio glass Plugin
 
 CXX ?= g++
-CXXFLAGS = -fPIC -g -O2 -std=c++23
+CXXFLAGS = -fPIC -g -O2 -std=c++23 -Wall -Wextra -Wpedantic -Wshadow
 # Never ask for an executable stack, whatever an object or the linker defaults to:
 # glibc 2.41+ refuses to load such a library.
 LDFLAGS = -shared -Wl,-z,noexecstack

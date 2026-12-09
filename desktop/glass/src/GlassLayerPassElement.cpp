@@ -19,7 +19,7 @@ void CGlassLayerPassElement::drawGlass(Render::CRenderContext& ctx) {
 }
 
 std::vector<UP<IPassElement>> CGlassLayerPassElement::draw(Render::CRenderContext& ctx) {
-    RenderGuards::contain("layer glass sample", [&] { drawGlass(ctx); });
+    drawGlass(ctx);
     return {};
 }
 

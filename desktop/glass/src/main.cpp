@@ -45,15 +45,12 @@
 #include <string_view>
 #include <vector>
 
-void RenderGuards::reportRenderError(const char* where, const char* what) noexcept {
+void RenderGuards::reportRenderError(const char* where, const char* what) {
     static bool reported = false;
     if (reported || !PHANDLE)
         return;
     reported = true;
-    try {
-        HyprlandAPI::addNotification(PHANDLE, std::format("[{}] {} failed: {}; that draw was skipped", PLUGIN_NAME, where, what),
-                                     CHyprColor{1.0, 0.2, 0.2, 1.0}, 10000);
-    } catch (...) {}
+    HyprlandAPI::addNotification(PHANDLE, std::format("[{}] {}: {}", PLUGIN_NAME, where, what), CHyprColor{1.0, 0.2, 0.2, 1.0}, 10000);
 }
 
 static void clearLayerGlassOnClose(PHLLS layerSurface) {
@@ -502,43 +499,6 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext
     ((renderLayerFn)g_pGlobalState->renderLayerHook->m_original)(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
 }
 
-// Window glass samples a background Hyprland only composites while the shadow
-// decoration is in the render pipeline: without it, it reads stale or black content.
-static void ensureShadowsForWindowGlass() {
-    if (!g_pGlobalState)
-        return;
-
-    const auto& config = g_pGlobalState->config;
-    const bool windowGlassInUse =
-        std::ranges::any_of(g_pGlobalState->decorations, [](const auto& decoration) {
-            auto* glassDecoration = decoration.get();
-            return glassDecoration && glassDecoration->isGlassEnabled();
-        });
-    if (!windowGlassInUse)
-        return;
-
-    const auto shadowEnabled = Config::mgr()->getConfigValue("decoration:shadow:enabled");
-    if (!shadowEnabled.dataptr || !shadowEnabled.type)
-        return;
-
-    if (*shadowEnabled.type != typeid(Config::BOOL))
-        return;
-
-    // Set the value the way hl.config() does at runtime. hyprctl eval would do
-    // the same but also clears the list hyprctl configerrors shows.
-    auto* const shadow = *reinterpret_cast<Config::BOOL* const*>(shadowEnabled.dataptr);
-    if (!*shadow) {
-        *shadow = true;
-        Config::Supplementary::refresher()->scheduleRefresh(Config::Supplementary::REFRESH_WINDOW_STATES);
-    }
-}
-
-// Deferred so the value is never written inside a config reload or a render pass
-void scheduleShadowsForWindowGlass() {
-    if (g_pGlobalState && g_pEventLoopManager)
-        g_pGlobalState->shadowFixLock = g_pEventLoopManager->doLaterLock([] { ensureShadowsForWindowGlass(); });
-}
-
 // ── Hook target resolution ───────────────────────────────────────────────────
 
 // Hyprland 0.57.0 symbols. Itanium mangling encodes the full signature, so a match is exactly the overload the hooks were written for.
@@ -689,8 +649,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         BackgroundDamageObserver::refreshEnabled();
         // `enabled` may have changed, and windows that were open when the plugin loaded need theirs
         syncAllWindowGlass();
-        // every reload restores the user's value
-        scheduleShadowsForWindowGlass();
     }));
 
 
@@ -742,7 +700,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
     s_instanceActive = false;
 
     // a pending callback would run after dlclose
-    g_pGlobalState->shadowFixLock.reset();
 
     g_pGlobalState->listeners.clear();
     BackgroundDamageObserver::setEnabled(false);

@@ -31,7 +31,7 @@ void CGlassPassElement::drawGlass(Render::CRenderContext& ctx) {
 }
 
 std::vector<UP<IPassElement>> CGlassPassElement::draw(Render::CRenderContext& ctx) {
-    RenderGuards::contain("window glass", [&] { drawGlass(ctx); });
+    drawGlass(ctx);
     return {};
 }
 
@@ -112,10 +112,8 @@ void CGlassPassElement::discard(Render::CRenderContext& ctx) {
     // invisible to every other counter this file records. The only way
     // `hyprctl oblio_glass stats` can show how many glass windows exist versus
     // how many are actually being kept current.
-    RenderGuards::contain("window glass discard", [&] {
-        if (const auto monitor = ctx.m_data.pMonitor.lock())
-            Diagnostics::recordWindowPassDiscarded(monitor->m_id);
-    });
+    if (const auto monitor = ctx.m_data.pMonitor.lock())
+        Diagnostics::recordWindowPassDiscarded(monitor->m_id);
 
     IPassElement::discard(ctx);
 }

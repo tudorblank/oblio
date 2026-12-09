@@ -16,7 +16,6 @@
 #include <hyprland/src/protocols/types/SurfaceRole.hpp>
 
 #include <algorithm>
-#include <exception>
 #include <format>
 
 using namespace Desktop::View;
@@ -89,21 +88,6 @@ namespace {
         return !window->m_workspace || window->m_workspace->visible();
     }
 
-    // Signal callbacks run inside Hyprland's emit, so an escaping exception would
-    // unwind through the compositor. Covers exceptions only, not asserts.
-    bool listenerExceptionReported = false;
-
-    void reportListenerException(std::string_view what) {
-        if (listenerExceptionReported)
-            return;
-
-        listenerExceptionReported = true;
-        HyprlandAPI::addNotificationV2(PHANDLE, {
-            {"text", std::format("[{}] exception in surface listener: {}", PLUGIN_NAME, what)},
-            {"time", (uint64_t)8000},
-            {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
-        });
-    }
 
     void onSurfaceCommit(const SP<CWLSurfaceResource>& resource) {
         if (!g_pGlobalState || !resource)
@@ -226,27 +210,14 @@ namespace {
 
         auto& entry  = watched[key];
         entry.commit = resource->m_events.commit.listen([key] {
-            try {
-                if (const auto surface = key.lock()) {
-                    onSurfaceCommit(surface);
-                }
-            } catch (const std::exception& e) {
-                reportListenerException(e.what());
-            } catch (...) {
-                reportListenerException("unknown exception");
-            }
+            if (const auto surface = key.lock())
+                onSurfaceCommit(surface);
         });
         // erasing from inside the callback is safe: the emitting signal holds a
         // strong ref for the whole emit and the capture is by value
         entry.destroy = wlSurface->m_events.destroy.listen([key] {
-            try {
-                if (g_pGlobalState)
-                    g_pGlobalState->watchedSurfaces.erase(key);
-            } catch (const std::exception& e) {
-                reportListenerException(e.what());
-            } catch (...) {
-                reportListenerException("unknown exception");
-            }
+            if (g_pGlobalState)
+                g_pGlobalState->watchedSurfaces.erase(key);
         });
     }
 
@@ -258,23 +229,17 @@ namespace {
     }
 
     void flushDeferredResamples() {
-        try {
-            if (!g_pGlobalState)
-                return;
+        if (!g_pGlobalState)
+            return;
 
-            const auto now = std::chrono::steady_clock::now();
-            for (const auto& decoration : g_pGlobalState->decorations) {
-                if (auto* glassDecoration = decoration.get())
-                    glassDecoration->flushDeferredResample(now);
-            }
-            for (const auto& [layer, state] : g_pGlobalState->layerSurfaces) {
-                if (state)
-                    state->flushDeferredResample(now);
-            }
-        } catch (const std::exception& e) {
-            reportListenerException(e.what());
-        } catch (...) {
-            reportListenerException("unknown exception");
+        const auto now = std::chrono::steady_clock::now();
+        for (const auto& decoration : g_pGlobalState->decorations) {
+            if (auto* glassDecoration = decoration.get())
+                glassDecoration->flushDeferredResample(now);
+        }
+        for (const auto& [layer, state] : g_pGlobalState->layerSurfaces) {
+            if (state)
+                state->flushDeferredResample(now);
         }
     }
 

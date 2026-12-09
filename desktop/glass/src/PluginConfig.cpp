@@ -99,11 +99,6 @@ static StringConfigPtr getStringPtr(HANDLE /*handle*/, const char* key) {
     return {.dataptr = value.dataptr, .type = value.type};
 }
 
-static BoolConfigPtr getBoolPtr(HANDLE /*handle*/, const char* key) {
-    const auto value = Config::mgr()->getConfigValue(key);
-    return {.dataptr = value.dataptr, .type = value.type};
-}
-
 void initConfigPointers(HANDLE handle, SPluginConfig& config) {
     config.manageWindowBlur  = getStaticPtr<Config::BOOL>(handle, ConfigKeys::MANAGE_WINDOW_BLUR);
     config.skipOpaqueWindows = getStaticPtr<Config::BOOL>(handle, ConfigKeys::SKIP_OPAQUE_WINDOWS);
@@ -173,13 +168,6 @@ static std::string callerLocation(lua_State* L) {
     // A file chunk is named "@path"; a hyprctl eval chunk is named by its whole code, which short_src truncates
     const char* source = ar.source && *ar.source == '@' ? ar.source + 1 : ar.short_src;
     return std::format("{}:{}", source, ar.currentline);
-}
-
-// For oblio_glass.preset and oblio_glass.layer, whose C++ objects a Lua error would unwind past:
-// the message goes to the error list `hyprctl configerrors` shows and the call carries on.
-static void reportLuaError(lua_State* L, std::string_view function, const std::string& message) {
-    const std::string where = callerLocation(L);
-    luaConfigManager().addError(std::format("{}{}oblio_glass.{}: {}", where, where.empty() ? "" : ": ", function, message));
 }
 
 struct SLuaConfigContext {
@@ -283,17 +271,6 @@ static int handleLuaConfig(lua_State* L) {
         return lua_error(L);
     lua_pop(L, 1); // hl
     return 0;
-}
-
-// ── Lua preset handler ──────────────────────────────────────────────────────
-
-static std::optional<double> luaFiniteNumber(lua_State* L, int index) {
-    if (lua_isnumber(L, index)) {
-        const double value = lua_tonumber(L, index);
-        if (std::isfinite(value))
-            return value;
-    }
-    return std::nullopt;
 }
 
 // Live calls (og.style, og.unstyle, og.shapes) answer true, or false and what was wrong, which they

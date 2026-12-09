@@ -15,6 +15,8 @@
 
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/desktop/state/FadingOutState.hpp>
+#include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
@@ -127,22 +129,16 @@ static void foldFadeouts(const PHLMONITOR& monitor, size_t& hash) {
     }
 }
 
-static void onNewWindow(const PHLWINDOW& window) {
-    if (std::ranges::any_of(window->presentation().decorations(),
-                            [](const auto& decoration) { return decoration->getDisplayName() == "Oblio glass"; }))
-        return;
-
-    auto decoration = makeShared<CGlassDecoration>(window);
-    g_pGlobalState->decorations.emplace_back(decoration);
-    decoration->m_self = decoration;
-    HyprlandAPI::addWindowDecoration(PHANDLE, window, std::move(decoration));
-}
-
-static void onCloseWindow(PHLWINDOW window) {
-    std::erase_if(g_pGlobalState->decorations, [&window](const auto& decoration) {
-        auto* deco = decoration.get();
-        return !deco || deco->getOwner() == window;
-    });
+// Only windows whose rules ask for glass carry the decoration: oblio_glass_enabled (or enabled = true),
+// never oblio_glass_disabled.
+static bool wantsWindowGlass(const PHLWINDOW& window) {
+    if (!window || !window->m_ruleApplicator)
+        return false;
+    const auto& tags = window->m_ruleApplicator->m_tagKeeper;
+    if (tags.isTagged(std::string(TAG_DISABLED)))
+        return false;
+    const auto& enabled = g_pGlobalState->config.enabled;
+    return (enabled && **enabled) || tags.isTagged(std::string(TAG_ENABLED));
 }
 
 CGlassDecoration* glassDecorationFor(const PHLWINDOW& window) {
@@ -152,6 +148,37 @@ CGlassDecoration* glassDecorationFor(const PHLWINDOW& window) {
             return deco;
     }
     return nullptr;
+}
+
+// Gives a window the decoration or takes it away, as its rules now say (open, rules, reload).
+static void syncWindowGlass(const PHLWINDOW& window) {
+    if (!window)
+        return;
+    auto* current = glassDecorationFor(window);
+    const bool want = wantsWindowGlass(window);
+    if (want && !current) {
+        auto decoration = makeShared<CGlassDecoration>(window);
+        g_pGlobalState->decorations.emplace_back(decoration);
+        decoration->m_self = decoration;
+        HyprlandAPI::addWindowDecoration(PHANDLE, window, std::move(decoration));
+    } else if (!want && current) {
+        current->damageEntire();
+        std::erase_if(g_pGlobalState->decorations, [current](const auto& decoration) { return decoration.get() == current; });
+        HyprlandAPI::removeWindowDecoration(PHANDLE, current);
+    }
+}
+
+static void syncAllWindowGlass() {
+    for (const auto& window : Desktop::windowState()->windows())
+        if (window && !window->isHidden() && window->mapped())
+            syncWindowGlass(window);
+}
+
+static void onCloseWindow(PHLWINDOW window) {
+    std::erase_if(g_pGlobalState->decorations, [&window](const auto& decoration) {
+        auto* deco = decoration.get();
+        return !deco || deco->getOwner() == window;
+    });
 }
 
 // Hyprland skips window decorations when internal fullscreen mode is
@@ -170,18 +197,24 @@ static void drawGlassForFullscreenWindow(Render::CRenderContext& ctx, const PHLW
         deco->draw(ctx, monitor, 1.f, window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(window->m_workspace))); // alpha unused, recomputed in renderPass
 }
 
-// Hyprland draws X11 override-redirect and no-border windows (menus, tooltips, splash) without
-// decorations, yet they still fade in and out over glass, so draw() never folds them into the
-// render-order fingerprint. Fullscreen ones are folded by drawGlassForFullscreenWindow().
-static void foldUndecoratedWindow(Render::CRenderContext& ctx, const PHLWINDOW& window, const PHLMONITOR& monitor) {
-    if (!window->backend().traits().suggestsNoBorder ||
-        Fullscreen::controller()->getFullscreenModes(window).internal == Fullscreen::FSMODE_FULLSCREEN)
+// Every window drawn over the monitor, in z-order, goes into its render-order fingerprint (glass
+// or not, decorated or not): a window moving, fading or restacking behind glass changes it.
+// Hyprland draws some windows twice a frame (floating over fullscreen): only the first counts.
+static void foldWindow(const PHLWINDOW& window, const PHLMONITOR& monitor) {
+    auto& folded = g_pGlobalState->foldedThisFrame;
+    if (std::ranges::find(folded, window.get()) != folded.end())
         return;
+    folded.push_back(window.get());
 
-    if (auto* deco = glassDecorationFor(window)) {
-        const auto presentation = window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(window->m_workspace));
-        deco->foldRenderFingerprint(ctx, monitor, presentation.alpha * presentation.fadeAlpha);
-    }
+    const auto workspace = window->m_workspace;
+    const Vector2D workspaceRenderOffset =
+        (workspace && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED)) ? workspace->m_renderOffset->value() : Vector2D();
+    const auto fullscreenMode = Fullscreen::controller()->getFullscreenModes(window).internal;
+    const auto presentation   = window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(workspace));
+
+    auto& fingerprint = g_pGlobalState->renderFingerprints[monitor->m_id];
+    Hash::hashCombine(fingerprint.runningHash, window.get(), window->positionAnimation()->value(), window->sizeAnimation()->value(),
+                      presentation.alpha * presentation.fadeAlpha, fullscreenMode, workspaceRenderOffset);
 }
 
 // ── Duplicate window copies ──────────────────────────────────────────────────
@@ -259,6 +292,12 @@ static bool isRedundantCopy(const PHLWINDOW& window, const PHLMONITOR& monitor) 
     return g_pHyprRenderer->shouldRenderWindow(window, monitor);
 }
 
+// Only a window drawing glass needs its first copy dropped: its glass must sample the scene once.
+static bool isGlassed(const PHLWINDOW& window) {
+    const auto* deco = glassDecorationFor(window);
+    return deco && deco->isGlassEnabled();
+}
+
 static void beginWindowRender(Render::CRenderContext& ctx) {
     // Before any early return: snapshots and foreign renders queue their glass
     // into the pass they render, and before the dedupe redirect below.
@@ -290,14 +329,14 @@ static void beginWindowRender(Render::CRenderContext& ctx) {
         // renderWindow queues its surfaces, shadow and border through
         // addPassElement, so redirecting the pass for its duration drops that
         // whole copy, popups included. Our own glass is skipped in queueGlassPass.
-        else if (!dedupe.guard && isRedundantCopy(window, monitor)) {
+        else if (!dedupe.guard && isGlassed(window) && isRedundantCopy(window, monitor)) {
             dedupe.sink.clear();
             dedupe.guard = g_pHyprRenderer->redirectPass(ctx, &dedupe.sink);
             dedupe.dropped.push_back(window.get());
         }
     }
 
-    foldUndecoratedWindow(ctx, window, monitor);
+    foldWindow(window, monitor);
     drawGlassForFullscreenWindow(ctx, window, monitor);
 }
 
@@ -320,6 +359,7 @@ static void onRenderStage(const Event::SRenderStageEvent event) {
             // one serial per monitor frame, including the solitary fast path
             // which emits no RENDER_PRE_WINDOWS
             ++g_pGlobalState->frameSerial;
+            g_pGlobalState->foldedThisFrame.clear();
             g_pGlobalState->dedupe.reset();
             // before any glass is queued: never a compile in the middle of the pass
             g_pGlobalState->shaderManager.initializeIfNeeded();
@@ -580,7 +620,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_pGlobalState               = std::make_unique<SGlobalState>();
     g_pGlobalState->versionCheck = LoadGuard::checkResult(verdict);
 
-    g_pGlobalState->listeners.push_back(Event::bus()->m_events.window.open.listen([&](PHLWINDOW w) { onNewWindow(w); }));
+    g_pGlobalState->listeners.push_back(Event::bus()->m_events.window.open.listen([](PHLWINDOW w) { syncWindowGlass(w); }));
+    g_pGlobalState->listeners.push_back(Event::bus()->m_events.window.updateRules.listen([](PHLWINDOW w) { syncWindowGlass(w); }));
 
     g_pGlobalState->listeners.push_back(Event::bus()->m_events.window.close.listen([&](PHLWINDOW w) { onCloseWindow(w); }));
     g_pGlobalState->listeners.push_back(Event::bus()->m_events.input.mouse.move.listen([](Vector2D pointer, Event::SCallbackInfo&) { onPointerMove(pointer); }));
@@ -654,6 +695,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         validateConfig();
         // config values are only final here: Hyprland reloads the config after PLUGIN_INIT returns
         BackgroundDamageObserver::refreshEnabled();
+        // `enabled` may have changed, and windows that were open when the plugin loaded need theirs
+        syncAllWindowGlass();
         // every reload restores the user's value
         scheduleShadowsForWindowGlass();
     }));
@@ -663,11 +706,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     initConfigPointers(PHANDLE, g_pGlobalState->config);
     Diagnostics::registerHyprCtlCommand(PHANDLE);
 
-    for (auto& window : Desktop::viewState()->windows()) {
-        if (window->isHidden() || !window->mapped())
-            continue;
-        onNewWindow(window);
-    }
+    // windows already open get theirs on the config reload that follows every plugin load
 
     // Hook renderLayer for layer surface glass support
     // Fallback match for the overload Render::IHyprRenderer::renderLayer(CRenderContext&, PHLLS, PHLMONITOR, steady_tp, bool, bool, bool)

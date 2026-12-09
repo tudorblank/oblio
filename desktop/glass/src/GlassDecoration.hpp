@@ -35,11 +35,6 @@ class CGlassDecoration : public IHyprWindowDecoration {
     // window's own surface tree.
     void markBackgroundDirty();
 
-    // Folds this window into the monitor's render-order fingerprint. Public because
-    // Hyprland draws some windows without decorations (X11 menus, tooltips), so
-    // draw() never runs for them and main.cpp folds them from the window stage.
-    void foldRenderFingerprint(Render::CRenderContext& ctx, const PHLMONITOR& monitor, float alpha);
-
     // Applies a mark markBackgroundDirty() owed under the rate limit once its
     // deadline passed, or re-arms the shared timer for it.
     void flushDeferredResample(std::chrono::steady_clock::time_point now);
@@ -104,13 +99,6 @@ class CGlassDecoration : public IHyprWindowDecoration {
     // per frame, and only the last glass may sample and blur.
     uint64_t m_glassFrameSerial = 0;
     uint32_t m_glassQueueIndex  = 0;
-
-    // Frame serial this window last folded into the monitor's render-order
-    // fingerprint. draw() itself can run more than once per monitor frame for
-    // the same window (floating over fullscreen), and only the first copy may
-    // fold — a second fold in the same frame would make the hash depend on how
-    // many duplicate copies happened to render, not on the scene.
-    uint64_t m_lastFoldedFrameSerial = 0;
 
     void               queueGlassPass(Render::CRenderContext& ctx, float alpha);
     [[nodiscard]] bool isCurrentGlassPass(uint64_t serial, uint32_t index) const {

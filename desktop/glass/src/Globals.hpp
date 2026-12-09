@@ -57,6 +57,9 @@ struct SGlobalState {
     StyleMap pendingStyles;
     uint64_t stylesEpoch = 1;
 
+    // Windows folded into a render-order fingerprint this monitor frame (main.cpp foldWindow).
+    std::vector<const Desktop::View::CWindow*> foldedThisFrame;
+
     // Shared blur temp framebuffer (reused across all decorations since they render sequentially)
     SP<Render::IFramebuffer> blurTempFramebuffer;
 

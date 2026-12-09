@@ -168,34 +168,9 @@ void CGlassDecoration::queueGlassPass(Render::CRenderContext& ctx, float alpha) 
 // once per frameSerial: draw() itself runs 2-3x per monitor frame for a floating
 // window over fullscreen, and folding every copy would make the hash depend on
 // how many of those copies happened to render this frame rather than on the scene.
-void CGlassDecoration::foldRenderFingerprint(Render::CRenderContext& ctx, const PHLMONITOR& monitor, float alpha) {
-    if (!g_pGlobalState || !monitor || RenderGuards::isForeignRender(ctx))
-        return;
-
-    if (g_pGlobalState->frameSerial != 0 && m_lastFoldedFrameSerial == g_pGlobalState->frameSerial)
-        return;
-
-    const auto window = m_window.lock();
-    if (!window)
-        return;
-
-    const auto workspace = window->m_workspace;
-    const Vector2D workspaceRenderOffset =
-        (workspace && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED)) ? workspace->m_renderOffset->value() : Vector2D();
-    const auto fullscreenMode = Fullscreen::controller()->getFullscreenModes(window).internal;
-
-    auto& fingerprint = g_pGlobalState->renderFingerprints[monitor->m_id];
-    Hash::hashCombine(fingerprint.runningHash, window.get(), window->positionAnimation()->value(),
-                       window->sizeAnimation()->value(), alpha, fullscreenMode, workspaceRenderOffset);
-
-    m_lastFoldedFrameSerial = g_pGlobalState->frameSerial;
-}
-
 void CGlassDecoration::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, float const& alpha, const Render::SWindowRenderPresentation&) {
     if (!g_pGlobalState)
         return;
-
-    foldRenderFingerprint(ctx, monitor, alpha);
 
     const auto enabledResolution = resolveEnabled();
     const bool enabled = enabledResolution == EEnabledResolution::Enabled;
@@ -427,10 +402,10 @@ void CGlassDecoration::updateWindow(PHLWINDOW) {
     if (g_pHyprRenderer->context().active())
         return;
 
-    damageEntire();
-
     if (!g_pGlobalState || resolveEnabled() != EEnabledResolution::Enabled)
         return;
+
+    damageEntire();
 
     const auto ownWindow = m_window.lock();
     if (!ownWindow)

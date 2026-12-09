@@ -208,10 +208,8 @@ int handleLuaShapes(lua_State* L) {
             continue;
         if (const auto monitor = layer->m_monitor.lock(); !monitorName.empty() && (!monitor || monitor->m_name != monitorName))
             continue;
-        if (const auto box = state->globalBox()) {
-            g_pHyprRenderer->damageBox(*box);
-            damaged = true;
-        }
+        state->onShapesChanged();
+        damaged = true;
     }
     if (!damaged)
         for (const auto& monitor : State::monitorState()->monitors())

@@ -48,7 +48,7 @@ std::vector<UP<IPassElement>> CGlassLayerSampleElement::draw(Render::CRenderCont
 }
 
 std::optional<CBox> CGlassLayerSampleElement::boundingBox(Render::CRenderContext& ctx) {
-    return g_state ? m_layer->paddedGlassBox(ctx.m_data.pMonitor.lock()) : std::nullopt;
+    return g_state ? m_layer->paddedSampleBox(ctx.m_data.pMonitor.lock()) : std::nullopt;
 }
 
 bool CGlassLayerSampleElement::needsLiveBlur(Render::CRenderContext& ctx) {

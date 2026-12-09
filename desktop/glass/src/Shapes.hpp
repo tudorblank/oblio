@@ -104,3 +104,16 @@ struct SLayerShapes {
         return std::nullopt;
     return Hyprutils::Math::CBox{layer.x + x0, layer.y + y0, x1 - x0, y1 - y0};
 }
+
+// What is sampled for that glass: its box out to a grid on the layer, inside the layer. Glass that
+// moves or grows stays on one sample until it crosses a line; a sample box that followed it would
+// shift the half-resolution blur by a fraction of a pixel every frame, which shimmers.
+inline constexpr double SAMPLE_GRID_PX = 32.0;
+
+[[nodiscard]] inline Hyprutils::Math::CBox sampleGridBox(const Hyprutils::Math::CBox& glass, const Hyprutils::Math::CBox& layer) {
+    const auto   down = [](double value) { return std::floor(value / SAMPLE_GRID_PX) * SAMPLE_GRID_PX; };
+    const auto   up   = [](double value) { return std::ceil(value / SAMPLE_GRID_PX) * SAMPLE_GRID_PX; };
+    const double x0 = std::max(0.0, down(glass.x - layer.x)), y0 = std::max(0.0, down(glass.y - layer.y));
+    const double x1 = std::min(layer.w, up(glass.x + glass.w - layer.x)), y1 = std::min(layer.h, up(glass.y + glass.h - layer.y));
+    return {layer.x + x0, layer.y + y0, x1 - x0, y1 - y0};
+}

@@ -56,13 +56,19 @@ std::optional<CBox> CGlassLayerSurface::glassBox(const PHLMONITOR& monitor) cons
     return pixels ? shapesPixelBox(*list, *pixels, monitor->m_scale) : std::nullopt;
 }
 
+std::optional<CBox> CGlassLayerSurface::sampleBox(const PHLMONITOR& monitor) const {
+    const auto glass = glassBox(monitor);
+    const auto layer = glass ? Geometry::toMonitorPixels(*globalBox(), monitor) : std::nullopt;
+    return layer ? std::optional{sampleGridBox(*glass, *layer)} : std::nullopt;
+}
+
 std::optional<CBox> CGlassLayerSurface::paddedBox(const PHLMONITOR& monitor) const {
     const auto box = globalBox();
     return box ? Geometry::toPaddedLogical(Geometry::toMonitorPixels(*box, monitor), monitor, GlassRenderer::SAMPLE_PADDING_PX) : std::nullopt;
 }
 
-std::optional<CBox> CGlassLayerSurface::paddedGlassBox(const PHLMONITOR& monitor) const {
-    return Geometry::toPaddedLogical(glassBox(monitor), monitor, GlassRenderer::SAMPLE_PADDING_PX);
+std::optional<CBox> CGlassLayerSurface::paddedSampleBox(const PHLMONITOR& monitor) const {
+    return Geometry::toPaddedLogical(sampleBox(monitor), monitor, GlassRenderer::SAMPLE_PADDING_PX);
 }
 
 bool CGlassLayerSurface::animating() const {
@@ -82,7 +88,7 @@ bool CGlassLayerSurface::ownsSurface(const SP<CWLSurfaceResource>& surface) cons
 void CGlassLayerSurface::damageSampleRegion() {
     const auto ls      = layer();
     const auto monitor = ls ? ls->m_monitor.lock() : nullptr;
-    if (const auto box = paddedGlassBox(monitor))
+    if (const auto box = paddedSampleBox(monitor))
         g_pHyprRenderer->damageBox(box->copy().translate(monitor->m_position));
 }
 
@@ -97,6 +103,16 @@ void CGlassLayerSurface::damageIfMoved() {
     m_lastSize     = box->size();
     damageSampleRegion();
     g_state->sceneChanged(ls->m_monitor.lock());
+}
+
+void CGlassLayerSurface::onShapesChanged() {
+    const auto ls  = layer();
+    const auto box = globalBox();
+    if (!ls || !box)
+        return;
+    g_pHyprRenderer->damageBox(*box);
+    if (wantsSample(ls->m_monitor.lock()))
+        damageSampleRegion();
 }
 
 void CGlassLayerSurface::markBackgroundDirty() {
@@ -168,15 +184,15 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx) {
     if (!global)
         return;
     const auto box    = Geometry::toMonitorPixels(*global, monitor);
-    const auto glass  = glassBox(monitor);
-    m_watchBox        = paddedGlassBox(monitor);
+    const auto sample = sampleBox(monitor);
+    m_watchBox        = paddedSampleBox(monitor);
     if (m_watchBox)
         m_watchBox->translate(monitor->m_position);
-    if (!box || !glass)
+    if (!box || !sample)
         return;
 
     const Diagnostics::CScopedStageTimer timer(ctx, Diagnostics::EStage::LayerSample);
-    if (!refreshSample(ctx, monitor, *glass))
+    if (!refreshSample(ctx, monitor, *sample))
         return;
 
     // FP16 (HDR) keeps its range; else 8 bits of alpha, which the monitor's own format may not have

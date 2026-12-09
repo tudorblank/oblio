@@ -31,11 +31,13 @@ class CGlassLayerSurface {
 
     // The layer, global logical px; none once it is gone.
     [[nodiscard]] std::optional<CBox> globalBox() const;
-    // What its glass is sampled and drawn over, framebuffer px: the shapes' box, or none.
+    // What its glass is drawn over, framebuffer px: the shapes' box, or none.
     [[nodiscard]] std::optional<CBox> glassBox(const PHLMONITOR& monitor) const;
-    // The layer and its glass, padded, as pass elements' bounding boxes.
+    // What it is sampled over: that box on a grid (sampleGridBox).
+    [[nodiscard]] std::optional<CBox> sampleBox(const PHLMONITOR& monitor) const;
+    // The layer and what is sampled for it, padded, as pass elements' bounding boxes.
     [[nodiscard]] std::optional<CBox> paddedBox(const PHLMONITOR& monitor) const;
-    [[nodiscard]] std::optional<CBox> paddedGlassBox(const PHLMONITOR& monitor) const;
+    [[nodiscard]] std::optional<CBox> paddedSampleBox(const PHLMONITOR& monitor) const;
 
     // The cached sample is missing or stale. needsLiveBlur() and sampleAndRedirect() must get the
     // same answer in a frame.
@@ -49,11 +51,13 @@ class CGlassLayerSurface {
     void composite(Render::CRenderContext& ctx, float alpha);
 
     void damageIfMoved();
+    // New shapes: drawn again, and sampled when they left what was.
+    void onShapesChanged();
 
     // What is behind it changed: a new sample in the next frame, at most layers:live_resample_fps a second.
     void                                      markBackgroundDirty();
     void                                      flushHeldMark();
-    // Whose commits are its background: the padded glass box, global logical px, as last drawn.
+    // Whose commits are its background: the padded sample box, global logical px, as last drawn.
     [[nodiscard]] const std::optional<CBox>&  watchBox() const { return m_watchBox; }
     // A commit of the layer's own surfaces is not.
     [[nodiscard]] bool                        ownsSurface(const SP<CWLSurfaceResource>& surface) const;
@@ -62,7 +66,7 @@ class CGlassLayerSurface {
     PHLLSREF                  m_layer;
     SP<Render::IFramebuffer>  m_sample;
     GlassRenderer::SSampleMap m_sampleMap;
-    CBox                      m_sampledBox;            // the glass box it was taken for: one inside it fits too
+    CBox                      m_sampledBox;            // the box it was taken over: glass inside it needs no other
     uint64_t                  m_sampledGeneration = 0; // the monitor's (SMonitorState)
     bool                      m_hasSample         = false;
     bool                      m_backgroundDirty   = false;

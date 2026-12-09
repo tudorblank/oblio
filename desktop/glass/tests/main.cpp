@@ -184,6 +184,14 @@ void shapes() {
     CHECK(cut && cut->x == layer.x && cut->y == layer.y && cut->w == layer.w && cut->h == layer.h);
     CHECK(!shapesPixelBox({{.x = -80, .y = 10, .w = 50, .h = 50, .radii = {}}}, layer, 1.0));
     CHECK(!shapesPixelBox({{.x = 2000, .y = 10, .w = 50, .h = 50, .radii = {}}}, layer, 1.0));
+    // sampled on a grid: a card that moves keeps its sample's box, one that grows past a line doesn't
+    const Hyprutils::Math::CBox big{101, 51, 999, 499};
+    const auto                  grid = sampleGridBox({101 + 70, 51 + 40, 100, 50}, big);
+    CHECK(grid.x == 101 + 64 && grid.y == 51 + 32 && grid.w == 128 && grid.h == 64);
+    for (int moved = 0; moved <= 20; moved++)
+        CHECK(sampleGridBox({101.0 + 70 + moved, 51 + 40, 100, 50}, big) == grid);
+    CHECK(sampleGridBox({101.0 + 70 + 24, 51 + 40, 100, 50}, big).w == 160);
+    CHECK(sampleGridBox(big, big) == big); // never past the layer
     // only as many as the shader draws
     std::vector<SGlassShape> many(MAX_SHAPES, one);
     many.push_back({.x = 800, .y = 400, .w = 10, .h = 10, .radii = {}});

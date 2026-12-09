@@ -542,24 +542,24 @@ added at the user's request). 3.6 and 3.7 dropped with the user (no measured cos
 
 ### Phase 4: slim oblio-glass
 
-- [ ] 4.1 Cut what Oblio does not use (GL section 3 table): item protocol + helper, subsurface glass, layer popup glass,
+- [x] 4.1 Cut what Oblio does not use (GL section 3 table): item protocol + helper, subsurface glass, layer popup glass,
   contour, mask modes, x-ray, frost, focus light, lens edge, self sample, geometry events, theme overrides, extra presets,
   `og.preset`/`og.layer`, variant system, dead diagnostics, BuildChannel. Hook on `CRenderPass::add` removed.
   (GL-C5, GL-M1, GL-M2, GL-M15, GL-M21)
-- [ ] 4.2 One flat `SStyle` with every field, a constexpr default (today's pomme), no sentinels, no inheritance;
+- [x] 4.2 One flat `SStyle` with every field, a constexpr default (today's pomme), no sentinels, no inheritance;
   uniforms from it; style handles per layer; no per-frame allocations. (GL-M3, GL-M4, GL-M16, GL-M17)
-- [ ] 4.3 Render costs: sample and draw over the shapes' bounding box; one temp framebuffer per monitor; decoration
+- [x] 4.3 Render costs: sample and draw over the shapes' bounding box; one temp framebuffer per monitor; decoration
   only on tagged windows (no damage before the check); pointer glow only near glass that uses it; duplicate removal only
   for glassed windows; observer boxes precomputed; shaders compiled up front; restyle invalidates only on change.
   (GL-M5, GL-M6, GL-M7, GL-M8, GL-M9, GL-M18, GL-M19, GL-M20)
-- [ ] 4.4 Hygiene: no try/catch, globals into one state struct, RAII hooks and listeners, `.lock()` and base accessors,
+- [x] 4.4 Hygiene: no try/catch, globals into one state struct, RAII hooks and listeners, `.lock()` and base accessors,
   diagnostics behind debug, stale shapes/presets pruned, plugin never writes Settings-owned values (shadow), build
   flags `-Wall -Wextra -Wpedantic -Wshadow` + a sanitizer build, dead build files removed, unit tests for pure logic.
   (GL-M10, GL-M11, GL-M12, GL-M13, GL-M22, GL-M23, GL-M24, GL minor)
-- [ ] 4.5 New Lua API: `og.style(id, complete style)`, `og.unstyle(id)`, `og.shapes(ns, monitor, shapes, styleId)`,
+- [x] 4.5 New Lua API: `og.style(id, complete style)`, `og.unstyle(id)`, `og.shapes(ns, monitor, shapes, styleId)`,
   results returned to the caller (never configerrors), one window tag `oblio_glass:<styleId>`,
   `hyprctl -j oblio_glass status` as the probe; Glass.qml and Styles.qml updated. (GL-M14, GL section 4, ST-m6)
-- [ ] 4.6 Measure before/after (0.2 scenarios + Hyprland CPU with glass) and record the line count.
+- [x] 4.6 Measure before/after (0.2 scenarios + Hyprland CPU with glass) and record the line count.
 
 ### Phase 5: view refactors per area (follow the CONVENTIONS checklists)
 
@@ -4048,3 +4048,15 @@ desktop/glass/
   for [oblio] and the user's untracked PRACTICES-A.md). Phase 3 in short: the shell runs with NO helper processes at
   idle (desktop files, network, brightness native in oblio-core); slider 60 fps; wallpaper page -100 MiB. Next:
   Phase 4 (slim oblio-glass), one lane alone.
+- 2026-12-09: SUPER+X restored (togglesplit, next to SUPER+J): Phase 2 had removed it as a duplicate (fad485d).
+- 2026-12-09: PHASE 4 done (lane 4A, merged, synced): tasks 4.1-4.6. desktop/glass 13,354 -> 4,797 lines (243 of them
+  tests); new Lua API with the shell changed in the same commit (70b19d6). Found on the way: 4.4's `make test` caught a
+  shape outside its layer drawing a 2 px strip; layer glass over a window's glass could be up to 9/255 stale (main had
+  it too). Window glass does not need the shadow pass. Measured (MEASUREMENTS "After Phase 4"): GPU -27 % scrolling
+  Settings, -23 % or more with a window moving over glass; Hyprland's CPU the same (still about
+  1.6x that of its own blur, cause not measured); Hyprland's memory +1 to +1.7 MB (cause not looked into). Accepted by the user: up to 1/255 rounding from 4.3.
+  Live: swapped in without a re-login (Hyprland's PID unchanged), bar and dock glass within 1/255 of the pre-sync
+  screenshot, style values in settings.lua equal, Settings drawn with glass, settings.json unchanged, log clean,
+  second setup run a no-op. NOT TESTED: HDR, scaled or rotated screens, X11 windows. Left (small): a full-screen overlay
+  that animates makes every glass layer on that monitor resample each frame (only those above the commit need it).
+  CI: new job `glass` (make test; a compile against Arch's Hyprland that may fail without failing the job). Next: Phase 5.

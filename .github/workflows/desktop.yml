@@ -44,6 +44,26 @@ jobs:
             cmake --build build -j2
             ctest --test-dir build --output-on-failure'
 
+  # Oblio's glass: its tests, and a compile. Arch's Hyprland can be newer than the one Oblio installs,
+  # so a failed compile only warns; neither holds back the desktop (setup builds it on each machine).
+  glass:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed gcc make pkgconf hyprutils
+
+      - uses: actions/checkout@v5
+
+      - name: Test
+        run: make -C desktop/glass test
+
+      - name: Compile against Arch's Hyprland
+        continue-on-error: true
+        run: |
+          pacman -S --noconfirm --needed hyprland
+          make -C desktop/glass -j2
+
   desktop:
     needs: core
     runs-on: ubuntu-latest

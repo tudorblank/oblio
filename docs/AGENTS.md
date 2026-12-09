@@ -386,35 +386,40 @@ desktop/core/              oblio-core (since 2026-12-08, Phase 3): C++ QML modul
                            Lint gate builds core in its cache: qmllint resolves Oblio.Core, clang-tidy
                            (desktop/core/.clang-tidy) + clazy + shellcheck gated. CI (desktop.yml job core, Arch
                            container) builds and tests it; pack-and-sign needs it. Read docs/OBLIO-CORE.md first.
-desktop/glass/             oblio-glass Hyprland plugin (fork of hyprglass, BSD-3); see docs/GLASS.md 11c/11d. Lua og =
-                           hl.plugin.oblio_glass: og.shapes(ns, {{x,y,w,h,radius,strength|full}}, style, monitor?) live,
-                           og.style(name, preset) live (+ bumps scene generation so cached blur resamples), og.config.
-                           Layers glassed ONLY with shapes or an explicit og.layer (fork changed "no list = all").
+desktop/glass/             oblio-glass Hyprland plugin (fork of hyprglass, BSD-3); see docs/GLASS.md 11e (11c/11d = history).
+                           Slimmed in Phase 4 (2026-12-09): 13,354 -> 4,797 lines. Lua og = hl.plugin.oblio_glass:
+                           og.style(id, all 34 STYLE_FIELDS), og.unstyle(id), og.shapes(ns, monitor, {{x,y,w,h,radius,strength}},
+                           styleId), og.shapes(ns, monitor) takes them away; each answers true or false + why (logged, never
+                           configerrors). No og.config/og.layer/og.preset: settings go through hl.config({ plugin = { oblio_glass
+                           = ... } }) (layers.enabled, layers|windows.live_resample(_fps), debug.timers). Layers glassed ONLY with
+                           shapes; a window by the tag `oblio_glass:<styleId>`. `hyprctl -j oblio_glass status` = the probe;
+                           bump STATUS_SCHEMA (Diagnostics.cpp) and Glass.schema (Glass.qml) together when the API changes.
+                           `make test` in desktop/glass = the pure logic, plain + ASan/UBSan. The Makefile's SOURCES stays
+                           one literal line (tools/lint reads it; a wildcard made lint check nothing).
                            Built by setup (gcc make pkgconf) into ~/.local/share/oblio-glass/oblio-glass.so, stamp =
                            sha of sources + `pacman -Q hyprland aquamarine hyprutils hyprlang hyprgraphics
                            hyprcursor` + version.h (since 2026-12-04; builds `nice make -j2`); setup live-loads a new build
                            only when the running Hyprland's tag+abiHash equal the headers', else it waits for the next
                            login; the plugin itself pauses unless the commit (or full tag) matches exactly. setup does
                            ONE hyprctl reload per run (autoreload off while copying, restored by an EXIT trap);
-                           modules/glass.lua loads it (enabled=false: windows
-                           only by tag oblio_glass_enabled + oblio_glass_preset_<style>). Shell: services/Glass.qml
-                           (probe `hyprctl -j plugin list` on start + configreloaded, sends shapes per ns@screen at most
+                           modules/glass.lua loads it and switches an older build's drawing off. Shell: services/Glass.qml
+                           (probe `oblio_glass status` on start + configreloaded, sends shapes per ns@screen at most
                            once a frame) + surfaces/GlassShape.qml (anchors.fill a card; reads rect + strength = product
                            of ancestor opacities after each frameSwapped). Styles: material glass when Glass.available
-                           (else draws as blur); glass style -> og.style("oblio-style-<uid>", pomme + tint + blur +
-                           refraction%/25), surfaces draw no fill; launcher (rofi) = full shape. Live on the laptop
+                           (else draws as blur); glass style -> og.style("oblio-style-<uid>", Styles.glassBase + tint + blur +
+                           refraction%/25), surfaces draw no fill. Live on the laptop
                            since 2026-11-26 (loaded by hyprctl reload; tested Default=glass live, then restored Blur).
                            Round 2 (2026-11-26): LAG = Glass.changed() used Timer.restart() (debounce): at 165 Hz
                            (6 ms frames) it never fired during an animation; now Qt.callLater once per frame (tested
                            with 15 ms burst grabs of a popover: glass follows the fade). og.shapes damages only the
-                           shaped layers' boxes; layers live_resample_fps 0. Preset-only fields (resolvePresetOnlyFloat):
+                           shaped layers' boxes; layers live_resample_fps 0. Style fields:
                            refraction_mode (1 concave = BBDX), refraction_falloff (pow), refraction_corner_radius,
                            pointer_glow (plugin reads the cursor itself: input.mouse.move listener damages only the
                            140 px reach clipped to glass boxes; shell hover was blocked by the dock's own MouseAreas).
-                           og.style ERASES its pending preset first (og.preset merges). setup swaps a new build live
+                           setup swaps a new build live
                            (plugin unload/load + hyprctl reload; tested in harness REPLUG=1 and live). Style fields:
                            Styles.fresh lists them. Window shadow = Settings shadowOpacity/Size/Spread -> decoration.shadow.
-                           The user runs Default = glass (blur 1.1, refraction 90, opacity 28): their choice, keep it.
+                           The user runs Default = glass (blur 1.5, refraction 90, opacity 10): their choice, keep it.
                            Round 3: REFRACTION REWRITE (bar showed a black lower half + wedge streaks): hyprglass shifted
                            strength*50 px toward the box CENTRE (long bars pulled sideways, 180 px past a 35 px bar,
                            off-screen = black). Now: direction = outward normal of the shape SDF with radii x1.5,
@@ -689,7 +694,7 @@ docs/OBLIO-CORE.md         oblio-core (the shell's C++ module): design, facts, t
   Wayland drag (Drag.Automatic set active mid-press works). Selection/band = accent only (no material).
 - Toasts (and any shell surface whose content folds/grows): the LAYER must keep one size; animate inside
   it and mask the input (Toasts.qml spans its screen side, ExclusionMode.Normal + zone 0, mask = list).
-- Glass on small shapes (oblio-glass Shaders.hpp, non-contour refraction): roomy = shortHalf/(2*rim),
+- Glass on small shapes (oblio-glass ShaderSource.hpp): roomy = shortHalf/(2*rim),
   rounded = shortHalf/(3.5*rim): smaller shapes bend less (x0.2..1) and take their bend direction from a
   fully round outline (the corner diagonals made an X on a 60x40 box). Shapes from 3.5 rims across:
   pixel-identical to before (measured). Harness: .local-dev/glass-small/run.sh NAME [SO] (test cards
@@ -847,7 +852,6 @@ Changing a file in base/packages/*: run `updpkgsums` in that package (CI fails o
 Audit: .local-dev/audit.sh (after a nosudo setup run) compares machine and repo; run it during maintenance (its
 [oblio] version check reads the local pacman db, which can be stale: compare with `gh release view repo`).
 GTK rule (user agreed): CSS first (apply-theme still appends oblio-shell/theme/<gtk version>/*.css if that folder exists).
-RESTRUCTURE (docs/AUDIT.md, run as docs/RESTRUCTURE.md says): Phases 0-3 closed (Phase 3 = oblio-core, 2026-12-09).
-NEXT: Phase 4 (slim oblio-glass, one lane alone; RESTRUCTURE.md section 7 has the order), then Phase 5 (view
-refactors), Phase 6 (close-out). After that docs/TODO.md (idle/lock (use Wallpaper.lock + the greeter's look), OSD,
-glass vs KWin on thin bars, reference shot .local-dev/kwin-bbdx-reference.png); rebuild the ISO (keyring, [oblio]).
+RESTRUCTURE (docs/AUDIT.md, run as docs/RESTRUCTURE.md says): Phases 0-4 closed (Phase 4 = slim oblio-glass, 2026-12-09).
+NEXT: Phase 5 (view refactors, RESTRUCTURE.md section 7), Phase 6 (close-out). After that docs/TODO.md (idle/lock
+(use Wallpaper.lock + the greeter's look), OSD, glass vs KWin on thin bars, reference shot .local-dev/kwin-bbdx-reference.png); rebuild the ISO (keyring, [oblio]).

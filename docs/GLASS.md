@@ -1,7 +1,7 @@
 # GLASS: Oblio's glass engine (research, 2026-11-26)
 
-Research notes (in the repo since 2026-12-03). The plugin is being slimmed in AUDIT.md Phase 4 (findings GL-*
-in AUDIT.md section 5, order in RESTRUCTURE.md section 7). Goal: a glass material for Oblio's Styles (the
+Research notes (in the repo since 2026-12-03). The plugin as it is now: section 11e
+(slimmed in AUDIT.md Phase 4; 11c/11d are history). Goal: a glass material for Oblio's Styles (the
 "Glass" option that is greyed out today) that looks better than anything on Linux: real
 refraction at the edges, a quiet frosted centre, light that moves on the rim, colour that bends
 apart only a little and only when it should, and glass that "materializes" instead of fading.

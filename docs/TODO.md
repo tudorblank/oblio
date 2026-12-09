@@ -21,8 +21,8 @@
 - [x] oblio-core: the shell's C++ module (built by setup), desktop files, network, notification
       history and brightness native (GIO, D-Bus, udev, logind), off the main thread; the shell runs
       with no helper processes (restructure Phase 3, 2026-12-09)
-- [ ] The desktop restructure (docs/AUDIT.md): Phase 4 slim oblio-glass (next), Phase 5 view
-      refactors, Phase 6 close-out
+- [ ] The desktop restructure (docs/AUDIT.md): Phases 0-4 done; Phase 5 view refactors (next),
+      Phase 6 close-out
 - [ ] Desktop icons, Windows/KDE-style grid: check that Settings > Desktop > Placement "Grid" (already
       there: icons snap to cells, glide into the cell nearest the drop) matches the classic desktop;
       refine what's missing

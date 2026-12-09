@@ -33,38 +33,21 @@
   "g++": {
    "available": true,
    "version": "g++ (GCC) 16.2.1 20261122",
-   "total": 16
+   "total": 0
   },
   "clang-tidy": {
    "available": true,
    "version": "LLVM version 23.1.5",
-   "total": 132
+   "total": 0
   },
   "clazy-standalone": {
    "available": true,
    "version": "LLVM version 23.1.5",
-   "total": 10
+   "total": 2
   }
  },
  "categories": {
-  "clang-tidy:bugprone-empty-catch": 10,
-  "clang-tidy:bugprone-misplaced-widening-cast": 1,
-  "clang-tidy:bugprone-narrowing-conversions": 16,
-  "clang-tidy:bugprone-signed-bitwise": 23,
-  "clang-tidy:bugprone-std-exception-baseclass": 1,
-  "clang-tidy:bugprone-throwing-static-initialization": 3,
-  "clang-tidy:bugprone-unchecked-optional-access": 4,
-  "clang-tidy:clang-analyzer-optin.cplusplus.VirtualCall": 1,
-  "clang-tidy:clang-analyzer-security.PointerSub": 1,
-  "clang-tidy:clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling": 1,
-  "clang-tidy:performance-enum-size": 9,
-  "clang-tidy:performance-faster-string-find,performance-prefer-single-char-overloads": 1,
-  "clang-tidy:performance-inefficient-string-concatenation": 1,
-  "clang-tidy:performance-unnecessary-value-param": 60,
-  "clazy-standalone:-Wclazy-non-pod-global-static": 8,
   "clazy-standalone:-Wreturn-type-c-linkage": 2,
-  "g++:-Wmissing-field-initializers": 12,
-  "g++:-Wunused-parameter": 4,
   "qmllint:incompatible-type": 1,
   "qmllint:missing-property": 53,
   "qmllint:unqualified": 40,
@@ -83,108 +66,7 @@
   "base/packages/oblio-settings/oblio-desktop": {
    "shellcheck:SC2174": 1
   },
-  "desktop/glass/src/BackgroundDamageObserver.cpp": {
-   "clang-tidy:bugprone-narrowing-conversions": 2,
-   "clang-tidy:performance-unnecessary-value-param": 3
-  },
-  "desktop/glass/src/Contour.hpp": {
-   "clang-tidy:performance-enum-size": 1
-  },
-  "desktop/glass/src/Diagnostics.cpp": {
-   "clang-tidy:performance-faster-string-find,performance-prefer-single-char-overloads": 1,
-   "clazy-standalone:-Wclazy-non-pod-global-static": 3
-  },
-  "desktop/glass/src/Diagnostics.hpp": {
-   "clang-tidy:performance-enum-size": 1
-  },
-  "desktop/glass/src/GeometryEvents.cpp": {
-   "clazy-standalone:-Wclazy-non-pod-global-static": 2
-  },
-  "desktop/glass/src/GlassDecoration.cpp": {
-   "clang-tidy:bugprone-empty-catch": 5,
-   "clang-tidy:bugprone-narrowing-conversions": 1,
-   "clang-tidy:clang-analyzer-optin.cplusplus.VirtualCall": 1,
-   "clang-tidy:performance-unnecessary-value-param": 3,
-   "g++:-Wunused-parameter": 2
-  },
-  "desktop/glass/src/GlassDecoration.hpp": {
-   "clang-tidy:performance-enum-size": 1
-  },
-  "desktop/glass/src/GlassLayerSurface.cpp": {
-   "clang-tidy:bugprone-empty-catch": 2,
-   "clang-tidy:bugprone-narrowing-conversions": 1,
-   "clang-tidy:bugprone-unchecked-optional-access": 2,
-   "clang-tidy:performance-unnecessary-value-param": 14,
-   "g++:-Wunused-parameter": 1
-  },
-  "desktop/glass/src/GlassLayerSurface.hpp": {
-   "clang-tidy:performance-enum-size": 2
-  },
-  "desktop/glass/src/GlassRenderer.cpp": {
-   "clang-tidy:bugprone-narrowing-conversions": 12,
-   "clang-tidy:bugprone-signed-bitwise": 16,
-   "clang-tidy:performance-unnecessary-value-param": 6,
-   "g++:-Wmissing-field-initializers": 12
-  },
-  "desktop/glass/src/GlassSnapshotElement.cpp": {
-   "clang-tidy:performance-unnecessary-value-param": 2
-  },
-  "desktop/glass/src/GlassSubsurfaceState.cpp": {
-   "clang-tidy:bugprone-empty-catch": 2,
-   "clang-tidy:performance-unnecessary-value-param": 3,
-   "g++:-Wunused-parameter": 1
-  },
-  "desktop/glass/src/Hash.hpp": {
-   "clang-tidy:bugprone-signed-bitwise": 2
-  },
-  "desktop/glass/src/HyprlandIdentity.hpp": {
-   "clang-tidy:performance-enum-size": 1
-  },
-  "desktop/glass/src/ItemHints.cpp": {
-   "clang-tidy:clang-analyzer-security.PointerSub": 1,
-   "clazy-standalone:-Wclazy-non-pod-global-static": 1
-  },
-  "desktop/glass/src/LayerGeometry.hpp": {
-   "clang-tidy:performance-unnecessary-value-param": 3
-  },
-  "desktop/glass/src/LoadGuard.hpp": {
-   "clang-tidy:performance-enum-size": 1
-  },
-  "desktop/glass/src/PluginConfig.cpp": {
-   "clang-tidy:bugprone-misplaced-widening-cast": 1,
-   "clang-tidy:performance-inefficient-string-concatenation": 1,
-   "clang-tidy:performance-unnecessary-value-param": 1,
-   "clazy-standalone:-Wclazy-non-pod-global-static": 2
-  },
-  "desktop/glass/src/PluginConfig.hpp": {
-   "clang-tidy:bugprone-throwing-static-initialization": 1,
-   "clang-tidy:performance-enum-size": 2
-  },
-  "desktop/glass/src/ShaderVariants.hpp": {
-   "clang-tidy:bugprone-signed-bitwise": 4,
-   "clang-tidy:bugprone-std-exception-baseclass": 1
-  },
-  "desktop/glass/src/Shaders.hpp": {
-   "clang-tidy:bugprone-throwing-static-initialization": 1
-  },
-  "desktop/glass/src/SubsurfaceGeometry.hpp": {
-   "clang-tidy:performance-unnecessary-value-param": 3
-  },
-  "desktop/glass/src/WindowGeometry.hpp": {
-   "clang-tidy:performance-unnecessary-value-param": 2
-  },
-  "desktop/glass/src/WorkspaceAnimation.hpp": {
-   "clang-tidy:performance-unnecessary-value-param": 1
-  },
-  "desktop/glass/src/item-helper/helper.c": {
-   "clang-tidy:clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling": 1
-  },
   "desktop/glass/src/main.cpp": {
-   "clang-tidy:bugprone-empty-catch": 1,
-   "clang-tidy:bugprone-signed-bitwise": 1,
-   "clang-tidy:bugprone-throwing-static-initialization": 1,
-   "clang-tidy:bugprone-unchecked-optional-access": 2,
-   "clang-tidy:performance-unnecessary-value-param": 19,
    "clazy-standalone:-Wreturn-type-c-linkage": 2
   },
   "desktop/greeter/Backdrop.qml": {
@@ -229,5 +111,5 @@
    "shellcheck:SC2174": 1
   }
  },
- "total": 276
+ "total": 120
 }

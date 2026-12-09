@@ -14,7 +14,7 @@ written) and docs/PRACTICES-C.md (why).
 | Engineering standard (the why) | docs/PRACTICES-C.md |
 | Measurements (baseline and after each phase) | docs/MEASUREMENTS.md |
 | oblio-core design, facts, test switches (Phase 3) | docs/OBLIO-CORE.md |
-| Glass engine research, plugin state (Phase 4) | docs/GLASS.md (sections 11c/11d), AUDIT.md section 5 GL |
+| Glass engine research, plugin state (Phase 4) | docs/GLASS.md section 11e |
 | Lint gate | `tools/lint/run` (`--check`, `--files`, `--update-baseline`), baseline tools/lint/baseline.json |
 | Per-phase working files (local, not committed) | .local-dev/phaseN/: rules.md, status.md, <lane>.log, <lane>.plan, wip/, backups |
 | Nested test harnesses (local) | .local-dev/desktop-spike/, .local-dev/phase2/2A/ (real config, private runtime dir), 2C/ and 2E/ (shell copies + pixel diff), 2D/, phase3/3B/ and 3C/ (nested session with the core, mock buses), phase3/3D/ (slider + wallpaper benches), phase3/3M/ (measurement scripts, sG.sh = glass on/off), phase1/1F/run.sh and glass-small/ (glass harness), swallow-crash/desktop.sh, measure/, vpointer/, vkey/ |
@@ -125,26 +125,18 @@ After a crash or reboot: `journalctl -b -1` for the cause (2026-12-04 it was the
 5. A second setup run must be a no-op: no sudo lines, same qs PID.
 6. Greeter or system files: give the user the exact sudo command; they run it.
 
-## 7. Next phases (after Phase 3)
+## 7. Next phases (after Phase 4)
 
-Order and the tasks are in AUDIT.md section 3. Phases 0-3 are closed (Phase 3 on 2026-12-09). Notes for each:
+Order and the tasks are in AUDIT.md section 3. Phases 0-4 are closed (Phase 4 on 2026-12-09). Notes for each:
 - **Phase 3, oblio-core (closed)**: desktop/core, one shared library, built by setup's `build_component` (stamp:
   sources + `pacman -Q qt6-base qt6-declarative quickshell`), loaded through QML_IMPORT_PATH in oblio.qs; D3: no QML
   fallback, a failed build keeps the last good one and stops setup. Classes: UserInfo, files/ (3.1), network/ (3.2),
   NotificationStore (3.3), Backlight (3.4); 3.5/3.8 fixed in QML; 3.6/3.7 dropped. How to add a class: CONVENTIONS.md
   "Add an oblio-core class"; facts and test switches: OBLIO-CORE.md. CI builds and tests it (desktop.yml job core).
-- **Phase 4, slim oblio-glass** (NEXT): ONE lane, alone (C++ builds against Hyprland's headers are heavy; build lock
-  anyway). Read GLASS.md (sections 11c/11d), AUDIT.md Phase 4 + the GL findings (section 5 GL, table "section 3" of
-  what Oblio uses), CONVENTIONS.md. Order: 4.6's BEFORE numbers first (Hyprland CPU with glass on/off, 0.2 scenarios
-  that involve glass: .local-dev/phase3/3M/sG.sh), then 4.1 cut -> 4.2 flat SStyle -> 4.3 render costs -> 4.4 hygiene
-  (incl. the clazy findings: 8 non-POD globals, 2 C-linkage functions returning C++ types; -Wall -Wextra -Wpedantic
-  -Wshadow; a sanitizer build) -> 4.5 new Lua API + Glass.qml/Styles.qml -> 4.6 after numbers + line count. Every step:
-  pixel compare against the current build in the glass harness (.local-dev/phase1/1F/run.sh; small shapes:
-  .local-dev/glass-small/run.sh), nested Hyprland only (started THROUGH the host, never from the terminal). The 1F
-  try/catch render guard goes with the no-exception design (4.4). The user runs Default = glass (blur 1.1, refraction
-  90, opacity 28): their look must stay pixel-identical unless a change is agreed. Live swap on sync: setup loads a
-  new build only when the running Hyprland's tag+abiHash match the headers (else at the next login).
-- **Phase 5, view refactors**: one lane per area (bar, dock, notifications, search/wallpaper, settings, desktop,
+- **Phase 4, slim oblio-glass (closed)**: desktop/glass 13,354 -> 4,797 lines, new Lua API, `make test`; GLASS.md 11e,
+  numbers in MEASUREMENTS.md "After Phase 4". Harness: .local-dev/phase4/4A/ (session.sh, scenes.sh + cmp.py = pixel
+  compares, measure.sh, swap.sh = the live plugin swap replayed nested). The plugin and the shell change together.
+- **Phase 5, view refactors** (NEXT): one lane per area (bar, dock, notifications, search/wallpaper, settings, desktop,
   greeter), two at a time, each following the CONVENTIONS checklist; pixel compare where nothing should change.
   Carried over from Phase 3: WallpaperPage finds its Flickable by walking up parents (pass it in, 5.5); Launch should
   use the Settings terminal (GLib can't open terminal apps like micro without a terminal it knows; 5.6 or small task);
@@ -170,3 +162,6 @@ Order and the tasks are in AUDIT.md section 3. Phases 0-3 are closed (Phase 3 on
 - Two lanes both appended to the end of MEASUREMENTS.md: the merge conflicted (keep both sections; harmless).
 - Lanes may not touch real hardware state (brightness, Wi-Fi): the coordinator makes ONE live check after the sync
   and restores the exact value (brightness: busctl logind SetBrightness RAW, AGENTS.md).
+- A measurement can time the wrong thing: Phase 4's first "idle" was a Hyprland start-up notification animating, and the
+  plugin's timers lost results. Check what a number contains, and measure before and after side by side the same day.
+- Removing a "duplicate" key removed the one the user pressed (SUPER+X): ask before dropping a keybind.

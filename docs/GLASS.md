@@ -542,6 +542,9 @@ Hyprland: `make test` runs their tests, plain and with ASan/UBSan.
   animates makes every glass layer on that monitor resample each frame. Not fixed: only layers above the one that
   committed need it.
 
+**Sample box (2026-12-09).** A layer is sampled over its glass box out to a 32 px grid on the layer (`sampleGridBox`), never
+the glass box itself: its size would change with every step of a moving card, and the half-resolution blur would shimmer.
+
 ## 12. Sources
 
 Apple

@@ -4060,3 +4060,10 @@ desktop/glass/
   second setup run a no-op. NOT TESTED: HDR, scaled or rotated screens, X11 windows. Left (small): a full-screen overlay
   that animates makes every glass layer on that monitor resample each frame (only those above the commit need it).
   CI: new job `glass` (make test; a compile against Arch's Hyprland that may fail without failing the job). Next: Phase 5.
+- 2026-12-09 (evening): **Glass flicker fixed** (reported by the user after the Phase 4 sync). 4.x had made a layer's sample
+  box follow its glass: a card that moved got an odd, then an even sample width, so the half-resolution blur shifted every
+  frame. Now sampled over a 32 px grid on the layer (`sampleGridBox`, Shapes.hpp), and new shapes damage what is sampled.
+  Nested, 165 Hz, passive frame capture: sliding card 33 unsteady frames -> 0 (before Phase 4: 0); real toasts 160 strong
+  reversals -> 30 (before: 19); still cards within 1/255 of before Phase 4; a window moving behind a still card = as before
+  Phase 4. Dock previews: between the two, mostly the windows' own motion. Lesson: compare MOVING glass, frame by frame,
+  not only still pictures (.local-dev/phase4/flicker/: cap, flip, ab, go3-go7.sh).

@@ -7,17 +7,12 @@
 #include "GlassLayerSurface.hpp"
 #include "GlassRenderer.hpp"
 #include "GlassSnapshotElement.hpp"
-#include "GlassSubsurfaceCompositeElement.hpp"
-#include "GlassSubsurfacePassElement.hpp"
-#include "GlassSubsurfaceState.hpp"
 #include "Globals.hpp"
 #include "Hash.hpp"
-#include "ItemHints.hpp"
 #include "LayerGeometry.hpp"
 #include "LoadGuard.hpp"
 #include "PluginConfig.hpp"
 #include "RenderGuards.hpp"
-#include "SubsurfaceGeometry.hpp"
 #include "WindowGeometry.hpp"
 
 #include <hyprland/src/Compositor.hpp>
@@ -27,7 +22,6 @@
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/state/WorkspaceState.hpp>
-#include <hyprland/src/desktop/view/Popup.hpp>
 #include <hyprland/src/desktop/view/WLSurface.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
@@ -70,7 +64,7 @@ static void clearLayerGlassOnClose(PHLLS layerSurface) {
     // can remain in the damage history while Hyprland switches to its close
     // snapshot path, showing stale/black pixels for a frame.
     std::erase_if(g_pGlobalState->layerSurfaces, [&](const auto& pair) {
-        return pair.first.layer == layerSurface.get() || pair.second->getLayerSurface() == layerSurface;
+        return pair.first == layerSurface.get() || pair.second->getLayerSurface() == layerSurface;
     });
 
     if (auto monitor = layerSurface->m_monitor.lock())
@@ -102,13 +96,12 @@ static void onPointerMove(const Vector2D& pointer) {
                 touch(*box);
 }
 
-static void onMonitorGone(PHLMONITOR monitor) {
+static void onMonitorGone(const PHLMONITOR& monitor) {
     if (!g_pGlobalState || !monitor)
         return;
 
     // The monitor is gone, so its framebuffers can never be reused: drop them
     // instead of keeping dead entries around indefinitely.
-    g_pGlobalState->sharedTempFramebuffers.erase(monitor->m_id);
     g_pGlobalState->backgroundSnapshots.erase(monitor->m_id);
 }
 
@@ -142,7 +135,7 @@ static void foldFadeouts(const PHLMONITOR& monitor, size_t& hash) {
     }
 }
 
-static void onNewWindow(PHLWINDOW window) {
+static void onNewWindow(const PHLWINDOW& window) {
     if (std::ranges::any_of(window->presentation().decorations(),
                             [](const auto& decoration) { return decoration->getDisplayName() == "Oblio glass"; }))
         return;
@@ -338,13 +331,6 @@ static void onRenderStage(const Event::SRenderStageEvent event) {
             g_pGlobalState->dedupe.reset();
             if (const auto monitor = event.monitor)
                 Diagnostics::recordFrame(monitor->m_id);
-            // Subsurface item glass has no per-surface destroy signal to hang
-            // an eager erase off (unlike layers/windows), so dead entries are
-            // swept here instead — once per monitor frame, far cheaper than
-            // the CRenderPass::add hook this state is populated from.
-            std::erase_if(g_pGlobalState->subsurfaceGlass, [](const auto& pair) { return pair.first.expired(); });
-            // same for a closed popup's glass: layer.closed covers only the layer
-            std::erase_if(g_pGlobalState->layerSurfaces, [](const auto& pair) { return pair.first.popup && !pair.second->popup(); });
             if (event.context)
                 beginXraySnapshotFrame(event.context->get());
             break;
@@ -372,7 +358,7 @@ static void onRenderStage(const Event::SRenderStageEvent event) {
 
 // ── Layer surface support ────────────────────────────────────────────────────
 
-static bool shouldGlassLayer(PHLLS layerSurface) {
+static bool shouldGlassLayer(const PHLLS& layerSurface) {
     if (!layerSurface)
         return false;
 
@@ -396,30 +382,15 @@ static bool shouldGlassLayer(PHLLS layerSurface) {
     return include.contains(ns);
 }
 
-// hg.layer(ns, { popups = { enabled } }), else layers.popups.enabled.
-static bool popupGlassEnabled(const PHLLS& layerSurface) {
-    if (!layerSurface)
-        return false;
-
-    const auto& settings = g_pGlobalState->layerNamespaceSettings;
-    if (const auto it = settings.find(layerSurface->m_namespace); it != settings.end() && it->second.popups.enabled)
-        return *it->second.popups.enabled;
-
-    const auto& enabled = g_pGlobalState->config.layersPopups.enabled;
-    return enabled && **enabled;
-}
-
-// Lazy state of a layer, or of one of its popups, replacing a stale entry whose weak
-// ref died (a new object allocated at the same address).
-static std::shared_ptr<CGlassLayerSurface> layerGlassState(const PHLLS& layerSurface, const SP<Desktop::View::CPopup>& popup = nullptr) {
-    auto&                              layerStates = g_pGlobalState->layerSurfaces;
-    const SGlobalState::SLayerGlassKey key{layerSurface.get(), popup.get()};
-
-    auto it = layerStates.find(key);
+// Lazy state of a layer, replacing a stale entry whose weak ref died (a new object
+// allocated at the same address).
+static std::shared_ptr<CGlassLayerSurface> layerGlassState(const PHLLS& layerSurface) {
+    auto& layerStates = g_pGlobalState->layerSurfaces;
+    auto  it          = layerStates.find(layerSurface.get());
     if (it == layerStates.end())
-        it = layerStates.emplace(key, std::make_shared<CGlassLayerSurface>(layerSurface, popup)).first;
-    else if (!it->second->getLayerSurface() || (popup && !it->second->popup()))
-        it->second = std::make_shared<CGlassLayerSurface>(layerSurface, popup);
+        it = layerStates.emplace(layerSurface.get(), std::make_shared<CGlassLayerSurface>(layerSurface)).first;
+    else if (!it->second->getLayerSurface())
+        it->second = std::make_shared<CGlassLayerSurface>(layerSurface);
     return it->second;
 }
 
@@ -495,8 +466,7 @@ static void releaseContourFields(bool everything) {
             continue;
 
         const auto layerSurface = state->getLayerSurface();
-        const bool popupsOff    = state->target() == CGlassLayerSurface::ETarget::POPUP && !popupGlassEnabled(layerSurface);
-        const bool stale        = everything || !layersOn || !layerSurface || !shouldGlassLayer(layerSurface) || popupsOff ||
+        const bool stale        = everything || !layersOn || !layerSurface || !shouldGlassLayer(layerSurface) ||
                                   state->resolveMaskSource() != CGlassLayerSurface::EMaskSource::CONTOUR;
         if (stale)
             state->releaseContour();
@@ -546,29 +516,8 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext
 
     const bool layerGlassed = config.layersEnabled && **config.layersEnabled && shouldGlassLayer(layerSurface);
 
-    // Popups pass: while the scope is open, hkRenderPassAdd glasses each popup Hyprland
-    // queues for this layer. A workspace scene picks its popups differently (shouldRenderPopup()).
     if (popups) {
-        const bool wanted = layerGlassed && !workspaceScene && g_pGlobalState->renderPassAddHook && layerSurface->mapped() &&
-                            popupGlassEnabled(layerSurface);
-        std::vector<Desktop::View::CPopup*> drawn;
-        if (wanted) {
-            g_pGlobalState->popupScope = SGlobalState::SPopupGlassScope{
-                .layer = layerSurface, .manageBlur = config.layersManageBlur && **config.layersManageBlur, .drawn = {}};
-            Hyprutils::Utils::CScopeGuard closeScope([&drawn] {
-                if (g_pGlobalState->popupScope)
-                    drawn = std::move(g_pGlobalState->popupScope->drawn);
-                g_pGlobalState->popupScope.reset();
-            });
-            ((renderLayerFn)g_pGlobalState->renderLayerHook->m_original)(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
-        } else {
-            ((renderLayerFn)g_pGlobalState->renderLayerHook->m_original)(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
-        }
-
-        // frees the sample framebuffers of popups no longer glassed; the destructor damages where their glass was
-        std::erase_if(g_pGlobalState->layerSurfaces, [&](const auto& pair) {
-            return pair.first.layer == layerSurface.get() && pair.first.popup && std::ranges::find(drawn, pair.first.popup) == drawn.end();
-        });
+        ((renderLayerFn)g_pGlobalState->renderLayerHook->m_original)(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
         return;
     }
 
@@ -633,236 +582,6 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext
     ((renderLayerFn)g_pGlobalState->renderLayerHook->m_original)(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
 }
 
-// ── Subsurface item glass support ────────────────────────────────────────────
-//
-// A glass "item" (toolbar capsule, round button, ...) is a wl_subsurface of an
-// app window that declares ext-background-effect-v1 on itself. Unlike layer
-// glass (hooked at CHyprRenderer::renderLayer, one call per whole layer
-// surface) an item is just one more CSurfacePassElement in a window's own
-// surface tree (Renderer.cpp's breadthfirst walk over
-// pWindow->wlSurface()->resource()), so the natural interception point is one
-// level lower: Render::CRenderPass::add(UP<IPassElement>&&), which every pass
-// element — surfaces, borders, shadows, our own layer elements — funnels
-// through on its way into the pass.
-
-using renderPassAddFn = void (*)(Render::CRenderPass*, UP<IPassElement>&&);
-
-static void callOriginalRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
-    ((renderPassAddFn)g_pGlobalState->renderPassAddHook->m_original)(pass, std::move(el));
-}
-
-// Same enable/disable resolution as the window's own glass (tags, global
-// enabled, opaque-skip, ...) plus the subsurfaces:enabled kill switch — see
-// CGlassDecoration::isGlassEnabled().
-static bool subsurfaceGlassEnabledForWindow(const PHLWINDOW& window) {
-    const auto& config = g_pGlobalState->config;
-    if (!(config.subsurfacesEnabled && **config.subsurfacesEnabled))
-        return false;
-    if (!window)
-        return false;
-
-    auto* deco = glassDecorationFor(window);
-    return deco && deco->isGlassEnabled();
-}
-
-// One popup element of the layer whose popups call hkRenderLayer has open: glass
-// before it and the composite after it, as an item gets. Hyprland's own blur is
-// dropped from this element only (manage_blur): it would paint an opaque
-// backdrop into the temp FBO and hide the glass.
-static void bracketLayerPopup(Render::CRenderPass* pass, UP<IPassElement>&& el) {
-    auto& scope = *g_pGlobalState->popupScope;
-    auto& data  = static_cast<CSurfacePassElement*>(el.get())->m_data;
-    // manage_blur off keeps Hyprland's blur, which covers the glass anyway. A
-    // popup's blur is always live and reads currentFB, so inside the redirect
-    // it would blur the empty temp FBO: the popup is left to Hyprland.
-    if (!scope.manageBlur && data.blur) {
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    const auto  monitor   = data.pMonitor.lock();
-    const auto  wlSurface = data.surface ? Desktop::View::CWLSurface::fromResource(data.surface) : nullptr;
-    const auto  view      = wlSurface ? wlSurface->view() : nullptr;
-    const auto  popup     = view ? Desktop::View::CPopup::fromView(view) : nullptr;
-    const float alpha     = std::clamp(data.alpha * data.fadeAlpha, 0.0f, 1.0f);
-    if (!monitor || !popup || alpha < 0.001f) {
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    const auto state = layerGlassState(scope.layer, popup);
-    scope.drawn.push_back(popup.get());
-
-    const auto maskSource = state->resolveMaskSource();
-    if (maskSource != CGlassLayerSurface::EMaskSource::CONTOUR)
-        state->releaseContour();
-    if (maskSource == CGlassLayerSurface::EMaskSource::NONE) {
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    // Requested here, while the pass is built, as for a layer.
-    const bool xray = state->resolveXray();
-    if (xray)
-        requestXraySnapshot(monitor);
-
-    callOriginalRenderPassAdd(pass, makeUnique<CGlassLayerPassElement>(CGlassLayerPassElement::SGlassLayerPassData{state, alpha, xray}));
-
-    if (scope.manageBlur) {
-        data.blur           = false;
-        data.discardMode    = static_cast<uint8_t>(data.discardMode & ~DISCARD_ALPHA);
-        data.discardOpacity = 0.0f;
-    }
-    callOriginalRenderPassAdd(pass, std::move(el));
-
-    callOriginalRenderPassAdd(pass, makeUnique<CGlassLayerCompositeElement>(CGlassLayerCompositeElement::SGlassLayerCompositeData{state, alpha, maskSource}));
-
-    state->damageIfMoved();
-}
-
-static void hkRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
-    // Hot path: every pass element of every kind (windows, layers, popups,
-    // rects, cursors, snapshots...), on every monitor, every frame, funnels
-    // through here — whether or not item glass is used anywhere. The
-    // non-matching fast path must stay a couple of cheap branches, not a
-    // cast chain or a fromResource/map lookup. Cheapest first: a plain enum
-    // compare, before anything that calls into other systems.
-    if (!el || el->type() != EK_SURFACE) {
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    // Open only inside hkRenderLayer's popups call for a glassed layer, which did the
-    // snapshot, foreign-render and lock checks. Same cast as below.
-    if (const auto& scope = g_pGlobalState->popupScope) {
-        const auto& data = static_cast<CSurfacePassElement*>(el.get())->m_data;
-        if (data.popup && data.pLS == scope->layer) {
-            bracketLayerPopup(pass, std::move(el));
-            return;
-        }
-    }
-
-    // Feature off (never enabled, or turned off this session): skip every
-    // further check below, including the per-window glassDecorationFor()
-    // lookup and any per-surface state map access — no item was ever
-    // registered, so there is nothing further to look up.
-    const auto& config = g_pGlobalState->config;
-    if (!(config.subsurfacesEnabled && **config.subsurfacesEnabled)) {
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    // Snapshots (closing-window/layer fade captures) start transparent/black —
-    // sampling one as a background would bake that into the snapshot, same
-    // reasoning as hkRenderLayer. A foreign render (overview/screencopy replay,
-    // or one with its own render modifier already set) must not create or
-    // touch any of our per-surface state either. The hook gets no ctx, but the
-    // renderer's context is the only one, snapshots included.
-    if (RenderGuards::shouldSkipGlass(g_pHyprRenderer->context())) {
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    // CSurfacePassElement is the only IPassElement whose type() returns
-    // EK_SURFACE (checked above), so this cast can't fail.
-    auto*       surfaceEl = static_cast<CSurfacePassElement*>(el.get());
-    const auto& data      = surfaceEl->m_data;
-    const auto  monitor   = data.pMonitor.lock();
-
-    // Only a window's own non-main, non-popup child surfaces are candidates —
-    // the window's main surface is the window itself (glassed by
-    // CGlassDecoration already), and popups (menus, tooltips) are not items.
-    if (data.mainSurface || data.popup || !data.pWindow || !data.surface || !monitor ||
-        !subsurfaceGlassEnabledForWindow(data.pWindow)) {
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    const auto wlSurface = Desktop::View::CWLSurface::fromResource(data.surface);
-    if (!wlSurface || !wlSurface->m_hasBackgroundEffect || wlSurface->m_blurRegion.empty()) {
-        // No longer eligible (effect object gone, or region cleared): drop any
-        // existing state instead of leaving it to outlive the surface itself.
-        g_pGlobalState->subsurfaceGlass.erase(WP<CWLSurfaceResource>(data.surface));
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    // getTexBox() is exactly the box IPassElement::boundingBox() expects
-    // (monitor-local logical, see SurfacePassElement.cpp) — capture it now,
-    // before el's ownership moves into the pass below, and derive every other
-    // coordinate family from it (see SubsurfaceGeometry.hpp).
-    const CBox itemLogicalBox = surfaceEl->getTexBox();
-    const auto pixelBox       = SubsurfaceGeometry::toPixelBox(itemLogicalBox, monitor);
-    if (!pixelBox) {
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    CRegion region = SubsurfaceGeometry::transformedItemBlurRegion(data.surface, *pixelBox, monitor);
-    if (region.empty()) {
-        // A background effect was declared but nothing is left to glass this
-        // frame (e.g. an explicit empty region, or clipped fully outside the
-        // subsurface's own committed size) — render the item exactly as
-        // Hyprland would, and drop any existing state rather than let it
-        // outlive the region that produced it.
-        g_pGlobalState->subsurfaceGlass.erase(WP<CWLSurfaceResource>(data.surface));
-        callOriginalRenderPassAdd(pass, std::move(el));
-        return;
-    }
-
-    // Lazy per-surface state, keyed by a weak ref (see Globals.hpp) — pruned
-    // once per monitor frame in onRenderStage(RENDER_BEGIN), not here: this
-    // hook fires for every pass element in the frame and can't afford a map
-    // sweep on each call.
-    auto&                   states = g_pGlobalState->subsurfaceGlass;
-    WP<CWLSurfaceResource>  key    = data.surface;
-    auto                    it     = states.find(key);
-    if (it == states.end())
-        it = states.emplace(key, std::make_shared<CGlassSubsurfaceState>(key, data.pWindow)).first;
-
-    const float alpha = std::clamp(data.alpha * data.fadeAlpha, 0.0f, 1.0f);
-
-    // Pre-surface: sample+blur background, redirect currentFB → temp FBO.
-    CGlassSubsurfacePassElement::SData preData{it->second, itemLogicalBox, *pixelBox, data.pMonitor, alpha};
-    callOriginalRenderPassAdd(pass, makeUnique<CGlassSubsurfacePassElement>(preData));
-
-    // The surface element itself: Hyprland's own draw() call renders it into
-    // the temp FBO the pre-surface element just redirected currentFB to.
-    callOriginalRenderPassAdd(pass, std::move(el));
-
-    // Post-surface: restore currentFB, composite glass masked by the protocol
-    // region with the item's own foreground (from the temp FBO) on top.
-    CGlassSubsurfaceCompositeElement::SData postData{it->second, itemLogicalBox, *pixelBox, std::move(region), data.pMonitor, alpha};
-    callOriginalRenderPassAdd(pass, makeUnique<CGlassSubsurfaceCompositeElement>(postData));
-}
-
-// Only warn about the missing CRenderPass::add hook once config is actually
-// loaded and a feature that needs it is turned on — called after every config
-// reload so a user who enables subsurfaces or popups later still gets told.
-static void notifyRenderPassAddHookFailure() {
-    if (!g_pGlobalState || g_pGlobalState->renderPassAddHook || g_pGlobalState->renderPassAddHookFailureNotified)
-        return;
-
-    const auto& config      = g_pGlobalState->config;
-    const bool  subsurfaces = config.subsurfacesEnabled && **config.subsurfacesEnabled;
-    const bool  popups      = anyPopupGlassConfigured(config, g_pGlobalState->layerNamespaceSettings);
-    if (!subsurfaces && !popups)
-        return;
-
-    const std::string_view disabled = subsurfaces && popups ? "subsurface item glass and layer popup glass disabled" :
-        subsurfaces                                         ? "subsurface item glass disabled" :
-                                                              "layer popup glass disabled";
-    const std::string_view reason   = g_pGlobalState->renderPassAddSymbolFound ? "symbol found, hook failed — possibly already hooked by another plugin" :
-                                                                                 "symbol not found";
-
-    g_pGlobalState->renderPassAddHookFailureNotified = true;
-    HyprlandAPI::addNotificationV2(PHANDLE, {
-        {"text", std::format("[oblio_glass] Could not hook CRenderPass::add ({}) — {}", reason, disabled)},
-        {"time", (uint64_t)5000},
-        {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
-    });
-}
-
 // Window glass samples a background Hyprland only composites while the shadow
 // decoration is in the render pipeline: without it, it reads stale or black content.
 static void ensureShadowsForWindowGlass() {
@@ -913,7 +632,6 @@ namespace HookSymbols {
         "Render::IHyprRenderer::renderLayer(Render::CRenderContext&, Hyprutils::Memory::CSharedPointer<Desktop::View::CLayerSurface>, "
         "Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>, std::chrono::time_point<std::chrono::_V2::steady_clock, "
         "std::chrono::duration<long, std::ratio<1l, 1000000000l> > > const&, bool, bool, bool)";
-    inline constexpr auto RENDER_PASS_ADD = "_ZN6Render11CRenderPass3addEON9Hyprutils6Memory14CUniquePointerI12IPassElementEE";
 }
 
 // dlsym first: findFunctionsByName() runs nm on the Hyprland binary, a fork from
@@ -1073,7 +791,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         releaseContourFields(false);
         // config values are only final here: Hyprland reloads the config after PLUGIN_INIT returns
         refreshSurfaceObserver();
-        notifyRenderPassAddHookFailure();
         // every reload restores the user's value
         scheduleShadowsForWindowGlass();
     }));
@@ -1115,28 +832,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         });
     }
 
-    // Hook CRenderPass::add for subsurface item glass support.
-    // The fallback findFunctionsByName() greps the MANGLED symbol table (see
-    // HyprlandAPI::findFunctionsByName, PluginAPI.cpp) — Itanium mangling has no
-    // "::", so "CRenderPass::add" would never match there (only in the
-    // demangled copy it separately keeps for the match's .demangled field).
-    // "CRenderPass3add" is the mangled nested-name substring
-    // (_ZN6Render11CRenderPass3addE...) and is confirmed unique in the running
-    // binary; the demangled double-check below is what actually verifies it.
-    void* const renderPassAddAddress = resolveHyprlandFunction(HookSymbols::RENDER_PASS_ADD, "CRenderPass3add", [](const SFunctionMatch& match) {
-        return match.demangled.contains("CRenderPass::add") && match.demangled.contains("IPassElement");
-    });
-    if (renderPassAddAddress) {
-        g_pGlobalState->renderPassAddHook = HyprlandAPI::createFunctionHook(PHANDLE, renderPassAddAddress, (void*)hkRenderPassAdd);
-        if (g_pGlobalState->renderPassAddHook && !g_pGlobalState->renderPassAddHook->hook()) {
-            HyprlandAPI::removeFunctionHook(PHANDLE, g_pGlobalState->renderPassAddHook);
-            g_pGlobalState->renderPassAddHook = nullptr;
-        }
-    }
-
-    // the failure notification waits for the config: see notifyRenderPassAddHookFailure()
-    g_pGlobalState->renderPassAddSymbolFound = renderPassAddAddress != nullptr;
-
     // No reloadConfig(): Hyprland reloads the config after every plugin load.
     // Until then the values parsed so far are committed here.
     initConfigPointers(PHANDLE, g_pGlobalState->config);
@@ -1144,11 +839,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     commitPendingLayers();
     validateConfig();
     refreshSurfaceObserver();
-    notifyRenderPassAddHookFailure();
-
-    // Last: a PLUGIN_INIT that throws is unloaded without PLUGIN_EXIT, which
-    // would leave the persistent helper calling back into this library.
-    ItemHints::init();
 
     return {std::string(PLUGIN_NAME), std::string(PLUGIN_DESCRIPTION), std::string(PLUGIN_AUTHOR), std::string(PLUGIN_VERSION)};
 }
@@ -1160,10 +850,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
 
     // a pending callback would run after dlclose
     g_pGlobalState->shadowFixLock.reset();
-
-    // Withdraws the global and clears every callback into this plugin before
-    // anything else runs, since the helper library itself is never unloaded.
-    ItemHints::exit();
 
     g_pGlobalState->listeners.clear();
     BackgroundDamageObserver::setEnabled(false);
@@ -1178,8 +864,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
     pass.removeAllOfType("CGlassLayerPassElement");
     pass.removeAllOfType("CGlassLayerCompositeElement");
     pass.removeAllOfType("CGlassLayerRedirectGuard");
-    pass.removeAllOfType("CGlassSubsurfacePassElement");
-    pass.removeAllOfType("CGlassSubsurfaceCompositeElement");
     pass.removeAllOfType("CGlassSnapshotElement");
     g_pGlobalState->backgroundSnapshots.clear();
 
@@ -1196,14 +880,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
         g_pGlobalState->renderLayerHook = nullptr;
     }
 
-    if (g_pGlobalState->renderPassAddHook) {
-        HyprlandAPI::removeFunctionHook(PHANDLE, g_pGlobalState->renderPassAddHook);
-        g_pGlobalState->renderPassAddHook = nullptr;
-    }
-
-    g_pGlobalState->popupScope.reset();
     g_pGlobalState->layerSurfaces.clear();
-    g_pGlobalState->subsurfaceGlass.clear();
     g_pGlobalState->shaderManager.destroy();
     g_pGlobalState.reset();
 }

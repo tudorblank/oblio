@@ -17,42 +17,23 @@
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprutils/math/Misc.hpp>
 
-CGlassLayerSurface::CGlassLayerSurface(PHLLS layerSurface, WP<Desktop::View::CPopup> popup)
-    : m_layerSurface(layerSurface), m_popup(popup), m_target(popup.expired() ? ETarget::SURFACE : ETarget::POPUP) {
-}
-
-SP<Desktop::View::CPopup> CGlassLayerSurface::popup() const {
-    return m_popup.lock();
-}
+CGlassLayerSurface::CGlassLayerSurface(PHLLS layerSurface) : m_layerSurface(layerSurface) {}
 
 std::optional<CBox> CGlassLayerSurface::globalBox() const {
     const auto layerSurface = m_layerSurface.lock();
     if (!layerSurface)
         return std::nullopt;
 
-    if (m_target == ETarget::POPUP)
-        return LayerGeometry::computePopupGlobalBox(layerSurface, popup());
-
     return CBox{layerSurface->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT),
                 layerSurface->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT)};
 }
 
 SP<Desktop::View::CWLSurface> CGlassLayerSurface::contentRoot() const {
-    if (m_target == ETarget::POPUP) {
-        const auto popupView = popup();
-        return popupView ? popupView->wlSurface() : nullptr;
-    }
-
     const auto layerSurface = m_layerSurface.lock();
     return layerSurface ? layerSurface->wlSurface() : nullptr;
 }
 
 bool CGlassLayerSurface::contentMapped() const {
-    if (m_target == ETarget::POPUP) {
-        const auto popupView = popup();
-        return popupView && popupView->mapped();
-    }
-
     const auto layerSurface = m_layerSurface.lock();
     return layerSurface && layerSurface->mapped();
 }
@@ -62,17 +43,11 @@ bool CGlassLayerSurface::contentAnimating() const {
     if (!layerSurface)
         return false;
 
-    if (layerSurface->positionAnimation()->isBeingAnimated() || layerSurface->sizeAnimation()->isBeingAnimated() ||
-        layerSurface->alpha()[Desktop::View::LS_ALPHA_FADE]->isBeingAnimated())
-        return true;
-
-    const auto popupView = m_target == ETarget::POPUP ? popup() : nullptr;
-    return popupView && popupView->alpha()[Desktop::View::POPUP_ALPHA_FADE]->isBeingAnimated();
+    return layerSurface->positionAnimation()->isBeingAnimated() || layerSurface->sizeAnimation()->isBeingAnimated() ||
+        layerSurface->alpha()[Desktop::View::LS_ALPHA_FADE]->isBeingAnimated();
 }
 
-SP<Render::IFramebuffer>& CGlassLayerSurface::tempFramebuffer(const PHLMONITOR& monitor) {
-    if (m_target == ETarget::POPUP && monitor)
-        return g_pGlobalState->sharedTempFramebuffers[monitor->m_id];
+SP<Render::IFramebuffer>& CGlassLayerSurface::tempFramebuffer(const PHLMONITOR&) {
     return m_surfaceTempFramebuffer;
 }
 
@@ -123,11 +98,10 @@ bool CGlassLayerSurface::resolveThemeIsDark() const {
 bool CGlassLayerSurface::resolveXray() const {
     // A background or bottom layer would sample its own previous output from
     // the snapshot, and live sampling already shows nothing but what is under it.
-    // Its popups are drawn after every window, like any other layer's.
     const auto layerSurface = m_layerSurface.lock();
     if (!layerSurface || !xrayHasBackground())
         return false;
-    if (m_target == ETarget::SURFACE && layerSurface->m_layer <= ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)
+    if (layerSurface->m_layer <= ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)
         return false;
 
     // Without a workspace no window is drawn and no snapshot is ever taken.
@@ -166,12 +140,8 @@ CGlassLayerSurface::SSettingsChain CGlassLayerSurface::settingsChain() const {
 
     SSettingsChain chain;
     const auto     append = [&chain](SSurfaceGlassSettings settings) { chain.levels[chain.count++] = std::move(settings); };
-    if (m_target == ETarget::POPUP) {
-        append(namespaceSettings ? namespaceSettings->popups : SSurfaceGlassSettings{});
-        append(globalLayerSettings(g_pGlobalState->config, true));
-    }
     append(namespaceSettings ? namespaceSettings->surface : SSurfaceGlassSettings{});
-    append(globalLayerSettings(g_pGlobalState->config, false));
+    append(globalLayerSettings(g_pGlobalState->config));
     return chain;
 }
 
@@ -205,7 +175,6 @@ ELayerMaskMode CGlassLayerSurface::resolveMaskMode() const {
 }
 
 std::optional<SLayerShape> CGlassLayerSurface::resolveShape() const {
-    // never inherited: the layer's insets describe the layer surface, not where its popups open
     return settingsChain().levels[0].shape;
 }
 
@@ -234,7 +203,6 @@ CGlassLayerSurface::EMaskSource CGlassLayerSurface::resolveMaskSource() const {
 }
 
 bool CGlassLayerSurface::liveResampleEnabled() const {
-    // the layer's policy: a popup has no live_resample of its own
     return settingsChain().first(&SSurfaceGlassSettings::liveResample).value_or(false);
 }
 
@@ -244,7 +212,7 @@ PHLLS CGlassLayerSurface::getLayerSurface() const {
 
 const std::vector<SGlassShape>* CGlassLayerSurface::shapes() const {
     const auto layer = m_layerSurface.lock();
-    if (m_target != ETarget::SURFACE || !layer)
+    if (!layer)
         return nullptr;
     const auto& shapes  = g_pGlobalState->layerShapes;
     const auto  monitor = layer->m_monitor.lock();
@@ -326,8 +294,7 @@ void CGlassLayerSurface::damageIfMoved() {
 
         damageSampleRegion();
 
-        // only later popups are drawn over a popup: no other glass samples it
-        if (const auto monitor = layerSurface->m_monitor.lock(); monitor && m_target == ETarget::SURFACE)
+        if (const auto monitor = layerSurface->m_monitor.lock())
             g_pGlobalState->bumpSceneGeneration(monitor);
     } else if (const auto& config = g_pGlobalState->config;
                config.layersForceLiveResample && **config.layersForceLiveResample) {
@@ -437,12 +404,9 @@ bool CGlassLayerSurface::wantsBackgroundResample(PHLMONITOR monitor, const CBox&
     // region mode: the cached texture is still region-shrunk.
     const bool regionBoxChanged = sampleRegionBox(monitor, layerBox) != m_cachedRegionSampleBox;
 
-    // a popup's move bumps no scene generation (see damageIfMoved())
-    const bool popupMoved = m_target == ETarget::POPUP && m_sampledPixelBox != layerBox;
-
     return !m_hasCachedSample ||
            g_pGlobalState->getSceneGeneration(monitor) != m_lastSceneGeneration ||
-           isAnimating || m_backgroundDirty || forceLive || regionBoxChanged || popupMoved ||
+           isAnimating || m_backgroundDirty || forceLive || regionBoxChanged ||
            xray != m_cachedFromSnapshot;
 }
 
@@ -523,7 +487,6 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
         GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, xray ? snapshot : source, sampleBox, m_sampleMap, blur.downscale);
         // only here: a deferred or cached frame keeps compositing the old texture
         m_cachedRegionSampleBox = regionSampleBox;
-        m_sampledPixelBox       = *layerBox;
 
         GlassRenderer::blurBackground(ctx, m_sampleFramebuffer, blur.radius, blur.iterations, source);
 
@@ -551,7 +514,7 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
 
     auto& tempTarget = tempFramebuffer(monitor);
     if (!tempTarget)
-        tempTarget = g_pHyprRenderer->createFB(m_target == ETarget::POPUP ? "oblio_glass-shared-temp" : "oblio_glass-layer-temp");
+        tempTarget = g_pHyprRenderer->createFB("oblio_glass-layer-temp");
 
     if (tempTarget->m_size.x != monitorWidth || tempTarget->m_size.y != monitorHeight || tempTarget->m_drmFormat != tempFormat)
         tempTarget->alloc(monitorWidth, monitorHeight, tempFormat);

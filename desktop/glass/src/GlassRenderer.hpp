@@ -146,7 +146,7 @@ struct SMaskInfo {
     Vector2D sampleUVOffset{0.0, 0.0};
     Vector2D sampleUVScale{1.0, 1.0};
 
-    // Subsurface items and shaped layers only: the glass shape's own sub-rect
+    // Shaped layers only: the glass shape's own sub-rect
     // within the drawn box, box-local pixels (see Shaders.hpp's glassBoxOffsetPx/SizePx).
     // Sentinel (negative size) means "use the full drawn box", applyGlassEffect's
     // old, unconditional behaviour — every other caller (windows, layers without
@@ -237,9 +237,7 @@ struct SFrostInput {
 // outputs the glass effect alone.
 //
 // radii: per-corner radius (top-left, top-right, bottom-right, bottom-left).
-// Windows and layers pass the same value four times — see CGlassDecoration::
-// renderPass() and CGlassLayerSurface::compositeAndRestore(); only subsurface
-// item glass (CGlassSubsurfaceState) ever passes unequal corners.
+// Windows and layers pass the same value four times.
 //
 // focusLight: brightness of the light along the edge, 0..1 (focus_light times
 // its fade). Only the active window's glass passes one above 0.

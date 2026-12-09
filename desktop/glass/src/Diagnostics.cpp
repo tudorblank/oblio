@@ -1,8 +1,6 @@
 #include "Diagnostics.hpp"
 #include "Globals.hpp"
 #include "GlassDecoration.hpp"
-#include "GlassSubsurfaceState.hpp"
-#include "ItemHints.hpp"
 
 #include <algorithm>
 #include <array>
@@ -64,8 +62,6 @@ constexpr std::array<std::string_view, STAGE_COUNT> STAGE_NAMES = {
     "apply_glass_effect",
     "layer_sample",
     "layer_composite",
-    "subsurface_sample",
-    "subsurface_composite",
 };
 
 // Only one GL_TIME_ELAPSED query may be open across the whole GL context at
@@ -140,142 +136,6 @@ std::string monitorLabel(MONITORID id) {
     return std::format("monitor {}", id);
 }
 
-std::string shapeModeLabel(eItemShapeMode mode) {
-    switch (mode) {
-        case eItemShapeMode::EXPLICIT: return "explicit";
-        case eItemShapeMode::INHERIT_WINDOW: return "inherit";
-        default: return "none";
-    }
-}
-
-// Hint and resolution must come from the same draw, or a hint committed since
-// would be labelled with the previous hint's verdict.
-std::string presetField(const CGlassSubsurfaceState& state, const std::optional<SItemHints>& liveHints) {
-    if (!state.hasDrawnOnce())
-        return std::format("{} -> -", liveHints && !liveHints->preset.empty() ? liveHints->preset : "-");
-
-    const auto& hint = state.lastPresetHint();
-    if (hint.requested.empty())
-        return std::format("- -> {}", state.lastResolvedPreset());
-    if (hint.rejected)
-        return std::format("{} (unknown) -> {}", hint.requested, state.lastResolvedPreset());
-    return hint.requested;
-}
-
-std::string jsonBox(double x, double y, double width, double height) {
-    return std::format("\"x\": {:.1f}, \"y\": {:.1f}, \"width\": {:.1f}, \"height\": {:.1f}", x, y, width, height);
-}
-
-template <typename T>
-std::string jsonRadii(const T& radii) {
-    return std::format("[{:.1f}, {:.1f}, {:.1f}, {:.1f}]", radii[0], radii[1], radii[2], radii[3]);
-}
-
-std::string windowField(const PHLWINDOWREF& windowRef) {
-    const auto window = windowRef.lock();
-    if (!window)
-        return "-";
-    return std::format("0x{:x} ({})", reinterpret_cast<uintptr_t>(window.get()), window->metadata().appID().empty() ? "-" : window->metadata().appID());
-}
-
-std::string formatItems(IPC::Socket1::eOutputFormat format) {
-    struct SLiveItem {
-        WP<CWLSurfaceResource>                surface;
-        std::shared_ptr<CGlassSubsurfaceState> state;
-    };
-
-    std::vector<SLiveItem> live;
-    if (g_pGlobalState) {
-        for (const auto& [surface, state] : g_pGlobalState->subsurfaceGlass) {
-            if (surface.expired() || !state)
-                continue;
-            live.push_back({surface, state});
-        }
-    }
-
-    const bool subsurfacesEnabled = g_pGlobalState && g_pGlobalState->config.subsurfacesEnabled && **g_pGlobalState->config.subsurfacesEnabled;
-    const bool protocolActive     = ItemHints::active();
-
-    if (format == IPC::Socket1::eOutputFormat::FORMAT_JSON) {
-        std::string json = std::format("{{\n  \"subsurfacesEnabled\": {}, \"protocolActive\": {}, \"items\": [\n",
-                                        subsurfacesEnabled ? "true" : "false", protocolActive ? "true" : "false");
-
-        bool first = true;
-        for (const auto& entry : live) {
-            const auto  surface = entry.surface.lock();
-            const auto  hints   = surface ? ItemHints::forSurface(surface.get()) : std::nullopt;
-            const auto  window  = entry.state->window().lock();
-            const auto& state   = *entry.state;
-            const bool  drawn   = state.hasDrawnOnce();
-
-            if (!first)
-                json += ",\n";
-            first = false;
-
-            // Hint preset and verdict are the last draw's (see presetField); before any draw, the live hint.
-            const std::string hintPreset = drawn ? state.lastPresetHint().requested : (hints ? hints->preset : "");
-
-            std::string hintShape = "null";
-            if (hints && hints->shapeMode == eItemShapeMode::EXPLICIT)
-                hintShape = std::format("{{{}, \"radii\": {}}}", jsonBox(hints->x, hints->y, hints->width, hints->height), jsonRadii(hints->radii));
-
-            std::string lastDrawn = "null";
-            if (drawn) {
-                const auto& box = state.lastGlassBox();
-                lastDrawn       = std::format("{{\"monitor\": \"{}\", {}, \"radii\": {}, \"roundingPower\": {:.2f}}}", escapeJSONStrings(state.lastMonitorName()),
-                                              jsonBox(box.x, box.y, box.w, box.h), jsonRadii(state.lastRadii()), state.lastRoundingPower());
-            }
-
-            json += std::format("    {{\"window\": \"{}\", \"windowClass\": \"{}\", \"shapeMode\": \"{}\", \"hintPreset\": \"{}\", "
-                                "\"hintPresetRejected\": {}, \"resolvedPreset\": \"{}\", \"hintShape\": {}, \"lastDrawn\": {}}}",
-                                window ? std::format("0x{:x}", reinterpret_cast<uintptr_t>(window.get())) : "", escapeJSONStrings(window ? window->metadata().appID() : ""),
-                                shapeModeLabel(hints ? hints->shapeMode : eItemShapeMode::NONE), escapeJSONStrings(hintPreset),
-                                drawn && state.lastPresetHint().rejected ? "true" : "false", escapeJSONStrings(drawn ? state.lastResolvedPreset() : ""), hintShape,
-                                lastDrawn);
-        }
-
-        json += "\n  ]\n}\n";
-        return json;
-    }
-
-    if (live.empty())
-        return std::format("oblio_glass items: no active subsurface glass items (subsurfaces.enabled={}, oblio_glass_item_v1 protocol={})\n",
-                            subsurfacesEnabled ? "on" : "off", protocolActive ? "active" : "inactive");
-
-    std::string out = "oblio_glass items\n";
-    out += std::format("  subsurfaces.enabled: {}   oblio_glass_item_v1 protocol: {}\n\n", subsurfacesEnabled ? "on" : "off",
-                        protocolActive ? "active" : "inactive");
-    out += std::format("  {:<30} {:<10} {:<9} {}\n", "window", "monitor", "shape", "preset (requested -> resolved)");
-
-    for (const auto& entry : live) {
-        const auto surface   = entry.surface.lock();
-        const auto hints     = surface ? ItemHints::forSurface(surface.get()) : std::nullopt;
-        const auto shapeMode = hints ? hints->shapeMode : eItemShapeMode::NONE;
-
-        const std::string monitorLabel = entry.state->hasDrawnOnce() ? entry.state->lastMonitorName() : "-";
-
-        out += std::format("  {:<30} {:<10} {:<9} {}\n", windowField(entry.state->window()), monitorLabel, shapeModeLabel(shapeMode),
-                            presetField(*entry.state, hints));
-
-        if (hints && shapeMode == eItemShapeMode::EXPLICIT) {
-            out += std::format("      hint rect: {:.1f},{:.1f} {:.1f}x{:.1f}px  radii {:.1f},{:.1f},{:.1f},{:.1f} (logical px)\n", hints->x,
-                                hints->y, hints->width, hints->height, hints->radii[0], hints->radii[1], hints->radii[2], hints->radii[3]);
-        }
-
-        if (entry.state->hasDrawnOnce()) {
-            const auto& box   = entry.state->lastGlassBox();
-            const auto& radii = entry.state->lastRadii();
-            out += std::format(
-                "      last drawn: box {:.1f},{:.1f} {:.1f}x{:.1f}px  radii {:.1f},{:.1f},{:.1f},{:.1f}  roundingPower {:.2f} (physical px)\n",
-                box.x, box.y, box.w, box.h, radii[0], radii[1], radii[2], radii[3], entry.state->lastRoundingPower());
-        } else {
-            out += "      last drawn: -\n";
-        }
-    }
-
-    return out;
-}
-
 std::string formatStats(IPC::Socket1::eOutputFormat format) {
     drainAllStages();
 
@@ -293,14 +153,12 @@ std::string formatStats(IPC::Socket1::eOutputFormat format) {
                 "    {{\"name\": \"{}\", \"frames\": {}, \"windowGlassDraws\": {}, \"windowOpaqueSkipped\": {}, "
                 "\"windowCacheHits\": {}, \"windowCacheMisses\": {}, \"windowDeferredResamples\": {}, \"windowPassDiscarded\": {}, "
                 "\"layerGlassDraws\": {}, \"layerCacheHits\": {}, \"layerCacheMisses\": {}, \"layerDeferredResamples\": {}, "
-                "\"subsurfaceGlassDraws\": {}, \"subsurfaceCacheHits\": {}, \"subsurfaceCacheMisses\": {}, \"subsurfaceDeferredResamples\": {}, "
                 "\"xrayCopies\": {}, \"xrayDeferredResamples\": {}, \"xrayEvictions\": {}, "
                 "\"frostRebuilds\": {}, \"contourRebuilds\": {}, \"blurPasses\": {}, "
                 "\"sampledMegapixels\": {:.3f}, \"glassMegapixels\": {:.3f}, \"stageTimersAvgMicroseconds\": {{",
                 escapeJSONStrings(monitorLabel(id)), counters.frames, counters.windowGlassDraws, counters.windowOpaqueSkipped,
                 counters.windowCacheHits, counters.windowCacheMisses, counters.windowDeferredResamples, counters.windowPassDiscarded,
                 counters.layerGlassDraws, counters.layerCacheHits, counters.layerCacheMisses, counters.layerDeferredResamples,
-                counters.subsurfaceGlassDraws, counters.subsurfaceCacheHits, counters.subsurfaceCacheMisses, counters.subsurfaceDeferredResamples,
                 counters.xrayCopies, counters.xrayDeferredResamples, counters.xrayEvictions,
                 counters.frostRebuilds, counters.contourRebuilds, counters.blurPasses, counters.sampledMegapixels, counters.glassMegapixels);
 
@@ -332,27 +190,26 @@ std::string formatStats(IPC::Socket1::eOutputFormat format) {
         out += "  (no frames recorded yet)\n";
 
     out += std::format(
-        "\n  {:<14} {:>8} {:>10} {:>12} {:>9} {:>9} {:>10} {:>9} {:>12} {:>10} {:>10} {:>11} {:>10} {:>12} {:>11} {:>11} {:>10} {:>11} {:>11} {:>10} {:>12} {:>11} {:>11} {:>13}\n",
+        "\n  {:<14} {:>8} {:>10} {:>12} {:>9} {:>9} {:>10} {:>9} {:>12} {:>10} {:>10} {:>11} {:>10} {:>11} {:>11} {:>10} {:>12} {:>11} {:>11} {:>13}\n",
         "monitor", "frames", "win_draws", "opaque_skip", "win_hit", "win_miss", "win_defer", "win_disc", "layer_draws", "layer_hit",
-        "layer_miss", "layer_defer", "sub_draws", "sub_hit", "sub_miss", "sub_defer", "xray_copy", "xray_defer", "xray_evict", "blur_pass",
+        "layer_miss", "layer_defer", "xray_copy", "xray_defer", "xray_evict", "blur_pass",
         "sampled_mpx", "glass_mpx", "frost_build", "contour_build");
 
     for (const auto& [id, counters] : s_counters) {
         out += std::format(
-            "  {:<14} {:>8} {:>10} {:>12} {:>9} {:>9} {:>10} {:>9} {:>12} {:>10} {:>10} {:>11} {:>10} {:>12} {:>11} {:>11} {:>10} {:>11} {:>11} {:>10} {:>12.2f} {:>11.2f} {:>11} {:>13}\n",
+            "  {:<14} {:>8} {:>10} {:>12} {:>9} {:>9} {:>10} {:>9} {:>12} {:>10} {:>10} {:>11} {:>10} {:>11} {:>11} {:>10} {:>12.2f} {:>11.2f} {:>11} {:>13}\n",
             monitorLabel(id), counters.frames, counters.windowGlassDraws, counters.windowOpaqueSkipped, counters.windowCacheHits,
             counters.windowCacheMisses, counters.windowDeferredResamples, counters.windowPassDiscarded, counters.layerGlassDraws,
             counters.layerCacheHits, counters.layerCacheMisses, counters.layerDeferredResamples,
-            counters.subsurfaceGlassDraws, counters.subsurfaceCacheHits, counters.subsurfaceCacheMisses, counters.subsurfaceDeferredResamples,
             counters.xrayCopies, counters.xrayDeferredResamples, counters.xrayEvictions,
             counters.blurPasses, counters.sampledMegapixels, counters.glassMegapixels, counters.frostRebuilds, counters.contourRebuilds);
 
         if (counters.frames > 0) {
             const double frames = static_cast<double>(counters.frames);
             out += std::format(
-                "  {:<14} per frame: {:.2f} win draws, {:.2f} layer draws, {:.2f} sub draws, {:.2f} blur passes, {:.3f} sampled mpx, {:.3f} glass mpx\n",
+                "  {:<14} per frame: {:.2f} win draws, {:.2f} layer draws, {:.2f} blur passes, {:.3f} sampled mpx, {:.3f} glass mpx\n",
                 "", static_cast<double>(counters.windowGlassDraws) / frames, static_cast<double>(counters.layerGlassDraws) / frames,
-                static_cast<double>(counters.subsurfaceGlassDraws) / frames, static_cast<double>(counters.blurPasses) / frames,
+                static_cast<double>(counters.blurPasses) / frames,
                 counters.sampledMegapixels / frames, counters.glassMegapixels / frames);
 
             if (timersOn && timersReady) {
@@ -372,7 +229,7 @@ std::string formatStats(IPC::Socket1::eOutputFormat format) {
 
 // `hyprctl -j oblio_glass status` is a contract for shells and scripts: bump it
 // when a field is removed, renamed or changes meaning; adding fields keeps it.
-constexpr int STATUS_SCHEMA = 1;
+constexpr int STATUS_SCHEMA = 2;
 
 struct SFeatureStatus {
     bool             enabled = false;
@@ -387,7 +244,6 @@ std::string formatStatus(IPC::Socket1::eOutputFormat format) {
 
     const bool        shadersFailed  = g_pGlobalState->shaderManager.compileFailed();
     const std::string_view shaders   = shadersFailed ? "failed" : g_pGlobalState->shaderManager.isInitialized() ? "ready" : "pending";
-    const bool        protocolActive = ItemHints::active();
 
     // Same order as the render path: the setting, then the hook, then the shaders.
     auto featureStatus = [&](Config::BOOL* const* enabledValue, bool hooked) {
@@ -411,33 +267,18 @@ std::string formatStatus(IPC::Socket1::eOutputFormat format) {
         }))
         windows.reason = shadersFailed ? "shaders_failed" : "";
 
-    const auto layers      = featureStatus(config.layersEnabled, g_pGlobalState->renderLayerHook != nullptr);
-    auto       subsurfaces = featureStatus(config.subsurfacesEnabled, g_pGlobalState->renderPassAddHook != nullptr);
-    // Item glass draws only on windows that have glass themselves.
-    if (subsurfaces.active() && !windows.active())
-        subsurfaces.reason = "window_glass_off";
-
-    // Popup glass rides on layer glass and on the CRenderPass::add hook.
-    SFeatureStatus popups;
-    popups.enabled = anyPopupGlassConfigured(config, g_pGlobalState->layerNamespaceSettings);
-    if (!popups.enabled)
-        popups.reason = "disabled";
-    else if (!layers.active())
-        popups.reason = layers.reason == "disabled" ? "layers_off" : layers.reason;
-    else if (!g_pGlobalState->renderPassAddHook)
-        popups.reason = "hook_missing";
-
-    const bool active = windows.active() || layers.active() || subsurfaces.active();
+    const auto layers = featureStatus(config.layersEnabled, g_pGlobalState->renderLayerHook != nullptr);
+    const bool active = windows.active() || layers.active();
 
     if (format == IPC::Socket1::eOutputFormat::FORMAT_JSON) {
         auto featureJson = [](const SFeatureStatus& status) {
             return std::format("{{\"enabled\": {}, \"active\": {}, \"reason\": {}}}", status.enabled ? "true" : "false", status.active() ? "true" : "false",
                                status.active() ? std::string("null") : std::format("\"{}\"", status.reason));
         };
-        return std::format("{{\n  \"schema\": {}, \"version\": \"{}\", \"versionCheck\": \"{}\", \"active\": {}, \"shaders\": \"{}\", \"itemProtocol\": {},\n"
-                           "  \"features\": {{\n    \"windows\": {},\n    \"layers\": {},\n    \"popups\": {},\n    \"subsurfaces\": {}\n  }}\n}}\n",
+        return std::format("{{\n  \"schema\": {}, \"version\": \"{}\", \"versionCheck\": \"{}\", \"active\": {}, \"shaders\": \"{}\",\n"
+                           "  \"features\": {{\n    \"windows\": {},\n    \"layers\": {}\n  }}\n}}\n",
                            STATUS_SCHEMA, escapeJSONStrings(std::string(PLUGIN_VERSION)), g_pGlobalState->versionCheck, active ? "true" : "false", shaders,
-                           protocolActive ? "true" : "false", featureJson(windows), featureJson(layers), featureJson(popups), featureJson(subsurfaces));
+                           featureJson(windows), featureJson(layers));
     }
 
     auto featureText = [](const SFeatureStatus& status) {
@@ -453,8 +294,7 @@ std::string formatStatus(IPC::Socket1::eOutputFormat format) {
     std::string out = std::format("oblio_glass {}: {}\n", PLUGIN_VERSION, active ? "active" : "inactive");
     out += std::format("  version check: {}\n", g_pGlobalState->versionCheck);
     out += std::format("  shaders: {}\n", shaders);
-    out += std::format("  windows: {}   layers: {}   popups: {}   subsurfaces: {}\n", featureText(windows), featureText(layers), featureText(popups), featureText(subsurfaces));
-    out += std::format("  oblio_glass_item_v1 protocol: {}\n", protocolActive ? "active" : "inactive");
+    out += std::format("  windows: {}   layers: {}\n", featureText(windows), featureText(layers));
     return out;
 }
 
@@ -504,22 +344,6 @@ void recordLayerCacheMiss(MONITORID monitor) {
 
 void recordLayerDeferredResample(MONITORID monitor) {
     countersFor(monitor).layerDeferredResamples++;
-}
-
-void recordSubsurfaceGlassDraw(MONITORID monitor) {
-    countersFor(monitor).subsurfaceGlassDraws++;
-}
-
-void recordSubsurfaceCacheHit(MONITORID monitor) {
-    countersFor(monitor).subsurfaceCacheHits++;
-}
-
-void recordSubsurfaceCacheMiss(MONITORID monitor) {
-    countersFor(monitor).subsurfaceCacheMisses++;
-}
-
-void recordSubsurfaceDeferredResample(MONITORID monitor) {
-    countersFor(monitor).subsurfaceDeferredResamples++;
 }
 
 void recordXrayCopy(MONITORID monitor) {
@@ -590,13 +414,10 @@ void registerHyprCtlCommand(HANDLE handle) {
                 return format == IPC::Socket1::eOutputFormat::FORMAT_JSON ? "{\"ok\": true}\n" : "oblio_glass: counters reset\n";
             }
 
-            if (rest == "items")
-                return formatItems(format);
-
             if (rest == "status")
                 return formatStatus(format);
 
-            return "oblio_glass: usage: hyprctl oblio_glass <status|stats [reset]|items>  (add -j for JSON, e.g. hyprctl -j oblio_glass status)\n";
+            return "oblio_glass: usage: hyprctl oblio_glass <status|stats [reset]>  (add -j for JSON, e.g. hyprctl -j oblio_glass status)\n";
         },
     });
 }

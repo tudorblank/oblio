@@ -8,27 +8,16 @@
 #include <chrono>
 #include <optional>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
-#include <hyprland/src/desktop/view/Popup.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprutils/math/Region.hpp>
 
 class CGlassLayerSurface {
   public:
-    // What the glass sits behind: the layer surface itself, or one of the popups Hyprland
-    // draws for it in its separate popups pass.
-    enum class ETarget { SURFACE, POPUP };
-
-    // No popup: the glass of the layer surface itself.
-    explicit CGlassLayerSurface(PHLLS layerSurface, WP<Desktop::View::CPopup> popup = {});
+    explicit CGlassLayerSurface(PHLLS layerSurface);
     ~CGlassLayerSurface();
 
-    [[nodiscard]] ETarget target() const { return m_target; }
-
-    // POPUP: the popup, nullptr once it is gone. CPopup is shared-owned, so locking it is safe.
-    [[nodiscard]] SP<Desktop::View::CPopup> popup() const;
-
     // The glass box in global-logical coordinates, the family BackgroundDamageObserver's
-    // damagedBox uses. Nullopt: nothing to glass (popup not drawn, layer or popup gone).
+    // damagedBox uses. Nullopt: the layer is gone.
     [[nodiscard]] std::optional<CBox> globalBox() const;
 
     // globalBox() in monitor-local framebuffer pixels: the box every sample, mask and
@@ -38,7 +27,7 @@ class CGlassLayerSurface {
     // pixelBox() padded in monitor-local logical coordinates: the boundingBox() of both pass elements.
     [[nodiscard]] std::optional<CBox> paddedLogicalBox(PHLMONITOR monitor) const;
 
-    // The surface draws what this glass shows on top (the layer's surface tree, or its popup's),
+    // The surface draws what this glass shows on top (the layer's surface tree),
     // so its commits are content, not background.
     [[nodiscard]] bool ownsContentSurface(const SP<CWLSurfaceResource>& surface) const;
 
@@ -95,12 +84,12 @@ class CGlassLayerSurface {
     void releaseContour() { m_contour.release(); }
 
     // Decides ALPHA_THRESHOLD vs PROTOCOL_REGION vs NONE for this glass, based on
-    // mask_mode and the root surface's (the layer's or the popup's) ext-background-effect-v1 state.
+    // mask_mode and the layer's ext-background-effect-v1 state.
     [[nodiscard]] EMaskSource resolveMaskSource() const;
 
     [[nodiscard]] PHLLS getLayerSurface() const;
 
-    // The shell's shapes for this layer (og.shapes), nullptr for none or a popup
+    // The shell's shapes for this layer (og.shapes), nullptr for none
     [[nodiscard]] const std::vector<SGlassShape>* shapes() const;
 
     // PROTOCOL_REGION only: the blur region's bounding box in the same
@@ -121,8 +110,6 @@ class CGlassLayerSurface {
 
   private:
     PHLLSREF     m_layerSurface;
-    WP<Desktop::View::CPopup> m_popup;
-    ETarget      m_target = ETarget::SURFACE;
     SP<Render::IFramebuffer> m_sampleFramebuffer;
     SP<Render::IFramebuffer> m_surfaceTempFramebuffer;
     GlassRenderer::SSampleMap m_sampleMap;
@@ -204,10 +191,9 @@ class CGlassLayerSurface {
     [[nodiscard]] std::optional<Contour::SBuildKey> contourBuildKey(PHLMONITOR monitor, const CBox& layerBox, const Vector2D& targetSize, float alpha,
                                                                     const SResolveContext& resolveContext) const;
 
-    // The settings levels this glass reads, first set value wins: for a popup its own
-    // (namespace, then layers.popups), then the layer's (namespace, then layers).
+    // The settings levels this glass reads, first set value wins: the namespace, then layers.
     struct SSettingsChain {
-        std::array<SSurfaceGlassSettings, 4> levels;
+        std::array<SSurfaceGlassSettings, 2> levels;
         size_t                               count = 0;
 
         template <typename T>
@@ -224,15 +210,12 @@ class CGlassLayerSurface {
     // The root surface whose content and ext-background-effect state this glass follows.
     [[nodiscard]] SP<Desktop::View::CWLSurface> contentRoot() const;
     [[nodiscard]] bool                          contentMapped() const;
-    // The layer's position, size or fade (and the popup's fade) is animating.
+    // The layer's position, size or fade is animating.
     [[nodiscard]] bool contentAnimating() const;
 
-    // The layer's own temp FBO, or for a popup the per-monitor one items use too (see Globals.hpp).
+    // The layer's own temp FBO.
     [[nodiscard]] SP<Render::IFramebuffer>& tempFramebuffer(const PHLMONITOR& monitor);
 
-    // pixelBox() the cached sample was taken at. A popup bumps no scene generation (only
-    // later popups draw over it), so this is how its own move reaches its cache.
-    std::optional<CBox> m_sampledPixelBox;
 
     // mask_threshold and mask_feather as configured, through settingsChain().
     [[nodiscard]] float resolveMaskThreshold() const;
@@ -241,7 +224,6 @@ class CGlassLayerSurface {
     [[nodiscard]] bool           resolveThemeIsDark() const;
     [[nodiscard]] std::string    resolvePresetName() const;
     [[nodiscard]] ELayerMaskMode resolveMaskMode() const;
-    // hg.layer() shape of this glass (a popup's from its popups table, never the layer's);
-    // nullopt = the whole box
+    // hg.layer() shape of this glass; nullopt = the whole box
     [[nodiscard]] std::optional<SLayerShape> resolveShape() const;
 };

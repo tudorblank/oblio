@@ -27,12 +27,6 @@ struct SMonitorCounters {
     uint64_t layerCacheHits         = 0;
     uint64_t layerCacheMisses       = 0;
     uint64_t layerDeferredResamples = 0;
-    // Subsurface item glass — same meaning as the layer counters above, but
-    // for CGlassSubsurfaceState (CRenderPass::add hook).
-    uint64_t subsurfaceGlassDraws        = 0;
-    uint64_t subsurfaceCacheHits         = 0;
-    uint64_t subsurfaceCacheMisses       = 0;
-    uint64_t subsurfaceDeferredResamples = 0;
     // X-ray: snapshot copies, x-ray samplers waiting for the snapshot to
     // cover them, and snapshots dropped after going unused.
     uint64_t xrayCopies            = 0;
@@ -61,11 +55,6 @@ void recordLayerGlassDraw(MONITORID monitor);
 void recordLayerCacheHit(MONITORID monitor);
 void recordLayerCacheMiss(MONITORID monitor);
 void recordLayerDeferredResample(MONITORID monitor);
-// Subsurface item glass — see CGlassSubsurfaceState.
-void recordSubsurfaceGlassDraw(MONITORID monitor);
-void recordSubsurfaceCacheHit(MONITORID monitor);
-void recordSubsurfaceCacheMiss(MONITORID monitor);
-void recordSubsurfaceDeferredResample(MONITORID monitor);
 // X-ray snapshot — see GlassSnapshotElement.
 void recordXrayCopy(MONITORID monitor);
 void recordXrayDeferredResample(MONITORID monitor);
@@ -106,8 +95,6 @@ enum class EStage : int {
     ApplyGlassEffect,
     LayerSample,
     LayerComposite,
-    SubsurfaceSample,
-    SubsurfaceComposite,
     Count,
 };
 

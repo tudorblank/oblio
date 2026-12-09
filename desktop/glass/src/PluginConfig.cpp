@@ -93,16 +93,7 @@ void registerConfig(HANDLE handle) {
     addConfigValue<Config::Values::String>(handle, ConfigKeys::LAYERS_MASK_MODE, Config::STRING{"auto"});
     addConfigValue<Config::Values::Float>(handle, ConfigKeys::LAYERS_MASK_FEATHER, Config::FLOAT{0.0});
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::LAYERS_MANAGE_BLUR, true);
-    addConfigValue<Config::Values::Bool>(handle, ConfigKeys::LAYERS_POPUPS_ENABLED, false);
-    addConfigValue<Config::Values::String>(handle, ConfigKeys::LAYERS_POPUPS_PRESET, Config::STRING{});
-    addConfigValue<Config::Values::String>(handle, ConfigKeys::LAYERS_POPUPS_MASK_MODE, Config::STRING{});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LAYERS_POPUPS_MASK_THRESHOLD, Config::FLOAT{SENTINEL_FLOAT});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LAYERS_POPUPS_MASK_FEATHER, Config::FLOAT{SENTINEL_FLOAT});
 
-    // Subsurface item glass
-    addConfigValue<Config::Values::Bool>(handle, ConfigKeys::SUBSURFACES_ENABLED, false);
-    addConfigValue<Config::Values::String>(handle, ConfigKeys::SUBSURFACES_PRESET, Config::STRING{});
-    addConfigValue<Config::Values::Float>(handle, ConfigKeys::SUBSURFACES_RADIUS, Config::FLOAT{-1.0});
 
     // Window background cache
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::WINDOWS_BACKGROUND_CACHE, true);
@@ -341,15 +332,7 @@ void initConfigPointers(HANDLE handle, SPluginConfig& config) {
     config.layersMaskMode          = getStringPtr(handle, ConfigKeys::LAYERS_MASK_MODE);
     config.layersMaskFeather       = getStaticPtr<Config::FLOAT>(handle, ConfigKeys::LAYERS_MASK_FEATHER);
     config.layersManageBlur        = getStaticPtr<Config::BOOL>(handle, ConfigKeys::LAYERS_MANAGE_BLUR);
-    config.layersPopups.enabled       = getStaticPtr<Config::BOOL>(handle, ConfigKeys::LAYERS_POPUPS_ENABLED);
-    config.layersPopups.preset        = getStringPtr(handle, ConfigKeys::LAYERS_POPUPS_PRESET);
-    config.layersPopups.maskMode      = getStringPtr(handle, ConfigKeys::LAYERS_POPUPS_MASK_MODE);
-    config.layersPopups.maskThreshold = getStaticPtr<Config::FLOAT>(handle, ConfigKeys::LAYERS_POPUPS_MASK_THRESHOLD);
-    config.layersPopups.maskFeather   = getStaticPtr<Config::FLOAT>(handle, ConfigKeys::LAYERS_POPUPS_MASK_FEATHER);
 
-    config.subsurfacesEnabled = getStaticPtr<Config::BOOL>(handle, ConfigKeys::SUBSURFACES_ENABLED);
-    config.subsurfacesPreset  = getStringPtr(handle, ConfigKeys::SUBSURFACES_PRESET);
-    config.subsurfacesRadius  = getStaticPtr<Config::FLOAT>(handle, ConfigKeys::SUBSURFACES_RADIUS);
 
     config.windowsBackgroundCache = getStaticPtr<Config::BOOL>(handle, ConfigKeys::WINDOWS_BACKGROUND_CACHE);
     config.windowsLiveResample    = getStaticPtr<Config::BOOL>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE);
@@ -796,7 +779,6 @@ struct SPendingLayer {
     std::string           ns;
     bool                  exclude = false;
     SSurfaceGlassSettings surface;
-    SSurfaceGlassSettings popups;
 };
 
 static std::vector<SPendingLayer> s_pendingLayers;
@@ -841,9 +823,8 @@ static std::optional<SLayerShape> readLuaLayerShape(lua_State* L, int tableIdx) 
     return shape;
 }
 
-// What oblio_glass.layer takes in its table and in its popups table; anything else is reported.
-static constexpr std::array<std::string_view, 8> LAYER_SETTINGS = {"exclude", "preset", "mask_threshold", "mask_feather", "live_resample", "mask_mode", "shape", "popups"};
-static constexpr std::array<std::string_view, 6> POPUP_SETTINGS = {"enabled", "preset", "mask_mode", "mask_threshold", "mask_feather", "shape"};
+// What oblio_glass.layer takes in its table; anything else is reported.
+static constexpr std::array<std::string_view, 7> LAYER_SETTINGS = {"exclude", "preset", "mask_threshold", "mask_feather", "live_resample", "mask_mode", "shape"};
 
 // Reads the settings of the table at tableIdx (absolute index). scope is empty for the layer's own
 // table, else the key of the nested table, named in the messages.
@@ -861,15 +842,6 @@ static void readSurfaceGlassSettings(lua_State* L, int tableIdx, const std::stri
             reportLuaError(L, "layer", std::format("ignoring non-string key {}", where));
         else if (!allows(lua_tostring(L, -2)))
             reportLuaError(L, "layer", std::format("unknown setting '{}' {}", lua_tostring(L, -2), where));
-        lua_pop(L, 1);
-    }
-
-    if (allows("enabled")) {
-        lua_getfield(L, tableIdx, "enabled");
-        if (lua_isboolean(L, -1))
-            settings.enabled = lua_toboolean(L, -1) != 0;
-        else if (!lua_isnil(L, -1))
-            typeError("enabled", "true or false");
         lua_pop(L, 1);
     }
 
@@ -1016,7 +988,7 @@ static int handleLuaShapes(lua_State* L) {
     bool damaged = false;
     for (const auto& [_, state] : g_pGlobalState->layerSurfaces) {
         const auto layer = state ? state->getLayerSurface() : nullptr;
-        if (!layer || layer->m_namespace != ns || state->target() != CGlassLayerSurface::ETarget::SURFACE)
+        if (!layer || layer->m_namespace != ns)
             continue;
         if (const auto monitor = layer->m_monitor.lock(); !monitorName.empty() && (!monitor || monitor->m_name != monitorName))
             continue;
@@ -1058,13 +1030,6 @@ static int handleLuaLayer(lua_State* L) {
         }
 
         readSurfaceGlassSettings(L, 2, entry.ns, "", LAYER_SETTINGS, entry.surface);
-
-        lua_getfield(L, 2, "popups");
-        if (lua_istable(L, -1))
-            readSurfaceGlassSettings(L, lua_gettop(L), entry.ns, "popups", POPUP_SETTINGS, entry.popups);
-        else if (!lua_isnil(L, -1))
-            reportLuaError(L, "layer", std::format("'popups' for '{}' expects a table: popups = {{ enabled = true }}", entry.ns));
-        lua_pop(L, 1);
 
         lua_getfield(L, 2, "exclude");
         if (lua_isboolean(L, -1)) {
@@ -1110,7 +1075,6 @@ static void mergeSurfaceGlassSettings(SSurfaceGlassSettings& target, const SSurf
     take(target.maskFeather, overrides.maskFeather);
     take(target.shape, overrides.shape);
     take(target.liveResample, overrides.liveResample);
-    take(target.enabled, overrides.enabled);
 }
 
 void commitPendingLayers() {
@@ -1123,7 +1087,6 @@ void commitPendingLayers() {
             g_pGlobalState->layerNamespaceFilter.insert(entry.ns);
             auto& settings = g_pGlobalState->layerNamespaceSettings[entry.ns];
             mergeSurfaceGlassSettings(settings.surface, entry.surface);
-            mergeSurfaceGlassSettings(settings.popups, entry.popups);
         }
     }
     s_pendingLayers.clear();
@@ -1147,15 +1110,6 @@ void validateConfig() {
     if (!parseLayerMaskMode(maskMode)) {
         HyprlandAPI::addNotificationV2(PHANDLE, {
             {"text", std::string("[oblio_glass] Invalid layers.mask_mode '") + std::string(maskMode) + "', expected 'auto', 'alpha', 'region' or 'contour'. Falling back to 'auto'."},
-            {"time", (uint64_t)5000},
-            {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
-        });
-    }
-
-    const auto popupMaskMode = readStringConfig(config.layersPopups.maskMode);
-    if (!popupMaskMode.empty() && !parseLayerMaskMode(popupMaskMode)) {
-        HyprlandAPI::addNotificationV2(PHANDLE, {
-            {"text", std::string("[oblio_glass] Invalid layers.popups.mask_mode '") + std::string(popupMaskMode) + "', expected '', 'auto', 'alpha', 'region' or 'contour'. Using the layer's mask mode."},
             {"time", (uint64_t)5000},
             {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
         });
@@ -1197,8 +1151,8 @@ bool anySelfSampleConfigured(const SPluginConfig& config, const std::unordered_m
     return false;
 }
 
-SSurfaceGlassSettings globalLayerSettings(const SPluginConfig& config, bool popups) {
-    // "" and negative values (the popups' -1) leave the level unset
+SSurfaceGlassSettings globalLayerSettings(const SPluginConfig& config) {
+    // "" and negative values leave the level unset
     const auto name = [](const StringConfigPtr& pointer) -> std::optional<std::string> {
         const auto value = readStringConfig(pointer);
         return value.empty() ? std::nullopt : std::optional<std::string>(value);
@@ -1215,27 +1169,12 @@ SSurfaceGlassSettings globalLayerSettings(const SPluginConfig& config, bool popu
     };
 
     SSurfaceGlassSettings settings;
-    if (popups) {
-        const auto& source     = config.layersPopups;
-        settings.enabled       = flag(source.enabled);
-        settings.preset        = name(source.preset);
-        settings.maskMode      = parseLayerMaskMode(readStringConfig(source.maskMode));
-        settings.maskThreshold = amount(source.maskThreshold);
-        settings.maskFeather   = amount(source.maskFeather);
-    } else {
-        settings.preset        = name(config.layersPreset);
-        settings.maskMode      = parseLayerMaskMode(readStringConfig(config.layersMaskMode));
-        settings.maskThreshold = amount(config.layersMaskThreshold);
-        settings.maskFeather   = amount(config.layersMaskFeather);
-        settings.liveResample  = flag(config.layersLiveResample);
-    }
+    settings.preset        = name(config.layersPreset);
+    settings.maskMode      = parseLayerMaskMode(readStringConfig(config.layersMaskMode));
+    settings.maskThreshold = amount(config.layersMaskThreshold);
+    settings.maskFeather   = amount(config.layersMaskFeather);
+    settings.liveResample  = flag(config.layersLiveResample);
     return settings;
-}
-
-bool anyPopupGlassConfigured(const SPluginConfig& config, const std::unordered_map<std::string, SLayerNamespaceSettings>& namespaceSettings) {
-    if (globalLayerSettings(config, true).enabled.value_or(false))
-        return true;
-    return std::ranges::any_of(namespaceSettings, [](const auto& entry) { return entry.second.popups.enabled.value_or(false); });
 }
 
 // ── Preset-aware resolution ──────────────────────────────────────────────────

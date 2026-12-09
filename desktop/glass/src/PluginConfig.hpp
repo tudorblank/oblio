@@ -70,7 +70,7 @@ struct SLayerShape {
     float radius      = 0.0f;
 };
 
-// Layer glass settings at one level (a namespace, the global options, a layer or its popups);
+// Layer glass settings at one level (a namespace or the global options);
 // nullopt = not set there, the next level decides.
 struct SSurfaceGlassSettings {
     std::optional<std::string>    preset;
@@ -78,13 +78,11 @@ struct SSurfaceGlassSettings {
     std::optional<float>          maskThreshold;
     std::optional<float>          maskFeather;
     std::optional<SLayerShape>    shape;
-    std::optional<bool>           liveResample; // layer only
-    std::optional<bool>           enabled;      // popups only
+    std::optional<bool>           liveResample;
 };
 
 struct SLayerNamespaceSettings {
     SSurfaceGlassSettings surface;
-    SSurfaceGlassSettings popups;
 };
 
 // Instrumentation mode (plugin:oblio_glass:debug:mode). Isolates the render-pass
@@ -166,22 +164,6 @@ inline constexpr auto LAYERS_MASK_MODE                  = "plugin:oblio_glass:la
 // Alpha mask only: alpha range above mask_threshold over which layer glass fades in; 0 keeps the hard mask.
 inline constexpr auto LAYERS_MASK_FEATHER               = "plugin:oblio_glass:layers:mask_feather";
 inline constexpr auto LAYERS_MANAGE_BLUR                = "plugin:oblio_glass:layers:manage_blur";
-// Glass behind the popups (menus, tooltips) of glassed layers. "" and -1 take the layer's value.
-inline constexpr auto LAYERS_POPUPS_ENABLED             = "plugin:oblio_glass:layers:popups:enabled";
-inline constexpr auto LAYERS_POPUPS_PRESET              = "plugin:oblio_glass:layers:popups:preset";
-inline constexpr auto LAYERS_POPUPS_MASK_MODE           = "plugin:oblio_glass:layers:popups:mask_mode";
-inline constexpr auto LAYERS_POPUPS_MASK_THRESHOLD      = "plugin:oblio_glass:layers:popups:mask_threshold";
-inline constexpr auto LAYERS_POPUPS_MASK_FEATHER        = "plugin:oblio_glass:layers:popups:mask_feather";
-
-// Subsurface item glass support (see GlassSubsurfaceState).
-// Preset resolution: subsurfaces:preset -> layers:preset (if set) -> window default preset.
-inline constexpr auto SUBSURFACES_ENABLED = "plugin:oblio_glass:subsurfaces:enabled";
-inline constexpr auto SUBSURFACES_PRESET  = "plugin:oblio_glass:subsurfaces:preset";
-// Glass shape radius, logical px. -1 (default) = capsule: min(w,h)/2 of the
-// glass box (the item's blur-region extents, not necessarily its whole
-// surface box). >= 0 = that exact radius, scaled by monitor scale.
-inline constexpr auto SUBSURFACES_RADIUS  = "plugin:oblio_glass:subsurfaces:radius";
-
 // Window background cache kill switch; commit-driven invalidation (single
 // global bool, no per-namespace concept for windows) and its throttle —
 // mirrors the layers:live_resample/live_resample_fps keys above.
@@ -437,17 +419,6 @@ struct SPluginConfig {
     StringConfigPtr         layersMaskMode;
     Config::FLOAT* const*   layersMaskFeather             = nullptr;
     Config::BOOL* const*    layersManageBlur              = nullptr;
-    struct {
-        Config::BOOL* const*  enabled = nullptr;
-        StringConfigPtr       preset;
-        StringConfigPtr       maskMode;
-        Config::FLOAT* const* maskThreshold = nullptr;
-        Config::FLOAT* const* maskFeather   = nullptr;
-    } layersPopups;
-
-    Config::BOOL* const*    subsurfacesEnabled = nullptr;
-    StringConfigPtr         subsurfacesPreset;
-    Config::FLOAT* const*   subsurfacesRadius  = nullptr;
 
     Config::BOOL* const*    windowsBackgroundCache = nullptr;
     Config::BOOL* const*    windowsLiveResample    = nullptr;
@@ -490,13 +461,9 @@ struct SResolveContext {
 [[nodiscard]] bool anySelfSampleConfigured(const SPluginConfig&                                  config,
                                            const std::unordered_map<std::string, SCustomPreset>& customPresets);
 
-// The layers (popups = false) or layers.popups options as one settings level. Read on every
-// call: `hyprctl eval` changes the values without a reload.
-[[nodiscard]] SSurfaceGlassSettings globalLayerSettings(const SPluginConfig& config, bool popups);
-
-// True when layers.popups.enabled or any hg.layer popups block turns popup glass on.
-[[nodiscard]] bool anyPopupGlassConfigured(const SPluginConfig&                                            config,
-                                           const std::unordered_map<std::string, SLayerNamespaceSettings>& namespaceSettings);
+// The layers options as one settings level. Read on every call: `hyprctl eval` changes
+// the values without a reload.
+[[nodiscard]] SSurfaceGlassSettings globalLayerSettings(const SPluginConfig& config);
 
 void registerConfig(HANDLE handle);
 void initConfigPointers(HANDLE handle, SPluginConfig& config);

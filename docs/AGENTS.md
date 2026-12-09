@@ -392,7 +392,9 @@ desktop/glass/             oblio-glass Hyprland plugin (fork of hyprglass, BSD-3
                            styleId), og.shapes(ns, monitor) takes them away; each answers true or false + why (logged, never
                            configerrors). No og.config/og.layer/og.preset: settings go through hl.config({ plugin = { oblio_glass
                            = ... } }) (layers.enabled, layers|windows.live_resample(_fps), debug.timers). Layers glassed ONLY with
-                           shapes; a window by the tag `oblio_glass:<styleId>`. `hyprctl -j oblio_glass status` = the probe;
+                           shapes; a window by the tag `oblio_glass:<styleId>`. A layer is sampled over its shapes' box out
+                           to a 32 px grid (sampleGridBox), never the shapes' box itself (moving glass flickered).
+                           `hyprctl -j oblio_glass status` = the probe;
                            bump STATUS_SCHEMA (Diagnostics.cpp) and Glass.schema (Glass.qml) together when the API changes.
                            `make test` in desktop/glass = the pure logic, plain + ASan/UBSan. The Makefile's SOURCES stays
                            one literal line (tools/lint reads it; a wildcard made lint check nothing).
@@ -839,8 +841,8 @@ Keys: `.local-dev/vkey/vkey super+q escape ...` (wlr virtual keyboard, goes thro
 mods super/ctrl/alt/shift + xkb keysym names). A test window must be started by Hyprland
 (`hyprctl dispatch 'hl.dsp.exec_cmd("alacritty --title oblio-victim -e sleep 600")'`): started from the
 working terminal it gets swallowed (enable_swallow) and hides that terminal. Fake media player:
-`.local-dev/mpris-test.py [ART.png]` (MPRIS on D-Bus, no sound; Quit via gdbus). Host session: `.local-dev/shot.sh OUT.png [WxH+X+Y]` screenshots a monitor via
-Quickshell ScreencopyView (hardcoded DP-2: change to the laptop's output; grim is installed by the desktop now). Hover: `hl.dsp.cursor.move({ x, y })` twice (second call sends the motion), restore from `hyprctl cursorpos`.
+`.local-dev/mpris-test.py [ART.png]` (MPRIS on D-Bus, no sound; Quit via gdbus). Host screenshots: grim. Motion: `.local-dev/phase5/harness` (cap = every damaged
+frame through wlr-screencopy without forcing any; flip/ab = flicker counts; README there). Hover: `hl.dsp.cursor.move({ x, y })` twice (second call sends the motion), restore from `hyprctl cursorpos`.
 
 ## Status / next
 
@@ -852,6 +854,7 @@ Changing a file in base/packages/*: run `updpkgsums` in that package (CI fails o
 Audit: .local-dev/audit.sh (after a nosudo setup run) compares machine and repo; run it during maintenance (its
 [oblio] version check reads the local pacman db, which can be stale: compare with `gh release view repo`).
 GTK rule (user agreed): CSS first (apply-theme still appends oblio-shell/theme/<gtk version>/*.css if that folder exists).
-RESTRUCTURE (docs/AUDIT.md, run as docs/RESTRUCTURE.md says): Phases 0-4 closed (Phase 4 = slim oblio-glass, 2026-12-09).
-NEXT: Phase 5 (view refactors, RESTRUCTURE.md section 7), Phase 6 (close-out). After that docs/TODO.md (idle/lock
+RESTRUCTURE (docs/AUDIT.md, run as docs/RESTRUCTURE.md says): Phases 0-4 closed (Phase 4 = slim oblio-glass, 2026-12-09,
+its flicker fixed the same evening). NEXT: Phase 5 (view refactors: three waves of two lanes, RESTRUCTURE.md section 7),
+Phase 6 (close-out). After that docs/TODO.md (idle/lock
 (use Wallpaper.lock + the greeter's look), OSD, glass vs KWin on thin bars, reference shot .local-dev/kwin-bbdx-reference.png); rebuild the ISO (keyring, [oblio]).

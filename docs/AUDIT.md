@@ -563,7 +563,14 @@ added at the user's request). 3.6 and 3.7 dropped with the user (no measured cos
 
 ### Phase 5: view refactors per area (follow the CONVENTIONS checklists)
 
-Lanes: one per area; they touch disjoint folders.
+Lanes: one per area; they touch disjoint folders. The waves, who owns which files and the decisions to ask for:
+docs/RESTRUCTURE.md section 7.
+
+**Checked against the code on 2026-12-09** (the findings' line numbers are from 2026-12-03, before Phases 2-4: find the
+code by name). Already done: 5.5's page registry with ids, schema-made pages, generic draft banner, GridView gallery;
+5.1's popup content (a Loader, only while shown); 5.3's restarted countdown when a notification is replaced (DK-M17);
+every file Bound and typed (2.5). Not reproduced: DK-M3 (previews re-attach once, 0.4), so only look at it again if
+seen. Smaller than it reads: 5.7's idle drift runs only without a lock picture. Everything else is still open.
 
 - [ ] **5.1 Bar and edges**: BarLane/BarSlot files, lazy islands and surfaces, `visible` false when hidden (explicit
   animation), placement from the target length, typed EdgeConfig, BarMetrics with `text(percent)`, popups in
@@ -4067,3 +4074,7 @@ desktop/glass/
   reversals -> 30 (before: 19); still cards within 1/255 of before Phase 4; a window moving behind a still card = as before
   Phase 4. Dock previews: between the two, mostly the windows' own motion. Lesson: compare MOVING glass, frame by frame,
   not only still pictures (.local-dev/phase4/flicker/: cap, flip, ab, go3-go7.sh).
+- 2026-12-09 (evening): **PHASE 4 CLOSED for good.** The user confirmed the flicker fix by eye and pushed; CI green, signed
+  release 50b4d5a. Checkup: laptop = repo = GitHub (audit.sh: only the stale local [oblio] db and the user's untracked
+  PRACTICES-A.md), setup a no-op, no crashes, the shell without child processes. Phase 5 checked against the code and
+  split into waves (RESTRUCTURE.md section 7). Next: Phase 5, wave 1.

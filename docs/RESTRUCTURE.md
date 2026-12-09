@@ -44,7 +44,8 @@ written) and docs/PRACTICES-C.md (why).
 8. `tools/lint/run --check`; when the count went down, `--update-baseline` and commit it.
 9. Sync (section 6), verify, tick AUDIT.md boxes + a log line, update AGENTS.md for anything that works differently,
    commit, remove the lane worktrees and branches.
-10. Push: pushes are made by the user, never by a lane or the coordinator
+10. Push: only after the user has tried the synced desktop by eye (a push publishes a signed release to every Oblio
+    machine: the Phase 4 flicker went out that way). Pushes are made by the user, never by a lane or the coordinator
     (`! git -C ~/oblio push origin main`). Say how many commits wait. After EVERY push check the workflows
     (`gh run list --limit 3`): a failed Desktop run means no signed desktop release (3.1 and 3.2 went out unbuilt for
     a day because nobody looked). New core build or test dependencies go into desktop.yml's core job in the same
@@ -125,7 +126,7 @@ After a crash or reboot: `journalctl -b -1` for the cause (2026-12-04 it was the
 5. A second setup run must be a no-op: no sudo lines, same qs PID.
 6. Greeter or system files: give the user the exact sudo command; they run it.
 
-## 7. Next phases (after Phase 4)
+## 7. The phases
 
 Order and the tasks are in AUDIT.md section 3. Phases 0-4 are closed (Phase 4 on 2026-12-09). Notes for each:
 - **Phase 3, oblio-core (closed)**: desktop/core, one shared library, built by setup's `build_component` (stamp:
@@ -136,11 +137,33 @@ Order and the tasks are in AUDIT.md section 3. Phases 0-4 are closed (Phase 4 on
 - **Phase 4, slim oblio-glass (closed)**: desktop/glass 13,354 -> 4,797 lines, new Lua API, `make test`; GLASS.md 11e,
   numbers in MEASUREMENTS.md "After Phase 4". Harness: .local-dev/phase4/4A/ (session.sh, scenes.sh + cmp.py = pixel
   compares, measure.sh, swap.sh = the live plugin swap replayed nested). The plugin and the shell change together.
-- **Phase 5, view refactors** (NEXT): one lane per area (bar, dock, notifications, search/wallpaper, settings, desktop,
-  greeter), two at a time, each following the CONVENTIONS checklist; pixel compare where nothing should change.
-  Carried over from Phase 3: WallpaperPage finds its Flickable by walking up parents (pass it in, 5.5); Launch should
-  use the Settings terminal (GLib can't open terminal apps like micro without a terminal it knows; 5.6 or small task);
-  Paths.desktop() unused; desktop delegates from model roles (5.6).
+- **Phase 5, view refactors** (NEXT): the same desktop, better built. What is done and open: AUDIT.md Phase 5. Three
+  waves of two lanes; a wave is merged, synced, tried by the user and pushed before the next one starts:
+
+  | Wave | Lane | Tasks | Owns (desktop/...) |
+  |---|---|---|---|
+  | 1 | 5A | 5.1 bar and edges | oblio-shell/bar, edges, services/Space, BarWidgets; the edge rule in services/Settings |
+  | 1 | 5B | 5.3 notifications, 5.4 search and wallpaper window | oblio-shell/notifications, search, wallpaper, services/Notifications, Wallpaper |
+  | 2 | 5C | 5.2 dock, 5.8 Hyprland leftovers (both sides of Genie: one lane) | oblio-shell/dock, services/DockApps, Windows; config/hypr/windows, lib |
+  | 2 | 5D | 5.5 settings UI | oblio-shell/settings, controls, surfaces, services/SettingsPages, SettingsSchema |
+  | 3 | 5E | 5.6 desktop views (the biggest: a .plan first) | oblio-shell/desktop, services/Desktop; core/files (Launch) |
+  | 3 | 5F | 5.7 greeter | greeter |
+
+  Wave 1 first because the dock (5C) is an edge panel and the bar editor (5D) edits what 5A restructures.
+  shell.qml, Theme, Parts, Styles and Overlay/Popover belong to the coordinator: a lane asks. Changes that cross:
+  5.5's shared edge options wait for 5A; the bell's list (bar/widgets/Notifications) is 5A's, so 5B keeps the service's API.
+  - **Ask the user first** (each is something they'd see or miss): greeter backdrop still or drifting, 12 or 24 h from
+    the locale; one hover speed for everything (today 120-220 ms); any keybind, gesture or setting removed or renamed;
+    anything whose picture changes. Everything else looks and behaves as before.
+  - **Tests every lane**: still pictures against the base commit, and for anything that moves, frames recorded on both
+    (.local-dev/phase5/harness/README.md: `cap` + `flip`/`ab`); N reloads; "faster" only with before/after numbers.
+  - Bar and dock: all four edges, floating/attached/full, always/autohide/smart, 1-4 islands, split and scattered.
+    Desktop: every Phase 1-4 behaviour in DESKTOP.md. Dock: minimize/restore both ways, animations off, 50 % and 200 %.
+  - The greeter's files are installed with sudo (the user runs it) and seen only after a logout: test nested, keep the
+    login path untouched unless the fallback (5.7) is the task, and say so in the report. Login must never break.
+  - Carried over: WallpaperPage finds its Flickable by walking up parents (5.5); Launch should use the Settings terminal
+    (GLib can't open terminal apps like micro without one it knows; 5.6); Paths.desktop() unused; Bar.lanes and
+    Dock.iconRect scan children (5.1, 5.2); qmllint leftovers: 5 in the shell, 89 in the greeter (5.7).
 - **Phase 6, close-out**: measure every scenario again, setup twice, update AGENTS.md / OBLIO-CORE.md / DESKTOP.md.
 
 ## 8. Lessons that cost something
@@ -165,3 +188,8 @@ Order and the tasks are in AUDIT.md section 3. Phases 0-4 are closed (Phase 4 on
 - A measurement can time the wrong thing: Phase 4's first "idle" was a Hyprland start-up notification animating, and the
   plugin's timers lost results. Check what a number contains, and measure before and after side by side the same day.
 - Removing a "duplicate" key removed the one the user pressed (SUPER+X): ask before dropping a keybind.
+- The Phase 4 flicker: still pictures matched, so "the look is unchanged" was reported, although the lane had written that a
+  grab in motion differed. A difference or risk in a lane's report is followed up before anyone is told it's fine, and
+  moving things are compared frame by frame at the real refresh rate with animations on.
+- A test that shows nothing proves nothing: toasts and previews "passed" because a quoting error kept them from appearing.
+  Look at a screenshot of every scene once.

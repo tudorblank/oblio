@@ -21,8 +21,8 @@
 - [x] oblio-core: the shell's C++ module (built by setup), desktop files, network, notification
       history and brightness native (GIO, D-Bus, udev, logind), off the main thread; the shell runs
       with no helper processes (restructure Phase 3, 2026-12-09)
-- [ ] The desktop restructure (docs/AUDIT.md): Phases 0-4 done; Phase 5 view refactors (next),
-      Phase 6 close-out
+- [ ] The desktop restructure (docs/AUDIT.md): Phases 0-4 done; Phase 5 view refactors (next, in three
+      waves), Phase 6 close-out
 - [ ] Desktop icons, Windows/KDE-style grid: check that Settings > Desktop > Placement "Grid" (already
       there: icons snap to cells, glide into the cell nearest the drop) matches the classic desktop;
       refine what's missing
@@ -46,7 +46,6 @@
 - [ ] Daily update check with a notification (the notification server is in now)
 - [ ] Idle and lid: lock, screen off, suspend
 - [ ] Lock screen in the same style as the login screen
-- [ ] SUPER+M exits straight away; the bar's power widget asks first (lock needs a lock screen)
 - [ ] Keybind cheatsheet inside the desktop
 - [ ] Clipboard history
 - [ ] Animations and look, using `hypr-config-temp` as inspiration

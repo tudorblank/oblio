@@ -172,17 +172,11 @@ namespace {
             if (!layer || !layer->mapped())
                 continue;
 
-            if (!state->liveResampleEnabled())
+            if (!layersWantLive)
                 continue;
 
-            const auto glassBox = state->globalBox();
-            if (!glassBox)
-                continue;
-            const auto  monitor  = layer->m_monitor.lock();
-            const float monScale = monitor ? monitor->m_scale : 1.0f;
-            CBox        sampleBox = *glassBox;
-            sampleBox.expand(GlassRenderer::SAMPLE_PADDING_PX / monScale);
-            if (!sampleBox.overlaps(damagedBox))
+            const auto& sampleBox = state->watchBox();
+            if (!sampleBox || !sampleBox->overlaps(damagedBox))
                 continue;
 
             // what the glass draws on top is not its background

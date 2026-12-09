@@ -122,11 +122,6 @@ const SStyle& CGlassLayerSurface::style() const {
     return m_style.get(g_pGlobalState->styles, g_pGlobalState->stylesEpoch, entry ? std::string_view(entry->style) : std::string_view{});
 }
 
-bool CGlassLayerSurface::liveResampleEnabled() const {
-    const auto& value = g_pGlobalState->config.layersLiveResample;
-    return value && *value && **value;
-}
-
 PHLLS CGlassLayerSurface::getLayerSurface() const {
     return m_layerSurface.lock();
 }
@@ -260,6 +255,9 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
 
     auto layerBox = pixelBox(monitor);
     auto glassBox = glassPixelBox(monitor);
+    m_watchBox    = paddedLogicalGlassBox(monitor);
+    if (m_watchBox)
+        m_watchBox->translate(monitor->m_position);
     if (!layerBox || !glassBox)
         return;
 

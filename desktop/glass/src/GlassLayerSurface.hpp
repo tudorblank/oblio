@@ -59,7 +59,9 @@ class CGlassLayerSurface {
     // deadline passed, or re-arms the shared timer for it.
     void flushDeferredResample(std::chrono::steady_clock::time_point now);
 
-    [[nodiscard]] bool liveResampleEnabled() const;
+    // The area whose commits are this glass's background: the padded glass box, global logical
+    // px, as of the last frame it was drawn (shapes that change are drawn the same frame).
+    [[nodiscard]] const std::optional<CBox>& watchBox() const { return m_watchBox; }
 
     [[nodiscard]] PHLLS getLayerSurface() const;
 
@@ -75,6 +77,7 @@ class CGlassLayerSurface {
     GlassRenderer::SSampleMap m_sampleMap;
     // The glass box the cached sample was taken for: a glass box inside it reuses the sample.
     CBox                      m_sampledBox;
+    std::optional<CBox>       m_watchBox;
     bool                      m_hasCachedSample = false;
     bool                      m_backgroundDirty = false;
 

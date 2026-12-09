@@ -69,8 +69,8 @@ static void clearLayerGlassOnClose(PHLLS layerSurface) {
         g_pHyprRenderer->damageMonitor(monitor);
 }
 
-// The rim lights up around the pointer (pointer_glow): as it moves, repaint the glass near where it
-// was and where it is, the glow's reach only, never whole windows
+// The rim lights up around the pointer (pointer_glow): as it moves, repaint the glass of styles with
+// a glow near where it was and where it is, the glow's reach only, never whole windows
 static Vector2D s_lastPointer{-1e9, -1e9};
 static void onPointerMove(const Vector2D& pointer) {
     if (!g_pGlobalState)
@@ -84,12 +84,16 @@ static void onPointerMove(const Vector2D& pointer) {
             if (const auto part = glass.intersection(near); !part.empty())
                 g_pHyprRenderer->damageBox(part);
     };
-    for (const auto& [_, state] : g_pGlobalState->layerSurfaces)
-        if (state)
-            if (const auto box = state->globalBox())
-                touch(*box);
+    for (const auto& [_, state] : g_pGlobalState->layerSurfaces) {
+        if (!state || !state->shapes() || state->style().pointerGlow <= 0.0f)
+            continue;
+        const auto layer   = state->getLayerSurface();
+        const auto monitor = layer ? layer->m_monitor.lock() : nullptr;
+        if (const auto box = state->glassPixelBox(monitor))
+            touch(box->copy().scale(1.0 / monitor->m_scale).translate(monitor->m_position));
+    }
     for (const auto& decoration : g_pGlobalState->decorations)
-        if (const auto d = decoration.get())
+        if (const auto d = decoration.get(); d && d->isGlassEnabled() && d->style().pointerGlow > 0.0f)
             if (const auto box = WindowGeometry::computePaddedGlobalBox(d->getOwner(), 0.0f))
                 touch(*box);
 }
@@ -317,6 +321,8 @@ static void onRenderStage(const Event::SRenderStageEvent event) {
             // which emits no RENDER_PRE_WINDOWS
             ++g_pGlobalState->frameSerial;
             g_pGlobalState->dedupe.reset();
+            // before any glass is queued: never a compile in the middle of the pass
+            g_pGlobalState->shaderManager.initializeIfNeeded();
             if (const auto monitor = event.monitor)
                 Diagnostics::recordFrame(monitor->m_id);
             break;
@@ -734,7 +740,10 @@ APICALL EXPORT void PLUGIN_EXIT() {
         g_pGlobalState->renderLayerHook = nullptr;
     }
 
+    // programs and framebuffers are freed in Hyprland's context
+    g_pHyprOpenGL->makeEGLCurrent();
     g_pGlobalState->layerSurfaces.clear();
+    g_pGlobalState->layerTempFramebuffers.clear();
     g_pGlobalState->shaderManager.destroy();
     g_pGlobalState.reset();
 }

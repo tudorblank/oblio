@@ -492,11 +492,8 @@ void applyGlassEffect(Render::CRenderContext& ctx,
             static_cast<float>(mask->uvScale.y));
         glUniform1f(uniforms.maskAlphaThreshold, mask->alphaThreshold);
         glUniform1f(uniforms.maskCoverage, mask->coverage);
-        glUniform1i(uniforms.maskMode, mask->maskMode);
-        glUniform1i(uniforms.regionRectCount, mask->regionRectCount);
-        if (mask->regionRectCount > 0)
-            glUniform4fv(uniforms.regionRects, mask->regionRectCount,
-                         reinterpret_cast<const float*>(mask->regionRects.data()));
+        glUniform1i(uniforms.contentOnly, mask->contentOnly ? 1 : 0);
+        glUniform2f(uniforms.noiseOriginPx, static_cast<float>(mask->noiseOriginPx.x), static_cast<float>(mask->noiseOriginPx.y));
         glUniform2f(uniforms.sampleUVOffset,
             static_cast<float>(mask->sampleUVOffset.x), static_cast<float>(mask->sampleUVOffset.y));
         glUniform2f(uniforms.sampleUVScale,
@@ -516,8 +513,8 @@ void applyGlassEffect(Render::CRenderContext& ctx,
         glUniform1i(uniforms.useMask, 0);
         glUniform1f(uniforms.maskAlphaThreshold, 0.001f);
         glUniform1f(uniforms.maskCoverage, 0.0f);
-        glUniform1i(uniforms.maskMode, 0);
-        glUniform1i(uniforms.regionRectCount, 0);
+        glUniform1i(uniforms.contentOnly, 0);
+        glUniform2f(uniforms.noiseOriginPx, 0.0f, 0.0f);
         // Windows, and layers outside PROTOCOL_REGION, always sample the same
         // box they draw — identity, since this shader program's uniforms
         // persist across draws that don't set them (a prior region-mode

@@ -55,9 +55,8 @@ struct SGlassUniforms {
     GLint maskUVScale = -1;
     GLint maskAlphaThreshold = -1;
     GLint maskCoverage = -1;
-    GLint maskMode = -1;
-    GLint regionRectCount = -1;
-    GLint regionRects = -1;
+    GLint contentOnly = -1;
+    GLint noiseOriginPx = -1;
     GLint shapeCount = -1;
     GLint shapeRects = -1;
     GLint shapeRadii = -1;

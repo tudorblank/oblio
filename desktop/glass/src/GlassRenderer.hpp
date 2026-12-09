@@ -94,20 +94,12 @@ static_assert(effectiveEdgeThickness(0.06f, -5.0f, 1.0f, 400.0f) == 0.06f);
 static_assert(effectiveEdgeThickness(0.06f, 12.0f, 1.0f, 0.0f) == 0.06f);
 static_assert(effectiveEdgeThickness(0.06f, 12.0f, 1.0f, -10.0f) == 0.06f);
 
-// Must match the `regionRects[64]` array size declared in Shaders.hpp. 64 lets a client trace a
-// rounded shape to within a pixel or two; at 16 a capsule's curve steps by several pixels, and
-// anything the client draws just outside the shape (a glow, a shadow) falls inside the steps.
-inline constexpr int MAX_REGION_RECTS = 64;
-
-// Box-local pixel rect uploaded to the shader's regionRects uniform array.
-struct SRegionRect {
-    float x = 0, y = 0, w = 0, h = 0;
-};
-static_assert(sizeof(SRegionRect) == 4 * sizeof(float));
-
 // Layers only: alpha mask from the temp FBO that captured the rendered surface.
 // Constrains the glass effect to regions where the layer has visible content.
 // Windows do not use masking, they pass mask=nullptr to applyGlassEffect.
+// How far past a shape its antialiased edge reaches (Shaders.hpp: smoothstep(-1.5, 0.5, sdf)), px, with room.
+inline constexpr double GLASS_EDGE_PX = 2.0;
+
 // The most shapes one layer sends (Shaders.hpp shapeRects[16]).
 inline constexpr int MAX_SHAPES = 16;
 
@@ -124,10 +116,10 @@ struct SMaskInfo {
     // antialiased edges fade instead of cutting off. 0 = hard mask.
     float    coverage       = 0.0f;
 
-    // 0 = alpha-threshold mask, 1 = ext-background-effect-v1 protocol region
-    int                                        maskMode        = 0;
-    std::array<SRegionRect, MAX_REGION_RECTS>  regionRects{};
-    int                                        regionRectCount = 0;
+    // Only the layer's own pixels: the part of its box outside the glass box.
+    bool contentOnly = false;
+    // Where the drawn quad sits in the layer box, whole px: the noise stays laid on the layer.
+    Vector2D noiseOriginPx{0.0, 0.0};
 
     // Maps the glass quad's own UV (spanning the full drawn box) into the
     // sample texture's own normalized space, applied before toTexUV()

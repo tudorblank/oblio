@@ -22,8 +22,14 @@ class CGlassLayerSurface {
     // composite of this state is computed in.
     [[nodiscard]] std::optional<CBox> pixelBox(PHLMONITOR monitor) const;
 
-    // pixelBox() padded in monitor-local logical coordinates: the boundingBox() of both pass elements.
+    // pixelBox() padded in monitor-local logical coordinates: the composite element's boundingBox().
     [[nodiscard]] std::optional<CBox> paddedLogicalBox(PHLMONITOR monitor) const;
+
+    // The part of pixelBox() the glass is sampled and drawn over: the shapes' union, a little
+    // wider for their antialiased edges. Nullopt without shapes.
+    [[nodiscard]] std::optional<CBox> glassPixelBox(PHLMONITOR monitor) const;
+    // glassPixelBox() padded in monitor-local logical coordinates: the sample element's boundingBox().
+    [[nodiscard]] std::optional<CBox> paddedLogicalGlassBox(PHLMONITOR monitor) const;
 
     // The surface draws what this glass shows on top (the layer's surface tree),
     // so its commits are content, not background.
@@ -65,8 +71,10 @@ class CGlassLayerSurface {
   private:
     PHLLSREF                  m_layerSurface;
     SP<Render::IFramebuffer>  m_sampleFramebuffer;
-    SP<Render::IFramebuffer>  m_tempFramebuffer;
+    SP<Render::IFramebuffer>  m_tempFramebuffer; // the monitor's shared one, while redirected
     GlassRenderer::SSampleMap m_sampleMap;
+    // The glass box the cached sample was taken for: a glass box inside it reuses the sample.
+    CBox                      m_sampledBox;
     bool                      m_hasCachedSample = false;
     bool                      m_backgroundDirty = false;
 

@@ -48,6 +48,52 @@ std::optional<CBox> CGlassLayerSurface::paddedLogicalBox(PHLMONITOR monitor) con
     return LayerGeometry::toPaddedLogicalBox(pixelBox(monitor), monitor, GlassRenderer::SAMPLE_PADDING_PX);
 }
 
+// A shape's rect in the layer's pixel box: box-local, whole px (full = the whole box).
+static std::optional<std::array<float, 4>> shapePixelRect(const SGlassShape& shape, const CBox& box, double scale) {
+    const float w = shape.full ? static_cast<float>(box.w) : static_cast<float>(shape.w * scale);
+    const float h = shape.full ? static_cast<float>(box.h) : static_cast<float>(shape.h * scale);
+    if (!(w > 0.0f && h > 0.0f))
+        return std::nullopt;
+    if (shape.full)
+        return std::array<float, 4>{0.0f, 0.0f, w, h};
+    return std::array<float, 4>{static_cast<float>(std::round(shape.x * scale)), static_cast<float>(std::round(shape.y * scale)), std::round(w), std::round(h)};
+}
+
+std::optional<CBox> CGlassLayerSurface::glassPixelBox(PHLMONITOR monitor) const {
+    const auto  box  = pixelBox(monitor);
+    const auto* list = shapes();
+    if (!box || !list || !monitor)
+        return std::nullopt;
+
+    double x0 = box->w, y0 = box->h, x1 = 0.0, y1 = 0.0;
+    int    count = 0;
+    for (const auto& shape : *list) {
+        if (count >= GlassRenderer::MAX_SHAPES)
+            break;
+        const auto rect = shapePixelRect(shape, *box, monitor->m_scale);
+        if (!rect)
+            continue;
+        count++;
+        x0 = std::min(x0, static_cast<double>((*rect)[0]));
+        y0 = std::min(y0, static_cast<double>((*rect)[1]));
+        x1 = std::max(x1, static_cast<double>((*rect)[0] + (*rect)[2]));
+        y1 = std::max(y1, static_cast<double>((*rect)[1] + (*rect)[3]));
+    }
+    // The antialiased edge reaches GLASS_EDGE_PX past a shape. The corner stays an even number of
+    // px from the layer's, so a half-resolution sample keeps the grid a whole-box one had.
+    x0 = std::max(0.0, std::floor((x0 - GlassRenderer::GLASS_EDGE_PX) / 2.0) * 2.0);
+    y0 = std::max(0.0, std::floor((y0 - GlassRenderer::GLASS_EDGE_PX) / 2.0) * 2.0);
+    x1 = std::min(box->w, x1 + GlassRenderer::GLASS_EDGE_PX);
+    y1 = std::min(box->h, y1 + GlassRenderer::GLASS_EDGE_PX);
+    if (!(x1 > x0 && y1 > y0))
+        return std::nullopt;
+    return CBox{box->x + x0, box->y + y0, x1 - x0, y1 - y0};
+}
+
+std::optional<CBox> CGlassLayerSurface::paddedLogicalGlassBox(PHLMONITOR monitor) const {
+    return LayerGeometry::toPaddedLogicalBox(glassPixelBox(monitor), monitor, GlassRenderer::SAMPLE_PADDING_PX);
+}
+
 bool CGlassLayerSurface::ownsContentSurface(const SP<CWLSurfaceResource>& surface) const {
     const auto layerSurface = m_layerSurface.lock();
     const auto root         = layerSurface ? layerSurface->wlSurface() : nullptr;
@@ -132,17 +178,12 @@ void CGlassLayerSurface::damageIfMoved() {
 
 void CGlassLayerSurface::damageSampleRegion() {
     const auto layerSurface = m_layerSurface.lock();
-    auto       glassBox     = globalBox();
-    if (!layerSurface || !glassBox)
+    const auto monitor      = layerSurface ? layerSurface->m_monitor.lock() : nullptr;
+    auto       box          = paddedLogicalGlassBox(monitor);
+    if (!box)
         return;
-
-    const auto monitor = layerSurface->m_monitor.lock();
-    const float scale = monitor ? monitor->m_scale : 1.0f;
-    auto& box = *glassBox;
-    box.expand(GlassRenderer::SAMPLE_PADDING_PX / scale).noNegativeSize();
-    if (box.w > 0.0 && box.h > 0.0 &&
-        std::isfinite(box.x) && std::isfinite(box.y) && std::isfinite(box.w) && std::isfinite(box.h))
-        g_pHyprRenderer->damageBox(box);
+    box->translate(monitor->m_position);
+    g_pHyprRenderer->damageBox(*box);
 }
 
 void CGlassLayerSurface::markBackgroundDirty() {
@@ -193,9 +234,13 @@ bool CGlassLayerSurface::wantsBackgroundResample(PHLMONITOR monitor) const {
     const auto& config    = g_pGlobalState->config;
     const bool  forceLive = config.layersForceLiveResample && **config.layersForceLiveResample;
 
-    return !m_hasCachedSample ||
-           g_pGlobalState->getSceneGeneration(monitor) != m_lastSceneGeneration ||
-           isAnimating || m_backgroundDirty || forceLive;
+    if (!m_hasCachedSample || g_pGlobalState->getSceneGeneration(monitor) != m_lastSceneGeneration || isAnimating || m_backgroundDirty || forceLive)
+        return true;
+
+    // shapes that grew past the sampled box need a new sample; inside it the cached one still fits
+    const auto glassBox = glassPixelBox(monitor);
+    return !glassBox || glassBox->x < m_sampledBox.x || glassBox->y < m_sampledBox.y ||
+        glassBox->x + glassBox->w > m_sampledBox.x + m_sampledBox.w || glassBox->y + glassBox->h > m_sampledBox.y + m_sampledBox.h;
 }
 
 void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, float) {
@@ -214,7 +259,8 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
         return;
 
     auto layerBox = pixelBox(monitor);
-    if (!layerBox)
+    auto glassBox = glassPixelBox(monitor);
+    if (!layerBox || !glassBox)
         return;
 
     // Brackets everything below, including the conditional resample and the
@@ -231,7 +277,7 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
     const uint64_t currentGeneration = g_pGlobalState->getSceneGeneration(monitor);
     const bool     backgroundChanged = wantsBackgroundResample(monitor);
 
-    const CBox sampleBox     = *layerBox;
+    const CBox sampleBox     = *glassBox;
     const bool sampleCovered = !backgroundChanged || GlassRenderer::sampleRegionCovered(sampleBox, source, ctx.m_data.damage);
 
     if (!contentMapped()) {
@@ -257,6 +303,7 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
         GlassRenderer::blurBackground(ctx, m_sampleFramebuffer, blur.radius, blur.iterations, source);
 
         m_hasCachedSample      = true;
+        m_sampledBox           = sampleBox;
         m_lastSceneGeneration  = currentGeneration;
         m_backgroundDirty      = false;
     } else {
@@ -277,9 +324,10 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
     // limited/no alpha, which would quantize mask values and break the discard.
     DRMFormat tempFormat = (monitor->useFP16()) ? source->m_drmFormat : DRM_FORMAT_ARGB8888;
 
-    auto& tempTarget = m_tempFramebuffer;
+    auto& tempTarget = g_pGlobalState->layerTempFramebuffers[monitor->m_id];
     if (!tempTarget)
         tempTarget = g_pHyprRenderer->createFB("oblio_glass-layer-temp");
+    m_tempFramebuffer = tempTarget;
 
     if (tempTarget->m_size.x != monitorWidth || tempTarget->m_size.y != monitorHeight || tempTarget->m_drmFormat != tempFormat)
         tempTarget->alloc(monitorWidth, monitorHeight, tempFormat);
@@ -367,7 +415,10 @@ void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMON
     if (monitor)
         Diagnostics::recordLayerGlassDraw(monitor->m_id);
 
-    const CBox box = *layerBox;
+    const auto glassBox = glassPixelBox(monitor);
+    if (!glassBox)
+        return;
+    const CBox box = *glassBox;
 
     const SStyle& glassStyle = style();
 
@@ -380,40 +431,61 @@ void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMON
     const auto& tempTarget = m_tempFramebuffer;
     if (!tempTarget)
         return;
-    int monitorWidth  = static_cast<int>(tempTarget->m_size.x);
-    int monitorHeight = static_cast<int>(tempTarget->m_size.y);
+    const double monitorWidth  = tempTarget->m_size.x;
+    const double monitorHeight = tempTarget->m_size.y;
 
-    GlassRenderer::SMaskInfo maskInfo{
-        .textureId = tempTarget->getTexture()->m_texID,
-        .target    = GL_TEXTURE_2D,
-        .uvOffset  = {box.x / monitorWidth, box.y / monitorHeight},
-        .uvScale   = {box.w / monitorWidth, box.h / monitorHeight},
+    const auto maskFor = [&](const CBox& drawn) {
+        return GlassRenderer::SMaskInfo{
+            .textureId = tempTarget->getTexture()->m_texID,
+            .target    = GL_TEXTURE_2D,
+            .uvOffset  = {drawn.x / monitorWidth, drawn.y / monitorHeight},
+            .uvScale   = {drawn.w / monitorWidth, drawn.h / monitorHeight},
+        };
     };
+    const auto noRadii = std::array<float, 4>{cornerRadius, cornerRadius, cornerRadius, cornerRadius};
+
+    // the rest of the layer box: its own pixels only, no sample read
+    const CBox layer = *layerBox;
+    const CBox strips[] = {
+        {layer.x, layer.y, layer.w, box.y - layer.y},
+        {layer.x, box.y + box.h, layer.w, layer.y + layer.h - (box.y + box.h)},
+        {layer.x, box.y, box.x - layer.x, box.h},
+        {box.x + box.w, box.y, layer.x + layer.w - (box.x + box.w), box.h},
+    };
+    for (const auto& strip : strips) {
+        if (!(strip.w > 0.0 && strip.h > 0.0))
+            continue;
+        auto content        = maskFor(strip);
+        content.contentOnly = true;
+        GlassRenderer::applyGlassEffect(ctx, m_sampleFramebuffer, target, strip, alpha, noRadii, roundingPower, m_sampleMap, glassStyle, &content);
+    }
+
+    auto maskInfo          = maskFor(box);
+    maskInfo.noiseOriginPx = {box.x - layer.x, box.y - layer.y};
 
     // Shapes ignore the layer's alpha; the threshold and coverage are only passed through.
     const auto  setting = [](Config::FLOAT* const* pointer, float fallback) {
         return pointer && *pointer && std::isfinite(**pointer) && **pointer >= 0.0f ? static_cast<float>(**pointer) : fallback;
     };
     const float maskThreshold = setting(g_pGlobalState->config.layersMaskThreshold, 0.001f);
-    maskInfo.maskMode         = 0;
     maskInfo.alphaThreshold   = maskThreshold * std::clamp(alpha, 0.0f, 1.0f);
     const float coverage      = std::clamp(setting(g_pGlobalState->config.layersMaskFeather, 0.0f), 0.0f, std::max(0.0f, 1.0f - maskThreshold));
     maskInfo.coverage         = coverage * std::clamp(alpha, 0.0f, 1.0f);
 
+    // shapes are sent in the layer box; the quad starts at the glass box
     const auto* shellShapes = shapes();
     if (shellShapes) {
         const double scale = monitor->m_scale;
+        const auto   dx = static_cast<float>(box.x - layer.x), dy = static_cast<float>(box.y - layer.y);
         for (const auto& shape : *shellShapes) {
             if (maskInfo.shapeCount >= GlassRenderer::MAX_SHAPES)
                 break;
-            const float w = shape.full ? box.w : shape.w * scale, h = shape.full ? box.h : shape.h * scale;
-            if (!(w > 0.0f && h > 0.0f))
+            const auto rect = shapePixelRect(shape, layer, scale);
+            if (!rect)
                 continue;
-            const float maxRadius = std::min(w, h) / 2.0f;
-            auto& rect  = maskInfo.shapeRects[maskInfo.shapeCount];
+            const float maxRadius = std::min((*rect)[2], (*rect)[3]) / 2.0f;
+            maskInfo.shapeRects[maskInfo.shapeCount] = {(*rect)[0] - dx, (*rect)[1] - dy, (*rect)[2], (*rect)[3]};
             auto& radii = maskInfo.shapeRadii[maskInfo.shapeCount];
-            rect = shape.full ? std::array<float, 4>{0.0f, 0.0f, w, h}
-                              : std::array<float, 4>{static_cast<float>(std::round(shape.x * scale)), static_cast<float>(std::round(shape.y * scale)), std::round(w), std::round(h)};
             for (size_t i = 0; i < 4; i++)
                 radii[i] = shape.radii[i] < 0.0f ? maxRadius : std::min(shape.radii[i] * static_cast<float>(scale), maxRadius);
             maskInfo.shapeStrength[maskInfo.shapeCount] = shape.strength;
@@ -421,12 +493,12 @@ void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMON
         }
     }
 
+    // the cached sample may be larger than this box: map the quad into it
+    GlassRenderer::SSampleMap sampleMap = m_sampleMap;
+    sampleMap.uvScale  = {box.w / sampleMap.fullWidth, box.h / sampleMap.fullHeight};
+    sampleMap.uvOffset = {(box.x - sampleMap.srcX0) / sampleMap.fullWidth, (box.y - sampleMap.srcY0) / sampleMap.fullHeight};
+
     // The glass shader composites both the glass effect and the surface content
     // in a single pass: glass behind, surface on top, using the temp FBO alpha.
-    GlassRenderer::applyGlassEffect(ctx,
-                                     m_sampleFramebuffer, target,
-                                     box, alpha,
-                                     std::array<float, 4>{cornerRadius, cornerRadius, cornerRadius, cornerRadius},
-                                     roundingPower, m_sampleMap, glassStyle,
-                                     &maskInfo);
+    GlassRenderer::applyGlassEffect(ctx, m_sampleFramebuffer, target, box, alpha, noRadii, roundingPower, sampleMap, glassStyle, &maskInfo);
 }

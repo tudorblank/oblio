@@ -27,7 +27,7 @@ std::optional<CBox> CGlassLayerPassElement::paddedLogicalBox(Render::CRenderCont
     if (!m_data.layerState)
         return std::nullopt;
 
-    return m_data.layerState->paddedLogicalBox(ctx.m_data.pMonitor.lock());
+    return m_data.layerState->paddedLogicalGlassBox(ctx.m_data.pMonitor.lock());
 }
 
 std::optional<CBox> CGlassLayerPassElement::boundingBox(Render::CRenderContext& ctx) {

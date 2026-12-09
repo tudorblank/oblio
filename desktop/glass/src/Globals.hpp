@@ -60,6 +60,10 @@ struct SGlobalState {
     // Shared blur temp framebuffer (reused across all decorations since they render sequentially)
     SP<Render::IFramebuffer> blurTempFramebuffer;
 
+    // The framebuffer a glassed layer is drawn into before its composite, one per monitor:
+    // layers are drawn one after another, never nested.
+    std::unordered_map<MONITORID, SP<Render::IFramebuffer>> layerTempFramebuffers;
+
     // Layer surface glass state, one per tracked layer, keyed by the raw pointer.
     // shared_ptr so CGlassLayerPassElement can hold a copy that survives map erasure mid-frame.
     std::unordered_map<Desktop::View::CLayerSurface*, std::shared_ptr<CGlassLayerSurface>> layerSurfaces;

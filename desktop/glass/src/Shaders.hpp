@@ -39,6 +39,7 @@ uniform vec2 texUVScale;
 
 uniform float refractionStrength;
 uniform float noiseStrength;
+uniform vec2 noiseOriginPx; // the quad's offset in the box the noise is laid on (a layer's glass box in its layer)
 uniform float chromaticAberration;
 uniform float fresnelStrength;
 uniform float specularStrength;
@@ -83,14 +84,12 @@ uniform vec2 maskUVOffset;
 uniform vec2 maskUVScale;
 uniform float maskAlphaThreshold;
 uniform float maskCoverage;    // alpha mask: glass fades in over this alpha range above the threshold (0 = hard mask)
-uniform int maskMode;          // 0 = alpha threshold, 1 = protocol region
-uniform int regionRectCount;   // 0..64
-uniform vec4 regionRects[64];  // box-local pixels: xy = offset from box top-left, zw = size
+uniform int contentOnly;       // 1: only the layer's own pixels (the part of a layer box outside its glass)
 
 // The glass shape: the outline, bezel, lens, refraction centre and lighting
 // all follow this sub-rect of the drawn box. Smaller than the drawn box only
 // for subsurface items (e.g. a capsule pill inside a wider hit-test area) and
-// layers with a fixed shape. Box-local pixels, same space as regionRects.
+// layers with a fixed shape. Box-local pixels.
 // Windows and other layers pass offset (0,0) and size == fullSize.
 uniform vec2 uGlassBoxOffsetPx;
 uniform vec2 uGlassBoxSizePx;
@@ -340,18 +339,9 @@ void main() {
         vec2 maskUV = uv * maskUVScale + maskUVOffset;
         surfacePixel = texture(maskTex, clamp(maskUV, 0.001, 0.999));
 
-        if (maskMode == 1) {
-            vec2 pixelPos = uv * fullSize;
-            bool insideRegion = false;
-            for (int i = 0; i < regionRectCount; i++) {
-                vec4 r = regionRects[i];
-                if (pixelPos.x >= r.x && pixelPos.y >= r.y &&
-                    pixelPos.x <= r.x + r.z && pixelPos.y <= r.y + r.w) {
-                    insideRegion = true;
-                    break;
-                }
-            }
-            if (!insideRegion) { fragColor = surfacePixel; return; } // premultiplied, output as-is
+        if (contentOnly == 1) {
+            fragColor = surfacePixel; // premultiplied, output as-is
+            return;
         } else if (shapeCount == 0) {
             // Below the threshold the content gets no glass but is still drawn
             // (shadows, faint fills), like outside a region.
@@ -552,7 +542,7 @@ void main() {
     // its size on any window; after the tint so the tint does not fade it.
     // ========================================
     if (noiseStrength > 0.001)
-        color += (pixelHash(floor(uv * fullSize)) - 0.5) * noiseStrength * 0.1;
+        color += (pixelHash(floor(uv * fullSize) + noiseOriginPx) - 0.5) * noiseStrength * 0.1;
 
     // ========================================
     // BEVEL — thin lit line hugging the edge, brightest on the side facing the light

@@ -346,26 +346,12 @@ def glass_sources():
     return [os.path.join(GLASS, s) for s in m.group(1).split()] if m else []
 
 
-def helper_db(gen):
-    """The protocol helper (C) needs the header wayland-scanner makes; generated into the build dir."""
-    xml = os.path.join(REPO, GLASS, "protocols/oblio-glass-item-v1.xml")
-    hdr = os.path.join(gen, "oblio-glass-item-v1-server-protocol.h")
-    if not shutil.which("wayland-scanner") or run(["wayland-scanner", "server-header", xml, hdr]).returncode:
-        return None
-    ws = shlex.split(run(["pkg-config", "--cflags", "wayland-server"]).stdout)
-    return ["-fPIC", "-O2", "-std=c11", "-I" + gen, "-I" + os.path.join(REPO, GLASS, "src/item-helper")] + \
-        [("-isystem" + a[2:]) if a.startswith("-I") else a for a in ws]
-
-
-def compile_db(sources, flags, helper):
+def compile_db(sources, flags):
     """compile_commands.json for clang-tidy/clazy, from the same flags."""
     root = os.path.join(REPO, GLASS)
     flags = [f for f in flags if f != "--no-gnu-unique"]  # GCC only; clang tools reject it
     db = [{"directory": root, "file": os.path.join(REPO, s),
            "arguments": ["g++", "-c"] + flags + [os.path.join(REPO, s)]} for s in sources]
-    if helper:
-        h = os.path.join(root, "src/item-helper/helper.c")
-        db.append({"directory": root, "file": h, "arguments": ["gcc", "-c"] + helper + [h]})
     os.makedirs(os.path.join(BUILD, "glass"), exist_ok=True)
     with open(os.path.join(BUILD, "glass", "compile_commands.json"), "w") as fh:
         json.dump(db, fh, indent=1)
@@ -386,18 +372,12 @@ def lint_glass(L, files):
     if flags is None:
         L.tool("g++", False, note="hyprland headers (pkg-config hyprland) missing")
         return
-    gen = os.path.join(BUILD, "glass", "gen")
-    os.makedirs(gen, exist_ok=True)
-    helper = helper_db(gen)
     tus = [s for s in glass_sources() if s in srcs or any(h.endswith(".hpp") for h in srcs)]
-    want_helper = helper and any("item-helper" in s for s in srcs)
-    db = compile_db(glass_sources(), flags, helper)
+    db = compile_db(glass_sources(), flags)
     only = set(srcs)
     L.tool("g++", True, first_line(["g++", "--version"]), note=" ".join(GLASS_WARNINGS) + " -fsyntax-only")
 
     cmds = [(["g++", "-fsyntax-only"] + flags + GLASS_WARNINGS + [s]) for s in tus]
-    if want_helper:
-        cmds.append(["gcc", "-fsyntax-only"] + helper + GLASS_WARNINGS + [os.path.join(GLASS, "src/item-helper/helper.c")])
     with cf.ThreadPoolExecutor(jobs(500)) as ex:
         outs = list(ex.map(lambda c: run(["nice", "-n", "10"] + c, cwd=REPO).stderr, cmds))
     seen = set()

@@ -15,7 +15,10 @@ which is also logged, never Hyprland's config errors):
   number or `{ tl, tr, br, bl }` (negative = capsule), `strength` 0..1. Only these shapes get glass.
   `og.shapes(namespace, monitor)` takes them away.
 - A window gets glass in a style by the tag `oblio_glass:<styleId>` (a window rule).
-- `og.config({ layers = { enabled, live_resample_fps, ... }, windows = { ... }, debug = { ... } })`.
-- `hyprctl -j oblio_glass status`: whether it runs, and why not.
+- Settings: `hl.config({ plugin = { oblio_glass = { layers = { enabled, live_resample, live_resample_fps },
+  windows = { live_resample, live_resample_fps }, debug = { timers } } } })` (src/Config.hpp).
+- `hyprctl -j oblio_glass status`: whether it runs, and why not. `hyprctl oblio_glass stats`: frame counts and
+  GPU time, with `debug.timers` on.
 
-Build: `make` (needs Hyprland's headers, `pkg-config hyprland`).
+Build: `make` (needs Hyprland's headers, `pkg-config hyprland`). `make test` checks the parts that
+need no Hyprland (tests/), plain and with the address and undefined-behaviour sanitizers.

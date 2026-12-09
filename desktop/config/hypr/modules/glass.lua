@@ -10,7 +10,10 @@ if f then
     hl.plugin.load(so)
 end
 
-if hl.plugin.oblio_glass then
+local og = hl.plugin.oblio_glass
+if og and og.unstyle then
     -- layers: only the shapes the shell sends; what moves behind them resampled at the screen's rate
     hl.config({ plugin = { oblio_glass = { layers = { enabled = true, live_resample_fps = 0 } } } })
+elseif og then
+    og.config({ enabled = false }) -- an older build, which draws until the next login: no glass
 end

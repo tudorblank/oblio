@@ -12,6 +12,9 @@ import Quickshell
 Singleton {
     id: root
 
+    // the plugin this shell talks to (Diagnostics.cpp STATUS_SCHEMA): an older one stays loaded until
+    // the next login when Hyprland itself was updated since the last
+    readonly property int schema: 3
     property bool available: false
     property string status: "Checking"
     // the first look is done (or Hyprland never answered): available is the real answer
@@ -27,7 +30,7 @@ Singleton {
             let status = null
             try { status = JSON.parse(text) } catch (e) {}
             if (status && status.active) {
-                root.settle("")
+                root.settle(status.schema === root.schema ? "" : "oblio-glass changes at the next login")
                 return
             }
             Hypr.request("j/plugin list", text => {

@@ -113,8 +113,8 @@ std::string formatStats() {
     return out;
 }
 
-// `hyprctl -j oblio_glass status` is what the shell reads: bump it when a field is removed, renamed
-// or changes meaning.
+// Of `hyprctl -j oblio_glass status` and the Lua functions: the shell talks to this one only
+// (services/Glass.qml). Bump both when a field or a function changes meaning or goes.
 constexpr int STATUS_SCHEMA = 3;
 
 std::string formatStatus(bool json) {

@@ -61,7 +61,7 @@ function oblio.apply_styles(t)
     local og = hl.plugin and hl.plugin.oblio_glass
     -- a style oblio-glass refuses is in Hyprland's log, not an error here: those end up in the
     -- config error banner (an older settings.lua's styles are refused until the shell sends them again)
-    if og then
+    if og and og.unstyle then
         each(t.presets, function(p) og.style(p.name, p.preset) end, "glass style", errors)
         each(off.styles, function(name) og.unstyle(name) end, "glass style off", errors)
     end

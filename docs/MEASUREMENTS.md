@@ -835,3 +835,49 @@ The +1 fd per shell reload (Q-1) did not show in 20 reloads.
   `brightness` did not wake. So the 1 Hz sysfs poll can be replaced by either event.
 - Hyprland request socket: connect, send `j/plugin list`, read until Hyprland closes: one reply chunk of 200 bytes,
   4.7 ms round trip, no process needed.
+
+## Before Phase 4 (glass) (2026-12-09, main 7652553)
+
+### Method
+
+Lane 4A's nested session (`.local-dev/phase4/4A/measure.sh`): a Hyprland started by the host (env -i, private D-Bus,
+own HOME), headless output GLASS 1600x900@60, Hyprland animations off, the worktree's hypr Lua (glass module +
+appliers) and shell, plus a layer of six test glass cards (40x24 up to 900x34, part "menus"). Plugin = main's
+desktop/glass built once (`baseline.so`). Settings = a copy of the user's settings.json (Default = glass, blur 1.5,
+refraction 90, opacity 10, pointer light on) with a bar of widgets that don't change on their own and shell animations
+off. Variants: **glass** (as is, two runs), **blur** (Default's material = blur: the plugin's blur preset), **none**
+(no plugin: Hyprland's blur draws the styles). Per run, after 12 s of settling:
+1. idle 10 s, pointer parked away from glass;
+2. Settings opened, then 20 scroll notches over the page (virtual pointer, 0.1 s apart), measured over 4 s;
+3. a floating 640x340 terminal (no glass of its own) moved over the cards in 100 steps of 8x3 px (one dispatch each).
+
+CPU = scheduler time of the nested Hyprland and of qs (`mt.py`, /proc schedstat). GPU = the plugin's own stage
+timers (`hyprctl oblio_glass stats`, GL_EXT_disjoint_timer_query, averaged per monitor frame; turned on with
+`og.config({ debug = { timers = true } })` for these runs only). RSS from /proc.
+
+### Numbers
+
+| | Glass (2 runs) | Blur | None (Hyprland blur) |
+|---|---|---|---|
+| Idle 10 s: Hyprland CPU | 77.6-101.2 ms | 101.5 ms | 91.2 ms |
+| Idle 10 s: qs CPU | 0.3-0.4 ms | 0.5 ms | 0.6 ms |
+| Idle: frames / layer glass draws per frame | 107-122 / 2.0 | 121 / 2.0 | - |
+| Idle GPU per frame: layer composite / sample | 323-332 / 36 µs | 276 / 35 µs | - |
+| Settings + scroll 4 s: Hyprland CPU (main / all threads) | 186.7-192.3 / 234-240 ms | 189.3 / 236.5 ms | 115.4 / 152.5 ms |
+| Settings + scroll 4 s: qs CPU (main / all) | 60.0-60.9 / 174-181 ms | 65.7 / 189.8 ms | 63.0 / 230.5 ms |
+| Scroll: frames, layer draws per frame, blur passes per frame | 118, 3.76, 5.14 | 118, 3.76, 5.14 | - |
+| Scroll: sampled / glassed megapixels per frame | 2.83 / 3.10 | 2.83 / 3.10 | - |
+| Scroll GPU per frame: layer sample / composite / glass effect | 1.62 / 2.37 / 1.95 ms | 1.62 / 2.17 / 1.41 ms | - |
+| Window moved over glass, 4 s: Hyprland CPU (main / all) | 198.5-203.0 / 242-249 ms | 200.3 / 244.4 ms | 92.8 / 138.7 ms |
+| Window move: frames, layer draws, blur passes, sampled mpx per frame | 133, 2.95, 4.51, 2.46 | 133, 2.95, 4.51, 2.46 | - |
+| Window move GPU per frame: layer sample / composite | 1.40 / 2.40 ms | 1.40 / 2.18 ms | - |
+| Hyprland RSS at start / after the three scenes | 234.7-234.9 / 238.9-239.0 MB | 234.9 / 238.8 MB | 227.6 / 235.9 MB |
+
+- With the plugin, moving content behind glass (scroll, a window moving) costs the nested Hyprland about twice the CPU
+  of Hyprland's own blur (+75-110 ms per 4 s), and 1.4-1.6 ms of GPU per frame to resample (blit + 4-5 blur passes over
+  2.5-2.8 megapixels: the whole layer box, a full-screen one for Settings) plus 2.2-2.4 ms to composite.
+- Blur through the plugin costs the same as glass except the glass shader itself (composite 2.17 vs 2.37 ms).
+- The plugin adds about 7 MB to Hyprland's RSS at start (the item helper library, shaders, the config tables).
+- Idle: the nested Hyprland renders about 11 frames a second with or without the plugin (its own backend); each
+  frame composites 2 glassed layers from the cache (no resample).
+- desktop/glass: **13,354 lines** (`find desktop/glass -type f | xargs wc -l`, 62 files).

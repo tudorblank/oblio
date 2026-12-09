@@ -74,48 +74,15 @@ void CGlassDecoration::onFullscreenStateChanged() {
 }
 
 CGlassDecoration::EEnabledResolution CGlassDecoration::resolveEnabled() const {
-    const auto& config = g_pGlobalState->config;
-    const bool globalEnabled = config.enabled && **config.enabled;
-    const bool skipOpaque    = config.skipOpaqueWindows && **config.skipOpaqueWindows;
-
-    try {
-        const auto window = m_window.lock();
-        if (window && window->m_ruleApplicator) {
-            const auto& tags = window->m_ruleApplicator->m_tagKeeper;
-            // isTagged() already matches dynamic tags ("tag*") — no stripping needed here.
-            // Disabled tag wins over enabled tag if both are present.
-            if (tags.isTagged(std::string(TAG_DISABLED)))
-                return EEnabledResolution::Disabled;
-            if (tags.isTagged(std::string(TAG_ENABLED)))
-                return EEnabledResolution::Enabled;
-        }
-
-        // A global disable must pre-empt the opaque-skip check below: otherwise
-        // an opaque window with the plugin off entirely would still resolve to
-        // DisabledBecauseOpaque and inflate the opaque-skip counter in draw().
-        if (!globalEnabled)
-            return EEnabledResolution::Disabled;
-
-        // Nothing behind an opaque window is visible.
-        if (skipOpaque && window && window->presentation().opaque())
-            return EEnabledResolution::DisabledBecauseOpaque;
-    } catch (...) {}
-
-    return globalEnabled ? EEnabledResolution::Enabled : EEnabledResolution::Disabled;
+    const auto window = m_window.lock();
+    return window && window->m_ruleApplicator && glassTagStyle(window->m_ruleApplicator->m_tagKeeper.getTags()) ? EEnabledResolution::Enabled :
+                                                                                                                  EEnabledResolution::Disabled;
 }
 
 const SStyle& CGlassDecoration::style() const {
     std::string_view name;
-    if (const auto window = m_window.lock(); window && window->m_ruleApplicator) {
-        for (const auto& tag : window->m_ruleApplicator->m_tagKeeper.getTags()) {
-            if (!tag.starts_with(TAG_PRESET_PREFIX))
-                continue;
-            name = std::string_view(tag).substr(TAG_PRESET_PREFIX.size());
-            if (name.ends_with('*'))
-                name.remove_suffix(1);
-            break;
-        }
-    }
+    if (const auto window = m_window.lock(); window && window->m_ruleApplicator)
+        name = glassTagStyle(window->m_ruleApplicator->m_tagKeeper.getTags()).value_or(std::string_view{});
     return m_style.get(g_pGlobalState->styles, g_pGlobalState->stylesEpoch, name);
 }
 

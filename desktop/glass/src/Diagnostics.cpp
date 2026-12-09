@@ -226,7 +226,7 @@ std::string formatStats(IPC::Socket1::eOutputFormat format) {
 
 // `hyprctl -j oblio_glass status` is a contract for shells and scripts: bump it
 // when a field is removed, renamed or changes meaning; adding fields keeps it.
-constexpr int STATUS_SCHEMA = 2;
+constexpr int STATUS_SCHEMA = 3;
 
 struct SFeatureStatus {
     bool             enabled = false;
@@ -243,9 +243,9 @@ std::string formatStatus(IPC::Socket1::eOutputFormat format) {
     const std::string_view shaders   = shadersFailed ? "failed" : g_pGlobalState->shaderManager.isInitialized() ? "ready" : "pending";
 
     // Same order as the render path: the setting, then the hook, then the shaders.
-    auto featureStatus = [&](Config::BOOL* const* enabledValue, bool hooked) {
+    auto featureStatus = [&](bool enabled, bool hooked) {
         SFeatureStatus status;
-        status.enabled = enabledValue && **enabledValue;
+        status.enabled = enabled;
         if (!status.enabled)
             status.reason = "disabled";
         else if (!hooked)
@@ -255,16 +255,9 @@ std::string formatStatus(IPC::Socket1::eOutputFormat format) {
         return status;
     };
 
-    auto windows = featureStatus(config.enabled, true);
-    // With enabled = 0, windows tagged oblio_glass_enabled still get glass.
-    if (!windows.enabled &&
-        std::ranges::any_of(g_pGlobalState->decorations, [](const auto& decoration) {
-            auto* glassDecoration = decoration.get();
-            return glassDecoration && glassDecoration->isGlassEnabled();
-        }))
-        windows.reason = shadersFailed ? "shaders_failed" : "";
-
-    const auto layers = featureStatus(config.layersEnabled, g_pGlobalState->renderLayerHook != nullptr);
+    // windows: the ones tagged oblio_glass:<style>
+    const auto windows = featureStatus(true, true);
+    const auto layers  = featureStatus(config.layersEnabled && **config.layersEnabled, g_pGlobalState->renderLayerHook != nullptr);
     const bool active = windows.active() || layers.active();
 
     if (format == IPC::Socket1::eOutputFormat::FORMAT_JSON) {
@@ -272,9 +265,10 @@ std::string formatStatus(IPC::Socket1::eOutputFormat format) {
             return std::format("{{\"enabled\": {}, \"active\": {}, \"reason\": {}}}", status.enabled ? "true" : "false", status.active() ? "true" : "false",
                                status.active() ? std::string("null") : std::format("\"{}\"", status.reason));
         };
-        return std::format("{{\n  \"schema\": {}, \"version\": \"{}\", \"versionCheck\": \"{}\", \"active\": {}, \"shaders\": \"{}\",\n"
+        return std::format("{{\n  \"schema\": {}, \"version\": \"{}\", \"versionCheck\": \"{}\", \"active\": {}, \"shaders\": \"{}\", \"styles\": {},\n"
                            "  \"features\": {{\n    \"windows\": {},\n    \"layers\": {}\n  }}\n}}\n",
                            STATUS_SCHEMA, escapeJSONStrings(std::string(PLUGIN_VERSION)), g_pGlobalState->versionCheck, active ? "true" : "false", shaders,
+                           g_pGlobalState->styles.size(),
                            featureJson(windows), featureJson(layers));
     }
 

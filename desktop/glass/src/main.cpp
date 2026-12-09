@@ -129,16 +129,9 @@ static void foldFadeouts(const PHLMONITOR& monitor, size_t& hash) {
     }
 }
 
-// Only windows whose rules ask for glass carry the decoration: oblio_glass_enabled (or enabled = true),
-// never oblio_glass_disabled.
+// Only windows whose rules tag them oblio_glass:<style> carry the decoration.
 static bool wantsWindowGlass(const PHLWINDOW& window) {
-    if (!window || !window->m_ruleApplicator)
-        return false;
-    const auto& tags = window->m_ruleApplicator->m_tagKeeper;
-    if (tags.isTagged(std::string(TAG_DISABLED)))
-        return false;
-    const auto& enabled = g_pGlobalState->config.enabled;
-    return (enabled && **enabled) || tags.isTagged(std::string(TAG_ENABLED));
+    return window && window->m_ruleApplicator && glassTagStyle(window->m_ruleApplicator->m_tagKeeper.getTags());
 }
 
 CGlassDecoration* glassDecorationFor(const PHLWINDOW& window) {
@@ -516,8 +509,7 @@ static void ensureShadowsForWindowGlass() {
         return;
 
     const auto& config = g_pGlobalState->config;
-    // enabled = 0 with oblio_glass_enabled tags is a whitelist: it still needs shadows
-    const bool windowGlassInUse = (config.enabled && **config.enabled) ||
+    const bool windowGlassInUse =
         std::ranges::any_of(g_pGlobalState->decorations, [](const auto& decoration) {
             auto* glassDecoration = decoration.get();
             return glassDecoration && glassDecoration->isGlassEnabled();

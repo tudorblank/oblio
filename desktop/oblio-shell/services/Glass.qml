@@ -17,22 +17,34 @@ Singleton {
     // the first look is done (or Hyprland never answered): available is the real answer
     property bool probed: false
 
-    // the newest probe's number: an older answer that comes later doesn't count
+    // the newest probe's number: an older answer that comes later doesn't count. The plugin answers
+    // `oblio_glass status` only while it runs; otherwise the plugin list says why (missing or paused)
     property int asked: 0
     function probe(): void {
         const n = ++asked
-        Hypr.request("j/plugin list", text => {
+        Hypr.request("j/oblio_glass status", text => {
             if (n !== root.asked) return
-            let list = []
-            try { list = JSON.parse(text) } catch (e) {}
-            const p = Array.isArray(list) ? list.find(p => p.name === "oblio-glass") : null
-            const paused = p && /^Paused/.test(p.description ?? "")
-            root.status = !p ? "oblio-glass isn't loaded" : paused ? p.description : ""
-            root.available = !!p && !paused
-            root.probed = true
-            root.sent = ({})
-            root.changed()
+            let status = null
+            try { status = JSON.parse(text) } catch (e) {}
+            if (status && status.active) {
+                root.settle("")
+                return
+            }
+            Hypr.request("j/plugin list", text => {
+                if (n !== root.asked) return
+                let list = []
+                try { list = JSON.parse(text) } catch (e) {}
+                const p = Array.isArray(list) ? list.find(p => p.name === "oblio-glass") : null
+                root.settle(!p ? "oblio-glass isn't loaded" : /^Paused/.test(p.description ?? "") ? p.description : "oblio-glass isn't active")
+            })
         })
+    }
+    function settle(why: string): void {
+        root.status = why
+        root.available = why === ""
+        root.probed = true
+        root.sent = ({})
+        root.changed()
     }
     Component.onCompleted: probe()
     Timer {
@@ -62,13 +74,12 @@ Singleton {
     // s: a GlassShape.shape(); var: the Lua table for it
     function shapeData(s: var): var {
         const r = Array.isArray(s.radius) ? s.radius.map(num) : num(s.radius)
-        const strength = Math.round(s.strength * 100) / 100
-        return s.full ? { full: true, radius: r, strength: strength }
-            : { x: num(s.x), y: num(s.y), w: num(s.w), h: num(s.h), radius: r, strength: strength }
+        return { x: num(s.x), y: num(s.y), w: num(s.w), h: num(s.h), radius: r, strength: Math.round(s.strength * 100) / 100 }
     }
 
-    // layer + screen -> the Lua call that gives the plugin its shapes; what it last got (shapes
-    // taken away aren't kept: nothing to take away again)
+    // layer + screen -> the Lua call that gives the plugin its shapes (og.shapes(ns, screen, shapes,
+    // style), og.shapes(ns, screen) takes them away); what it last got (shapes taken away aren't
+    // kept: nothing to take away again). A call the plugin refuses is in Hyprland's log
     property var sent: ({})   // var: a map, layer@screen -> Lua call
     function flush(): void {
         pending = false
@@ -84,14 +95,14 @@ Singleton {
             }
             for (const key in groups) {
                 const g = groups[key]
-                calls[key] = Hypr.expr("og.shapes", [g.ns, g.shapes.map(root.shapeData), g.style].concat(g.screen ? [g.screen] : []))
+                calls[key] = Hypr.expr("og.shapes", [g.ns, g.screen, g.shapes.map(root.shapeData), g.style])
             }
         }
         // ones no longer drawn get no glass
         for (const key in root.sent) if (!(key in calls)) {
             const at = key.lastIndexOf("@")
             const screen = key.slice(at + 1)
-            calls[key] = Hypr.expr("og.shapes", [key.slice(0, at), null, null].concat(screen ? [screen] : []))
+            calls[key] = Hypr.expr("og.shapes", [key.slice(0, at), screen])
             gone[key] = true
         }
         const out = Object.keys(calls).filter(k => root.sent[k] !== calls[k])

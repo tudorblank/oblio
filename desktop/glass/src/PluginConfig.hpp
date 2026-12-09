@@ -7,28 +7,28 @@
 #include <hyprland/src/config/shared/Types.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <typeinfo>
 #include <unordered_map>
 #include <vector>
 
-// Window tag naming the style a window's glass is drawn in
-inline constexpr std::string_view TAG_PRESET_PREFIX = "oblio_glass_preset_";
+// A window gets glass by one tag, oblio_glass:<style id> (a window rule's `tag`).
+inline constexpr std::string_view TAG_PREFIX = "oblio_glass:";
 
-// Window tags for per-window enable/disable. Override the global `enabled` setting.
-// `oblio_glass_disabled` always wins if both are present.
-inline constexpr std::string_view TAG_ENABLED  = "oblio_glass_enabled";
-inline constexpr std::string_view TAG_DISABLED = "oblio_glass_disabled";
-
-// Hyprland stores dynamic tags (the `tag` window rule effect) with a trailing '*'.
-// CTagKeeper::isTagged() normalizes this for exact lookups, but code iterating
-// getTags() or registering preset names must strip it itself so "firefox" and
-// "firefox*" refer to the same preset.
-inline std::string stripDynamicTagMarker(std::string_view tag) {
-    if (tag.ends_with('*'))
-        tag.remove_suffix(1);
-    return std::string(tag);
+// The style id a window's tags name; nullopt without the tag. Hyprland stores tags a rule set
+// with a trailing '*'.
+[[nodiscard]] inline std::optional<std::string_view> glassTagStyle(const std::set<std::string>& tags) {
+    for (const auto& tag : tags) {
+        if (!tag.starts_with(TAG_PREFIX))
+            continue;
+        std::string_view id = std::string_view(tag).substr(TAG_PREFIX.size());
+        if (id.ends_with('*'))
+            id.remove_suffix(1);
+        return id;
+    }
+    return std::nullopt;
 }
 
 // A glass shape the shell sends for its layer (og.shapes): layer-local logical px; radii top-left,
@@ -36,7 +36,6 @@ inline std::string stripDynamicTagMarker(std::string_view tag) {
 struct SGlassShape {
     float                x = 0, y = 0, w = 0, h = 0;
     std::array<float, 4> radii{};
-    bool                 full = false; // the whole layer, whatever its size (an app's layer, like rofi)
     float                strength = 1.0f; // materialized 0..1: lensing and presence ramp in together
 };
 
@@ -62,7 +61,6 @@ enum class EDebugMode { OFF, HINTS_ONLY, GL_WORK_ONLY };
 [[nodiscard]] EDebugMode currentDebugMode();
 
 namespace ConfigKeys {
-inline constexpr auto ENABLED             = "plugin:oblio_glass:enabled";
 inline constexpr auto MANAGE_WINDOW_BLUR  = "plugin:oblio_glass:manage_window_blur";
 inline constexpr auto SKIP_OPAQUE_WINDOWS = "plugin:oblio_glass:skip_opaque_windows";
 inline constexpr auto BLUR_FOLD           = "plugin:oblio_glass:blur_fold";
@@ -73,8 +71,6 @@ inline constexpr auto LAYERS_MASK_THRESHOLD             = "plugin:oblio_glass:la
 inline constexpr auto LAYERS_LIVE_RESAMPLE              = "plugin:oblio_glass:layers:live_resample";
 inline constexpr auto LAYERS_LIVE_RESAMPLE_FPS          = "plugin:oblio_glass:layers:live_resample_fps";
 inline constexpr auto LAYERS_FORCE_LIVE_RESAMPLE        = "plugin:oblio_glass:layers:force_live_resample";
-// accepted and ignored: shapes decide what gets glass (glass.lua still sets it)
-inline constexpr auto LAYERS_MASK_MODE                  = "plugin:oblio_glass:layers:mask_mode";
 inline constexpr auto LAYERS_MASK_FEATHER               = "plugin:oblio_glass:layers:mask_feather";
 inline constexpr auto WINDOWS_BACKGROUND_CACHE  = "plugin:oblio_glass:windows:background_cache";
 inline constexpr auto WINDOWS_LIVE_RESAMPLE     = "plugin:oblio_glass:windows:live_resample";
@@ -113,7 +109,6 @@ inline bool readBoolConfig(const BoolConfigPtr& ptr) {
 }
 
 struct SPluginConfig {
-    Config::BOOL* const*    enabled           = nullptr;
     // Glass replaces Hyprland's blur for glassed windows: when set, the plugin
     // marks them with the noblur window property so Hyprland composites them
     // against the live framebuffer (which contains the glass) instead of its

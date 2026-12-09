@@ -13,9 +13,9 @@
 // (px), falloff, cornerRadius (px, -1 = the shape's), fringing (%); highlightSize (px),
 // highlightAngle (deg), highlightOpacity (%), highlightFollow (the rim lights up around the pointer)
 // and highlightStrength (% of that).
-// Blur and glass are drawn by oblio-glass (services/Glass.qml), each style in its own og.style
-// preset (blur: glass with no bending and no light). Without the plugin Hyprland's blur draws them,
-// in Default's look. What Hyprland gets from the styles (rules, presets, its blur) is composed by
+// Blur and glass are drawn by oblio-glass (services/Glass.qml), each style a complete og.style
+// (glassBase with the style's own fields; blur: glass with no bending and no light). Without the
+// plugin Hyprland's blur draws them, in Default's look. What Hyprland gets from the styles (rules, presets, its blur) is composed by
 // services/HyprConfig.qml.
 pragma Singleton
 
@@ -74,6 +74,18 @@ Singleton {
     }
     function blurs(s: var): bool { return s.material !== "solid" && !root.engine(s) && s.opacity < 100 }
     function presetName(s: var): string { return "oblio-style-" + s.uid }
+    // every og.style field at the value a style leaves as it is (Apple's look, "pomme"); the
+    // style's own fields and the current mode's tint and tone go over it (HyprConfig.preset)
+    readonly property var glassBase: ({
+        blur_strength: 1, blur_iterations: 2, noise_strength: 0,
+        refraction_strength: 2, refraction_mode: 0, refraction_falloff: 1, refraction_corner_radius: -1,
+        refraction_flow: 1, refraction_spread: 1, chromatic_aberration: 0, lens_distortion: 0,
+        fresnel_strength: 0.1, fresnel_tint: 0, fresnel_color: 0xffffff00, specular_strength: 0.4, specular_angle: 0,
+        bevel_strength: 0.5, bevel_size: 4, bevel_tint: 0.5, bevel_angle: 315, bevel_shadow: 0, bevel_color: 0xffffff00,
+        glass_opacity: 1, edge_thickness: 0.024, edge_thickness_px: 0, pointer_glow: 0,
+        brightness: 1.1, contrast: 0.9, saturation: 1, vibrancy: 0, vibrancy_darkness: 0, adaptive_dim: 0, adaptive_boost: 0,
+        tint_color: 0x1a1a1a4a,
+    })
     // apps draw their own background at the style's opacity: theirs is the preset with no tint
     function appPresetName(s: var): string { return root.presetName(s) + "-app" }
     // the oblio-glass preset a shell part is drawn in, "" when oblio-glass doesn't draw it

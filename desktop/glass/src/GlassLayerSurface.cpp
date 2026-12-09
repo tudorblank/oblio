@@ -48,14 +48,11 @@ std::optional<CBox> CGlassLayerSurface::paddedLogicalBox(PHLMONITOR monitor) con
     return LayerGeometry::toPaddedLogicalBox(pixelBox(monitor), monitor, GlassRenderer::SAMPLE_PADDING_PX);
 }
 
-// A shape's rect in the layer's pixel box: box-local, whole px (full = the whole box).
-static std::optional<std::array<float, 4>> shapePixelRect(const SGlassShape& shape, const CBox& box, double scale) {
-    const float w = shape.full ? static_cast<float>(box.w) : static_cast<float>(shape.w * scale);
-    const float h = shape.full ? static_cast<float>(box.h) : static_cast<float>(shape.h * scale);
+// A shape's rect in the layer's pixel box: box-local, whole px.
+static std::optional<std::array<float, 4>> shapePixelRect(const SGlassShape& shape, double scale) {
+    const auto w = static_cast<float>(shape.w * scale), h = static_cast<float>(shape.h * scale);
     if (!(w > 0.0f && h > 0.0f))
         return std::nullopt;
-    if (shape.full)
-        return std::array<float, 4>{0.0f, 0.0f, w, h};
     return std::array<float, 4>{static_cast<float>(std::round(shape.x * scale)), static_cast<float>(std::round(shape.y * scale)), std::round(w), std::round(h)};
 }
 
@@ -70,7 +67,7 @@ std::optional<CBox> CGlassLayerSurface::glassPixelBox(PHLMONITOR monitor) const 
     for (const auto& shape : *list) {
         if (count >= GlassRenderer::MAX_SHAPES)
             break;
-        const auto rect = shapePixelRect(shape, *box, monitor->m_scale);
+        const auto rect = shapePixelRect(shape, monitor->m_scale);
         if (!rect)
             continue;
         count++;
@@ -478,7 +475,7 @@ void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMON
         for (const auto& shape : *shellShapes) {
             if (maskInfo.shapeCount >= GlassRenderer::MAX_SHAPES)
                 break;
-            const auto rect = shapePixelRect(shape, layer, scale);
+            const auto rect = shapePixelRect(shape, scale);
             if (!rect)
                 continue;
             const float maxRadius = std::min((*rect)[2], (*rect)[3]) / 2.0f;

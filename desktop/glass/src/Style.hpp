@@ -1,7 +1,13 @@
 #pragma once
 
+#include <array>
+#include <cmath>
 #include <cstdint>
+#include <expected>
+#include <format>
+#include <algorithm>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -49,6 +55,15 @@ struct SStyle {
 
 inline constexpr SStyle DEFAULT_STYLE{};
 
+// Every field's Lua key: og.style takes all of them, nothing else.
+inline constexpr std::array<std::string_view, 34> STYLE_FIELDS = {
+    "blur_strength", "blur_iterations", "noise_strength", "refraction_strength", "refraction_mode", "refraction_falloff",
+    "refraction_corner_radius", "refraction_flow", "refraction_spread", "chromatic_aberration", "fresnel_strength", "fresnel_tint",
+    "fresnel_color", "specular_strength", "specular_angle", "bevel_strength", "bevel_size", "bevel_tint", "bevel_angle",
+    "bevel_shadow", "bevel_color", "glass_opacity", "edge_thickness", "edge_thickness_px", "lens_distortion", "pointer_glow",
+    "brightness", "contrast", "saturation", "vibrancy", "vibrancy_darkness", "adaptive_dim", "adaptive_boost", "tint_color",
+};
+
 // Sets the field a Lua key names; false for a key no field has.
 [[nodiscard]] inline bool setStyleField(SStyle& style, std::string_view key, double value) {
     const auto f = static_cast<float>(value);
@@ -90,6 +105,33 @@ inline constexpr SStyle DEFAULT_STYLE{};
     else
         return false;
     return true;
+}
+
+// A complete style from (key, value) pairs: every field once, finite, colours RRGGBBAA, 1..16 blur
+// passes; or what is wrong with it.
+[[nodiscard]] inline std::expected<SStyle, std::string> parseStyle(std::span<const std::pair<std::string_view, double>> fields) {
+    SStyle                              style;
+    std::array<bool, STYLE_FIELDS.size()> seen{};
+    for (const auto& [key, value] : fields) {
+        const auto at = std::ranges::find(STYLE_FIELDS, key);
+        if (at == STYLE_FIELDS.end())
+            return std::unexpected(std::format("unknown field '{}'", key));
+        const auto index = static_cast<size_t>(at - STYLE_FIELDS.begin());
+        if (seen[index])
+            return std::unexpected(std::format("'{}' given twice", key));
+        seen[index] = true;
+        if (!std::isfinite(value))
+            return std::unexpected(std::format("'{}' is not a finite number", key));
+        if (key.ends_with("_color") && (value < 0.0 || value > 4294967295.0 || value != std::floor(value)))
+            return std::unexpected(std::format("'{}' must be a colour 0xRRGGBBAA", key));
+        if (key == "blur_iterations" && (value < 1.0 || value > 16.0 || value != std::floor(value)))
+            return std::unexpected(std::string("'blur_iterations' must be a whole number 1..16"));
+        (void)setStyleField(style, key, value);
+    }
+    for (size_t i = 0; i < STYLE_FIELDS.size(); i++)
+        if (!seen[i])
+            return std::unexpected(std::format("missing '{}'", STYLE_FIELDS[i]));
+    return style;
 }
 
 // String-keyed maps looked up by string_view without building a string.

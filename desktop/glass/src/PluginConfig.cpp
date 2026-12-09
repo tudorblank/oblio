@@ -11,6 +11,7 @@
 #include <hyprland/src/config/values/ConfigValues.hpp>
 #include <hyprland/src/helpers/Color.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
+#include <hyprland/src/debug/log/Logger.hpp>
 
 extern "C" {
 #include <lauxlib.h>
@@ -32,6 +33,7 @@ static void addConfigValue(HANDLE handle, const char* name, Default defaultValue
 static int handleLuaConfig(lua_State* L);
 static int handleLuaShapes(lua_State* L);
 static int handleLuaStyle(lua_State* L);
+static int handleLuaUnstyle(lua_State* L);
 
 // Far beyond any monitor, but small enough that scaled sums and squares in the
 // shader and the box maths stay finite.
@@ -56,7 +58,6 @@ EDebugMode currentDebugMode() {
 }
 
 void registerConfig(HANDLE handle) {
-    addConfigValue<Config::Values::Bool>(handle, ConfigKeys::ENABLED, true);
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::MANAGE_WINDOW_BLUR, true);
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::SKIP_OPAQUE_WINDOWS, true);
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::BLUR_FOLD, true);
@@ -71,7 +72,6 @@ void registerConfig(HANDLE handle) {
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE, true);
     addConfigValue<Config::Values::Int>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE_FPS, Config::INTEGER{30});
     addConfigValue<Config::Values::Bool>(handle, ConfigKeys::LAYERS_FORCE_LIVE_RESAMPLE, false);
-    addConfigValue<Config::Values::String>(handle, ConfigKeys::LAYERS_MASK_MODE, Config::STRING{"auto"});
     addConfigValue<Config::Values::Float>(handle, ConfigKeys::LAYERS_MASK_FEATHER, Config::FLOAT{0.0});
 
 
@@ -84,6 +84,7 @@ void registerConfig(HANDLE handle) {
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "config", handleLuaConfig);
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "shapes", handleLuaShapes);
     HyprlandAPI::addLuaFunction(handle, "oblio_glass", "style", handleLuaStyle);
+    HyprlandAPI::addLuaFunction(handle, "oblio_glass", "unstyle", handleLuaUnstyle);
 }
 
 // ── Config pointer initialization ────────────────────────────────────────────
@@ -104,7 +105,6 @@ static BoolConfigPtr getBoolPtr(HANDLE /*handle*/, const char* key) {
 }
 
 void initConfigPointers(HANDLE handle, SPluginConfig& config) {
-    config.enabled           = getStaticPtr<Config::BOOL>(handle, ConfigKeys::ENABLED);
     config.manageWindowBlur  = getStaticPtr<Config::BOOL>(handle, ConfigKeys::MANAGE_WINDOW_BLUR);
     config.skipOpaqueWindows = getStaticPtr<Config::BOOL>(handle, ConfigKeys::SKIP_OPAQUE_WINDOWS);
     config.blurFold          = getStaticPtr<Config::BOOL>(handle, ConfigKeys::BLUR_FOLD);
@@ -296,161 +296,189 @@ static std::optional<double> luaFiniteNumber(lua_State* L, int index) {
     return std::nullopt;
 }
 
-// og.style(name, { field = value, ..., dark = { ... }, light = { ... } }): a complete look, applied at
-// once. Fields it leaves out keep DEFAULT_STYLE's value; a negative one counts as left out. The
-// shell resolves the theme itself and sends the same `dark` and `light`: `dark` is applied over the
-// rest, `light` and `inherits` are read and ignored. settings.lua declares the styles again, so a
-// reload keeps them; a restyle that changes nothing invalidates nothing.
-static void readStyleField(lua_State* L, SStyle& style, const std::string& scope) {
-    const std::string_view key = lua_tostring(L, -2);
-    const auto             value = luaFiniteNumber(L, -1);
-    if (!value) {
-        reportLuaError(L, "style", std::format("'{}' in '{}' expects a number", key, scope));
-        return;
+// Live calls (og.style, og.unstyle, og.shapes) answer true, or false and what was wrong, which they
+// also log. Never Hyprland's config error list: its banner outlives the error.
+static int luaResult(lua_State* L, std::string_view function, const std::string& error) {
+    if (error.empty()) {
+        lua_pushboolean(L, 1);
+        return 1;
     }
-    if (*value < 0.0)
-        return;
-    SStyle probe = style;
-    if (!setStyleField(probe, key, *value)) {
-        reportLuaError(L, "style", std::format("unknown setting '{}' in '{}'", key, scope));
-        return;
-    }
-    style = probe;
+    const std::string message = std::format("oblio_glass.{}: {}", function, error);
+    Log::logger->log(Log::ERR, "oblio_glass", message);
+    lua_pushboolean(L, 0);
+    lua_pushstring(L, message.c_str());
+    return 2;
 }
 
-static void readStyleTable(lua_State* L, int tableIdx, SStyle& style, const std::string& scope) {
-    lua_pushnil(L);
-    while (lua_next(L, tableIdx) != 0) {
-        if (lua_type(L, -2) == LUA_TSTRING)
-            readStyleField(L, style, scope);
-        else
-            reportLuaError(L, "style", std::format("ignoring non-string key in '{}'", scope));
-        lua_pop(L, 1);
+// Cached samples were blurred with the old look: take new ones.
+static void invalidateAllGlass() {
+    for (const auto& monitor : State::monitorState()->monitors()) {
+        g_pGlobalState->bumpSceneGeneration(monitor);
+        g_pHyprRenderer->damageMonitor(monitor);
     }
 }
 
+// og.style(id, { every STYLE_FIELDS key = a number }): adds or replaces a style, at once. A restyle
+// that changes nothing invalidates nothing. settings.lua declares the styles again on each reload,
+// which then keeps exactly those.
 static int handleLuaStyle(lua_State* L) {
     s_oblioGlassCalledThisReload = true;
+    if (lua_gettop(L) != 2 || lua_type(L, 1) != LUA_TSTRING || !lua_istable(L, 2))
+        return luaResult(L, "style", "expected og.style(id, { field = number, ... })");
+    const std::string id = lua_tostring(L, 1);
+    if (id.empty())
+        return luaResult(L, "style", "the id is empty");
 
-    if (lua_gettop(L) != 2 || !lua_isstring(L, 1) || !lua_istable(L, 2)) {
-        reportLuaError(L, "style", "expected a name and a table of settings: og.style(\"name\", { blur_strength = 1 })");
-        return 0;
-    }
-
-    const std::string name = stripDynamicTagMarker(lua_tostring(L, 1));
-    SStyle            style;
-
+    std::vector<std::pair<std::string_view, double>> fields;
+    fields.reserve(STYLE_FIELDS.size());
+    std::string error;
     lua_pushnil(L);
     while (lua_next(L, 2) != 0) {
         if (lua_type(L, -2) != LUA_TSTRING) {
-            reportLuaError(L, "style", std::format("ignoring non-string key in '{}'", name));
+            error = "a key is not a string";
         } else {
             const std::string_view key = lua_tostring(L, -2);
-            if (key == "inherits") {
-                if (lua_type(L, -1) != LUA_TSTRING)
-                    reportLuaError(L, "style", std::format("'inherits' in '{}' expects a name", name));
-            } else if (key == "dark" || key == "light") {
-                if (!lua_istable(L, -1))
-                    reportLuaError(L, "style", std::format("'{}' in '{}' expects a table", key, name));
-            } else {
-                readStyleField(L, style, name);
-            }
+            const auto             name = std::ranges::find(STYLE_FIELDS, key);
+            if (name == STYLE_FIELDS.end())
+                error = std::format("unknown field '{}'", key);
+            else if (!lua_isnumber(L, -1))
+                error = std::format("'{}' is not a number", key);
+            else
+                fields.emplace_back(*name, lua_tonumber(L, -1));
         }
         lua_pop(L, 1);
+        if (!error.empty()) {
+            lua_pop(L, 1);
+            break;
+        }
     }
-    lua_getfield(L, 2, "dark");
-    if (lua_istable(L, -1))
-        readStyleTable(L, lua_gettop(L), style, name + ".dark");
-    lua_pop(L, 1);
-
+    if (!error.empty())
+        return luaResult(L, "style", std::format("'{}': {}", id, error));
+    const auto style = parseStyle(fields);
+    if (!style)
+        return luaResult(L, "style", std::format("'{}': {}", id, style.error()));
     if (!g_pGlobalState)
-        return 0;
-    auto& state = *g_pGlobalState;
-    state.pendingStyles.insert_or_assign(name, style);
+        return luaResult(L, "style", "not loaded");
 
-    const auto it = state.styles.find(name);
-    if (it != state.styles.end() && it->second == style)
-        return 0;
+    auto& state = *g_pGlobalState;
+    state.pendingStyles.insert_or_assign(id, *style);
+    const auto it = state.styles.find(id);
+    if (it != state.styles.end() && it->second == *style)
+        return luaResult(L, "style", "");
     if (it != state.styles.end())
-        it->second = style; // handles point at it: they see the new values
+        it->second = *style; // handles point at it: they see the new values
     else {
-        state.styles.emplace(name, style);
+        state.styles.emplace(id, *style);
         state.stylesEpoch++;
     }
-    // cached samples were blurred with the old settings: take new ones
-    for (const auto& monitor : State::monitorState()->monitors()) {
-        state.bumpSceneGeneration(monitor);
-        g_pHyprRenderer->damageMonitor(monitor);
-    }
-    return 0;
+    invalidateAllGlass();
+    return luaResult(L, "style", "");
 }
 
-// og.shapes(ns, { { x =, y =, w =, h =, radius = r | { tl, tr, br, bl } }, ... }): the shell's glass
-// shapes for its layer, in layer-local logical px (a negative radius: a capsule). Live, unlike
-// og.layer: it replaces the namespace's shapes at once and repaints. No list (or an empty one)
-// gives the layer back to its mask.
-static int handleLuaShapes(lua_State* L) {
-    if (lua_gettop(L) < 1 || !lua_isstring(L, 1)) {
-        reportLuaError(L, "shapes", "first argument must be a namespace string: og.shapes(\"oblio-bar\", { { x = 0, y = 0, w = 100, h = 32, radius = 16 } })");
-        return 0;
-    }
-    const std::string ns = lua_tostring(L, 1);
-    std::vector<SGlassShape> shapes;
+// og.unstyle(id): the style is gone; glass that named it draws in DEFAULT_STYLE until it names another.
+static int handleLuaUnstyle(lua_State* L) {
+    s_oblioGlassCalledThisReload = true;
+    if (lua_gettop(L) != 1 || lua_type(L, 1) != LUA_TSTRING)
+        return luaResult(L, "unstyle", "expected og.unstyle(id)");
+    if (!g_pGlobalState)
+        return luaResult(L, "unstyle", "not loaded");
+    auto&            state = *g_pGlobalState;
+    const std::string_view id = lua_tostring(L, 1);
+    if (const auto it = state.pendingStyles.find(id); it != state.pendingStyles.end())
+        state.pendingStyles.erase(it);
+    const auto it = state.styles.find(id);
+    if (it == state.styles.end())
+        return luaResult(L, "unstyle", std::format("no style '{}'", id));
+    state.styles.erase(it);
+    state.stylesEpoch++;
+    invalidateAllGlass();
+    return luaResult(L, "unstyle", "");
+}
 
-    const auto number = [&](int table, const char* key, float fallback) {
-        lua_getfield(L, table, key);
-        const float v = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : fallback;
+// One shape: { x =, y =, w =, h =, radius = r | { tl, tr, br, bl }, strength = 0..1 }, layer-local
+// logical px (a negative radius: a capsule).
+static std::string readShape(lua_State* L, int t, SGlassShape& shape) {
+    const auto number = [&](const char* key, float& out) -> std::string {
+        lua_getfield(L, t, key);
+        const bool ok = lua_isnumber(L, -1) && std::isfinite(lua_tonumber(L, -1));
+        if (ok)
+            out = static_cast<float>(std::clamp(lua_tonumber(L, -1), -SHAPE_LIMIT_PX, SHAPE_LIMIT_PX));
         lua_pop(L, 1);
-        return std::isfinite(v) ? std::clamp(v, static_cast<float>(-SHAPE_LIMIT_PX), static_cast<float>(SHAPE_LIMIT_PX)) : fallback;
+        return ok ? std::string{} : std::format("'{}' is not a finite number", key);
     };
+    for (const auto& [key, out] : {std::pair<const char*, float*>{"x", &shape.x}, {"y", &shape.y}, {"w", &shape.w}, {"h", &shape.h}, {"strength", &shape.strength}})
+        if (auto error = number(key, *out); !error.empty())
+            return error;
+    shape.strength = std::clamp(shape.strength, 0.0f, 1.0f);
 
-    if (lua_gettop(L) >= 2 && lua_istable(L, 2)) {
-        const auto count = std::min<lua_Integer>(static_cast<lua_Integer>(lua_rawlen(L, 2)), GlassRenderer::MAX_SHAPES);
-        for (lua_Integer i = 1; i <= count; i++) {
-            lua_rawgeti(L, 2, i);
-            if (!lua_istable(L, -1)) {
-                reportLuaError(L, "shapes", std::format("shape {} of '{}' must be a table", i, ns));
-                lua_pop(L, 1);
-                continue;
-            }
-            const int t = lua_gettop(L);
-            SGlassShape shape{.x = number(t, "x", 0), .y = number(t, "y", 0), .w = number(t, "w", 0), .h = number(t, "h", 0)};
-            lua_getfield(L, t, "full");
-            shape.full = lua_toboolean(L, -1);
+    std::string error;
+    lua_getfield(L, t, "radius");
+    if (lua_istable(L, -1)) {
+        const int r = lua_gettop(L);
+        for (int c = 0; c < 4 && error.empty(); c++) {
+            lua_rawgeti(L, r, c + 1);
+            if (lua_isnumber(L, -1) && std::isfinite(lua_tonumber(L, -1)))
+                shape.radii[c] = clampShapeRadius(lua_tonumber(L, -1));
+            else
+                error = "'radius' must be a number or { tl, tr, br, bl }";
             lua_pop(L, 1);
-            shape.strength = std::clamp(number(t, "strength", 1.0f), 0.0f, 1.0f);
-            lua_getfield(L, t, "radius");
-            if (lua_istable(L, -1)) {
-                const int r = lua_gettop(L);
-                for (int c = 0; c < 4; c++) {
-                    lua_rawgeti(L, r, c + 1);
-                    shape.radii[c] = lua_isnumber(L, -1) ? clampShapeRadius(lua_tonumber(L, -1)) : 0.0f;
-                    lua_pop(L, 1);
-                }
-            } else {
-                shape.radii.fill(lua_isnumber(L, -1) ? clampShapeRadius(lua_tonumber(L, -1)) : 0.0f);
+        }
+    } else if (lua_isnumber(L, -1) && std::isfinite(lua_tonumber(L, -1))) {
+        shape.radii.fill(clampShapeRadius(lua_tonumber(L, -1)));
+    } else {
+        error = "'radius' must be a number or { tl, tr, br, bl }";
+    }
+    lua_pop(L, 1);
+    return error;
+}
+
+// og.shapes(ns, monitor, { shape, ... }, styleId): the layer's glass on that monitor ("" or nil: on
+// every monitor without its own), drawn in that style; replaces what was sent before, live.
+// og.shapes(ns, monitor): no glass there any more. Shapes with no area are skipped; past
+// MAX_SHAPES the rest are dropped and the call answers false.
+static int handleLuaShapes(lua_State* L) {
+    const int args = lua_gettop(L);
+    if (args < 1 || lua_type(L, 1) != LUA_TSTRING)
+        return luaResult(L, "shapes", "expected og.shapes(namespace, monitor, shapes, styleId)");
+    if (args >= 2 && !lua_isnil(L, 2) && lua_type(L, 2) != LUA_TSTRING)
+        return luaResult(L, "shapes", "the monitor must be a name, \"\" or nil");
+    const std::string ns          = lua_tostring(L, 1);
+    const std::string monitorName = args >= 2 && lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
+    const bool        remove      = args < 3 || lua_isnil(L, 3);
+    if (!remove && (!lua_istable(L, 3) || args < 4 || lua_type(L, 4) != LUA_TSTRING))
+        return luaResult(L, "shapes", "expected og.shapes(namespace, monitor, { shapes }, styleId) or og.shapes(namespace, monitor)");
+    if (!g_pGlobalState)
+        return luaResult(L, "shapes", "not loaded");
+
+    std::vector<SGlassShape> shapes;
+    std::string              warning;
+    if (!remove) {
+        const auto count = static_cast<lua_Integer>(lua_rawlen(L, 3));
+        for (lua_Integer i = 1; i <= count; i++) {
+            if (static_cast<int>(shapes.size()) >= GlassRenderer::MAX_SHAPES) {
+                warning = std::format("{} shapes for '{}', the first {} drawn", count, ns, GlassRenderer::MAX_SHAPES);
+                break;
             }
-            lua_pop(L, 2);
-            if (shape.full || (shape.w > 0 && shape.h > 0))
+            lua_rawgeti(L, 3, i);
+            SGlassShape shape;
+            std::string error = lua_istable(L, -1) ? readShape(L, lua_gettop(L), shape) : std::string("not a table");
+            lua_pop(L, 1);
+            if (!error.empty())
+                return luaResult(L, "shapes", std::format("shape {} of '{}': {}", i, ns, error));
+            if (shape.w > 0 && shape.h > 0)
                 shapes.push_back(shape);
         }
     }
 
-    if (!g_pGlobalState)
-        return 0;
-    const std::string monitorName = lua_gettop(L) >= 4 && lua_isstring(L, 4) ? lua_tostring(L, 4) : "";
-    auto&             byMonitor   = g_pGlobalState->layerShapes;
+    auto& byNamespace = g_pGlobalState->layerShapes;
     if (!shapes.empty()) {
-        auto& entry  = byMonitor[ns][monitorName];
+        auto& entry  = byNamespace[ns][monitorName];
         entry.shapes = std::move(shapes);
-        if (lua_gettop(L) >= 3 && lua_isstring(L, 3))
-            entry.style = lua_tostring(L, 3);
-        else
-            entry.style.clear();
-    } else if (const auto it = byMonitor.find(ns); it != byMonitor.end()) {
+        entry.style  = lua_tostring(L, 4);
+    } else if (const auto it = byNamespace.find(ns); it != byNamespace.end()) {
         it->second.erase(monitorName);
         if (it->second.empty())
-            byMonitor.erase(it);
+            byNamespace.erase(it);
     }
 
     // repaint only the layers these shapes belong to (they come every frame while the shell
@@ -470,7 +498,7 @@ static int handleLuaShapes(lua_State* L) {
     if (!damaged)
         for (const auto& monitor : State::monitorState()->monitors())
             g_pHyprRenderer->damageMonitor(monitor);
-    return 0;
+    return luaResult(L, "shapes", warning);
 }
 
 void beginConfigReload() {

@@ -57,9 +57,10 @@ std::optional<CBox> CGlassLayerSurface::glassBox(const PHLMONITOR& monitor) cons
 }
 
 std::optional<CBox> CGlassLayerSurface::sampleBox(const PHLMONITOR& monitor) const {
+    const auto box   = globalBox();
     const auto glass = glassBox(monitor);
-    const auto layer = glass ? Geometry::toMonitorPixels(*globalBox(), monitor) : std::nullopt;
-    return layer ? std::optional{sampleGridBox(*glass, *layer)} : std::nullopt;
+    const auto layer = box && monitor ? Geometry::toMonitorPixels(*box, monitor) : std::nullopt;
+    return glass && layer ? std::optional{sampleGridBox(*glass, *layer)} : std::nullopt;
 }
 
 std::optional<CBox> CGlassLayerSurface::paddedBox(const PHLMONITOR& monitor) const {

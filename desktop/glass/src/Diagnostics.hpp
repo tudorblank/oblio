@@ -51,9 +51,10 @@ struct SMonitorStats {
     std::array<uint64_t, STAGES>   stageNanoseconds{};
 };
 
-// A stage's timer queries: a result is ready some frames later, read without waiting for it.
+// A stage's timer queries: a result is ready some frames later, read without waiting for it. Room for
+// every layer of a few frames: a bracket without a free one goes missing from the averages.
 struct SQueryRing {
-    static constexpr size_t     SIZE = 3;
+    static constexpr size_t     SIZE = 48;
     std::array<GLuint, SIZE>    queries{};
     std::array<bool, SIZE>      pending{};
     std::array<MONITORID, SIZE> monitor{}; // the monitor it timed

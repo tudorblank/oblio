@@ -502,6 +502,46 @@ via hyprctl reload, Default=glass shown on bar/dock, restored.
 Next: our own optics (section 6), legibility (adaptive tint over bright backdrops), auto-rebuild on
 Hyprland update, popover/menu materialize timing, attached-shape fillets (now plain corners).
 
+## 11e. Slimmed (Phase 4, 2026-12-09)
+
+The plugin today; where 11c/11d differ, this is right. 13,354 lines became 4,797 (tests included).
+
+**Gone:** the item protocol and its helper library, subsurface/popup glass, x-ray, frost, contour glass, focus
+light, the lens edge, self-sampling, mask modes, shader variants, theme overrides and preset inheritance, `og.layer`,
+`og.preset`, `og.config`, the per-window switches. A layer gets glass only through the shapes the shell sends.
+
+**The Lua API** (desktop/glass/README.md): `og.style(id, {34 fields, all of them})`, `og.unstyle(id)`,
+`og.shapes(namespace, monitor, shapes, styleId)`; a window by the tag `oblio_glass:<styleId>`. A refused call
+answers false + why and is logged, never a Lua error: those end in Hyprland's red banner. settings.lua declares the
+styles on every reload and the plugin keeps exactly those. Settings: `hl.config({ plugin = { oblio_glass = ... } })`.
+
+**How a layer is drawn.** A pass element before it samples what is behind its glass and turns its drawing into one
+framebuffer per monitor; one after it draws the glass with the layer on top. Only the box around the shapes
+(+ 120 px for blur and refraction) is sampled, blurred and shaded; the rest of the layer is copied as it is. The
+sample is kept until something behind it changes (a commit under it, a window's place, size or opacity, a restyle,
+glass under it resampling) and, for windows, at most 30 times a second.
+
+**Where things are** (desktop/glass/src): `main` start and stop, `GlobalState` the one state object (made in init,
+destroyed in exit), `LuaApi`, `Config`, `RenderLayerHook` (the only function hook, removed by its destructor),
+`PassElements`, `GlassLayerSurface` (a layer), `WindowGlass` + `GlassDecoration` (windows),
+`BackgroundDamageObserver` (what changed behind), `GlassRenderer` + `Shaders` + `ShaderSource` (GL),
+`Diagnostics` (`hyprctl oblio_glass status`; `stats` only with `debug.timers`), `LoadGuard` (pauses in any Hyprland
+it was not built for). `Style`, `Shapes`, `BlurPlan`, `SampleMap`, `ResampleGate`, `HyprlandIdentity` include no
+Hyprland: `make test` runs their tests, plain and with ASan/UBSan.
+
+**Facts** (tested in the nested session):
+- Hyprland logs nothing by default: `hl.config({ debug = { disable_logs = false } })`, then `hyprctl rollinglog`.
+- `force_renderer_reload` does not resample the glass; a workspace switch does.
+- A monitor that goes takes its shapes with it; the shell sends them again when it comes back.
+- unload + load + reload, 8 times with a glassed window and Settings open: no crash, the same picture after.
+- The shell and the plugin change together: `STATUS_SCHEMA` (Diagnostics.cpp) and `Glass.schema` (Glass.qml). A shell
+  that finds another schema draws blur until the next login; glass.lua switches an older plugin's drawing off.
+- The stage timers kept 3 results per stage and lost the rest with several layers on screen: numbers from before
+  (MEASUREMENTS "Before Phase 4") are too low, unevenly. 48 now.
+- Any damage Hyprland has consumed before the commit reaches us counts as the whole surface: a full-screen overlay that
+  animates makes every glass layer on that monitor resample each frame. Not fixed: only layers above the one that
+  committed need it.
+
 ## 12. Sources
 
 Apple

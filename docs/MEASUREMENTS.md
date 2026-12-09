@@ -881,3 +881,48 @@ timers (`hyprctl oblio_glass stats`, GL_EXT_disjoint_timer_query, averaged per m
 - Idle: the nested Hyprland renders about 11 frames a second with or without the plugin (its own backend); each
   frame composites 2 glassed layers from the cache (no resample).
 - desktop/glass: **13,354 lines** (`find desktop/glass -type f | xargs wc -l`, 62 files).
+
+## After Phase 4 (glass) (2026-12-09)
+
+### Method
+
+The same script, scenes and settings, main's plugin and shell ("before") and this one ("after") taking turns on the
+same evening, three runs each, on battery. Three things changed, so the "before" here is measured again and the table above is
+not comparable line by line:
+- **Idle was not idle.** The table above timed a Hyprland start-up notification animating. Dismissed first now.
+- **The stage timers lost results** (3 kept per stage, more layers than that on screen), unevenly. 48 now, also in
+  the copy of main's plugin measured here.
+- **GPU total** is new: the nested Hyprland's busy time from the driver (`/proc/PID/fdinfo`, `gpu.py`), everything
+  it draws, not just glass. Under about 250 ms per 4 s it is noise (the clock wanders).
+
+A fourth scene: a 300x180 glass card moving at 60 Hz in a full-screen overlay, 6 s (`scene-move.sh`, two runs; the
+CPU ran slower by then, so only before and after compare).
+
+### Numbers (glass)
+
+| | Before | After | |
+|---|---|---|---|
+| Idle 10 s: Hyprland CPU / GPU | 1.5-1.7 / 0 ms | 1.5-1.6 / 0 ms | same |
+| Settings + scroll 4 s: GPU total | 1009-1027 ms | 743-748 ms | -27 % |
+| Scroll: sampled / glassed megapixels per frame | 2.83 / 3.10 | 1.24 / 1.02 | -56 / -67 % |
+| Scroll GPU per frame: layer sample / composite | 1.66-1.67 / 4.32-4.33 ms | 0.82 / 2.45-2.46 ms | -51 / -43 % |
+| Scroll: Hyprland CPU (main / all threads) | 186-194 / 233-242 ms | 180-191 / 220-234 ms | about -3 % |
+| Window moved over glass 4 s: GPU total | 809-821 ms | 502-632 ms | -23 % or more |
+| Window move: sampled / glassed megapixels per frame | 2.46 / 1.69 | 0.85-0.88 / 0.50 | -65 / -70 % |
+| Window move GPU per frame: layer sample / composite | 1.40 / 2.40 ms | 0.55-0.56 / 0.90-0.91 ms | -60 / -62 % |
+| Window move: frames in 4 s | 133 | 146-149 | +11 % |
+| Window move: Hyprland CPU (main / all threads) | 198-202 / 244-248 ms | 192-209 / 230-250 ms | same (more frames) |
+| Card moving in an overlay 6 s: GPU total | 2756-2796 ms | 1959-1973 ms | -29 % |
+| Card moving: GPU per frame, sample / composite | 1.89-1.91 / 3.29 ms | 1.04-1.06 / 1.26 ms | -45 / -62 % |
+| Card moving: Hyprland CPU (main / all threads) | 657-664 / 821-827 ms | 665-668 / 823-827 ms | same |
+| Hyprland RSS at start / after the three scenes | 234.3-235.0 / 239.0-239.2 MB | 235.2-236.1 / 240.2-240.9 MB | **+1 to +1.7 MB** |
+| desktop/glass | 13,354 lines, 62 files | **4,797 lines, 43 files** (243 of them tests) | -64 % |
+
+Blur as the Default style (one run each): scroll GPU 932 -> 693 ms, window move 780 -> 611 ms, Hyprland CPU the same.
+No plugin (Hyprland's own blur, after): scroll GPU 1159 ms, CPU 114 / 151 ms; window move GPU 374 ms, CPU 96 / 144 ms.
+
+- **Better:** the GPU work, by about a quarter to a third in total, because only the box around the glass is
+  sampled, blurred and shaded. Scrolling in Settings now takes less GPU than Hyprland's own blur (744 vs 1159 ms).
+- **Not better:** Hyprland's CPU. Moving things behind glass still costs it about twice what Hyprland's own blur does
+  (190 vs 115 ms per 4 s): the extra draw calls per frame, which Phase 4 did not reduce.
+- **Worse:** Hyprland's memory, by 1 to 1.7 MB (why was not looked into).

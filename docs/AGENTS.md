@@ -368,9 +368,12 @@ oblio-update (oblio-settings)  adds [oblio] to old pacman.confs, pacman -Syu, th
                            GitHub's main via the API (commits/main, compare/A...B; messages at 8-space indent).
                            oblio-desktop --update SHA installs an exact commit. Tested: signed repo via fakeroot pacman
                            with a gpg-made keyring (pacman-key needs real root), tamper rejected, dry run with stub sudo.
-docs/                      the working notes, public (history kept): AGENTS.md (this), TODO.md (current plan),
-                           GLASS.md, DESKTOP.md, OBLIO-CORE.md, PRACTICES-C.md (the engineering standard), AUDIT.md
-                           (desktop audit + the phased restructure plan: tick tasks there). README.md stays at the root
+docs/                      the working notes, public (history kept): AGENTS.md (this), TODO.md (feature plan),
+                           AUDIT.md (desktop audit + the phased restructure plan: tick tasks there, log at the END),
+                           RESTRUCTURE.md (how phases/lanes are run: follow it literally), CONVENTIONS.md (how code is
+                           written + checklists), MEASUREMENTS.md (method + every before/after number), GLASS.md,
+                           DESKTOP.md, OBLIO-CORE.md, PRACTICES-B.md (QML/C++ research), PRACTICES-C.md (the
+                           engineering standard). README.md stays at the root
 desktop/core/              oblio-core (since 2026-12-08, Phase 3): C++ QML module Oblio.Core, ONE shared library (Qt
                            makes the plugin static around a static backing lib); one folder per domain via
                            add_subdirectory (user/ = UserInfo: passwd entry off the GUI thread, used by User.qml).
@@ -502,7 +505,7 @@ Desktop icons (2026-11-26)  docs/DESKTOP.md = plan, decisions, spike results, Ph
                            seq.sh = focus tests typing into term.sh terminals).
 docs/GLASS.md              glass engine research + plan: read it before glass work
 docs/DESKTOP.md            desktop icons research, the user's decisions + plan: read it first
-docs/OBLIO-CORE.md         the next project: C++ QML module for the shell's I/O; measure first. Read it first
+docs/OBLIO-CORE.md         oblio-core (the shell's C++ module): design, facts, test switches. Read it before core work
 ```
 
 ## Hard-won facts (verified, don't re-derive)
@@ -837,15 +840,14 @@ Quickshell ScreencopyView (hardcoded DP-2: change to the laptop's output; grim i
 ## Status / next
 
 Done and tested: base, installer (VMs + real hardware), Hyprland config, windows.lua, dock (drag, pins, counts),
-bar (widgets on any edge, editor, islands), notifications, network (iwd), Bluetooth, rofi launcher, settings panel
-(display, bar, dock, windows, appearance, input), greeter, theme system (shell/GTK/Qt/terminal/icons/fonts/rofi),
-Files (Nautilus), signed [oblio] repo + oblio-update (live on the laptop since 2026-11-23, CI run passes).
-Deep review done 2026-11-25 (shared controls, one source of truth, bug fixes). Desktop icons done
-(Phases 0-4, docs/DESKTOP.md section 8), last commit d76bc64 (2026-12-03); laptop matches.
+bar (widgets on any edge, editor, islands), notifications, network (iwd, native agent), Bluetooth, Search (the shell's
+own, rofi removed), settings panel, greeter, theme system (shell/GTK/Qt/terminal/icons/fonts), Files (Nautilus),
+desktop icons (docs/DESKTOP.md), signed [oblio] repo + oblio-update, signed desktop releases (CI green 2026-12-09).
 Changing a file in base/packages/*: run `updpkgsums` in that package (CI fails on stale sha256sums otherwise).
-Audit: .local-dev/audit.sh (after a nosudo setup run) compares machine and repo; run it during maintenance.
+Audit: .local-dev/audit.sh (after a nosudo setup run) compares machine and repo; run it during maintenance (its
+[oblio] version check reads the local pacman db, which can be stale: compare with `gh release view repo`).
 GTK rule (user agreed): CSS first (apply-theme still appends oblio-shell/theme/<gtk version>/*.css if that folder exists).
-Next: the restructure in docs/AUDIT.md, phase by phase (Phase 0 first: verify + measure); oblio-core is its Phase 3
-(docs/OBLIO-CORE.md: measure first). Then docs/TODO.md (idle/lock (use Wallpaper.lock + the
-greeter's look), OSD, glass vs KWin on thin bars, reference shot .local-dev/kwin-bbdx-reference.png);
-rebuild the ISO (keyring, [oblio]).
+RESTRUCTURE (docs/AUDIT.md, run as docs/RESTRUCTURE.md says): Phases 0-3 closed (Phase 3 = oblio-core, 2026-12-09).
+NEXT: Phase 4 (slim oblio-glass, one lane alone; RESTRUCTURE.md section 7 has the order), then Phase 5 (view
+refactors), Phase 6 (close-out). After that docs/TODO.md (idle/lock (use Wallpaper.lock + the greeter's look), OSD,
+glass vs KWin on thin bars, reference shot .local-dev/kwin-bbdx-reference.png); rebuild the ISO (keyring, [oblio]).

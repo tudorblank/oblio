@@ -216,7 +216,9 @@ Everything sent to Hyprland is derived from bindings and sent again on start and
    `QAbstractItemModelTester` on every model. `tools/core-check BUILD_DIR` passes, normal and with
    ASan/UBSan.
 8. `tools/lint/run --files <its files> --check`: clang-tidy (`desktop/core/.clang-tidy`) and clazy add
-   nothing.
+   nothing. A new build or test dependency goes into `.github/workflows/desktop.yml` (job core) in the same commit,
+   checked first with a bare environment (`env -i HOME=<scratch> PATH=/usr/bin OBLIO_CORE_REQUIRE_MOCK=1 ctest`).
+   Test-only switches (a fake root, a private bus) are env vars named OBLIO_<DOMAIN>_..., documented in OBLIO-CORE.md.
 9. The QML service wraps it behind the same name and API; test it in the nested session with the lane's
    build on the import path (`//@ pragma Env QML_IMPORT_PATH=<build>/qml` in the test copy's shell.qml),
    N reloads with fds, threads, children and RSS flat.

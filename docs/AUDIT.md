@@ -496,8 +496,9 @@ formats before splitting.
 
 ### Phase 3: oblio-core (C++ module `Oblio.Core`)
 
-Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications + backlight (3.3, 3.4),
-**3D** shell core (3.5-3.8, only where 0.2 measurements justify it).
+**Phase 3 closed 2026-12-09.** Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications +
+backlight (3.3, 3.4), **3D** style slider + wallpaper page (3.5, 3.8 done in QML), plus **QS** (the Quickshell guard,
+added at the user's request). 3.6 and 3.7 dropped with the user (no measured cost). Results: the Log at the end.
 
 - [x] **3.0 Skeleton.** `desktop/core/` with CMake, `qt_add_qml_module(URI Oblio.Core)`, QML_ELEMENT/QML_SINGLETON,
   public Qt API only; built by `build_component` (stamp: sources + `pacman -Q qt6-base qt6-declarative quickshell`);
@@ -519,11 +520,15 @@ Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications 
   `available`. No timers, no processes. (IO-C1, IO-M1, IO-M16, IO-M17 network part, IO-m9, IO-m10, IO-m11, BAR-M3)
 - [x] **3.3 Notifications**: `NotificationModel` + store (QSaveFile, debounced, versioned, corrupt -> .bak, no self
   watch); the QML wrapper keeps the server, toasts and release policy. (IO-C2 final, IO-C3 final, IO-M7)
+  Done: the store only (NotificationStore); no model by decision (100 entries, nothing measurable to gain).
 - [x] **3.4 Backlight**: device chosen by sysfs `type`, changes from udev/POLLPRI, writes through logind
   `SetBrightness` coalesced per frame, `setPercent/step`, the curve in one place; binds.lua goes through it
   (`brightness step`), no brightnessctl. (IO-M2, IO-M3, IO-M14, IO-m12, IO-m13)
+  Done: Backlight; the keys are global shortcuts oblio-brightness-up/-down (nothing while the shell is down).
 - [x] **3.5 SettingsStore, StyleModel, BarLayoutModel** (if 0.2/2.4 show the QML store is the cost): typed groups,
   per-row/role `dataChanged`, the legacy bar migration once. (ST-M2 final, SET-8 final)
+  Done IN QML: the cost was the settings.lua text binding (now built only when written); no C++ store needed for
+  speed. ST-M2 / SET-8 "final" stay open only if a typed store is wanted for structure (the user's call).
 - [-] **3.6 ThemeExporter + GreeterSync**: GIO GSettings, compare before write, QSaveFile; greeter sync separate from
   the theme. (ST-M3 final, ST-m12)
 - [-] **3.7 WindowFx reader and GlassShape item**: tail from an offset with typed signals; a C++ GlassShape computing
@@ -532,6 +537,8 @@ Lanes after 3.0: **3A** files (3.1), **3B** network (3.2), **3C** notifications 
 - [x] **3.8 Small ones**: `FontList` (QFontDatabase; Theme and AppearancePage use it), `ImageFolderModel` for the
   wallpaper gallery, `UserInfo` (done in 3.0), a Hyprland request client (socket, replies read) for plugin status and monitors.
   (SET-9, IO-M15 final, ST-M6, IO-m16)
+  Done: the wallpaper gallery in QML (GridView, folder model only while shown); FontList dropped; the Hyprland
+  request client is Hypr.request (2.x); UserInfo in 3.0.
 
 ### Phase 4: slim oblio-glass
 
@@ -574,7 +581,7 @@ Lanes: one per area; they touch disjoint folders.
   with a null-safe screen. (DK-m14, DK-m15, DK-m16)
 - [ ] **5.5 Settings UI**: page registry with stable ids (`SettingsPages`), generic draft banner, schema-generated
   pages, the window lazy-loaded on first open, one shared ColorPicker, TargetPicker model only while open, hidden
-  sections lazy, wallpaper gallery as a GridView without ClippingRectangle per tile, fonts from FontList, Drag/DropArea
+  sections lazy, wallpaper gallery: pass its Flickable in (GridView done in 3.8), Drag/DropArea
   for the bar editor, Item-based popup instead of QtQuick.Controls if measured, hover duration token, ids not shadowed,
   slider rounding in one place, shared edge options, OptionRow unknown kind is an error, no sizing by parent.
   (SET-6, SET-7, SET-10, SET-15, SET-16, SET-17, SET-22, SET-25, SET-27, SET-28, SET-29, SET-30, SET-33, SET-9 view part,
@@ -651,6 +658,7 @@ M17 4.2 · M18 4.3 · M19 4.3 · M20 4.3 · M21 4.1 · M22 4.4 · M23 4.4 · M24
 - 2026-12-03: audit done, plan written. Decisions D1-D5 taken (D1: option A).
 - 2026-12-03: Phase 0: 0.1 and 0.3 done (results in 0.4; new Q-1..Q-3), all 0.2 scenarios measured
   (docs/MEASUREMENTS.md); new Q-4, Q-5. Phase 0 closed.
+- Later entries: at the END of this file (after section 5).
 
 ---
 
@@ -4035,3 +4043,8 @@ desktop/glass/
   decision), IO-M2, IO-M3, IO-M14, IO-m12, IO-m13. Risk: a SIGTERMed shell can lose the last 100 ms of history.
   PHASE 3 tasks all done or dropped (3.6, 3.7). Each lane measured its "After" in MEASUREMENTS.md; the full re-measure
   of every scenario is Phase 6. CI core job fixed 704f1cf (failed since 3.1): passes once pushed (to check).
+- 2026-12-09: PHASE 3 CLOSED. Pushed; CI green (Desktop run on a516bea: core job builds + 8 test programs, signed
+  desktop release a516bea published; Packages green). Laptop = repo = GitHub (audit.sh: only a stale local pacman db
+  for [oblio] and the user's untracked PRACTICES-A.md). Phase 3 in short: the shell runs with NO helper processes at
+  idle (desktop files, network, brightness native in oblio-core); slider 60 fps; wallpaper page -100 MiB. Next:
+  Phase 4 (slim oblio-glass), one lane alone.

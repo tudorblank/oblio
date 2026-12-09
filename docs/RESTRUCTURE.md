@@ -13,10 +13,11 @@ written) and docs/PRACTICES-C.md (why).
 | Code rules and checklists (bar widget, settings page, service, Hyprland module, keybind, rule, setup step) | docs/CONVENTIONS.md |
 | Engineering standard (the why) | docs/PRACTICES-C.md |
 | Measurements (baseline and after each phase) | docs/MEASUREMENTS.md |
-| oblio-core design (Phase 3) | docs/OBLIO-CORE.md |
+| oblio-core design, facts, test switches (Phase 3) | docs/OBLIO-CORE.md |
+| Glass engine research, plugin state (Phase 4) | docs/GLASS.md (sections 11c/11d), AUDIT.md section 5 GL |
 | Lint gate | `tools/lint/run` (`--check`, `--files`, `--update-baseline`), baseline tools/lint/baseline.json |
 | Per-phase working files (local, not committed) | .local-dev/phaseN/: rules.md, status.md, <lane>.log, <lane>.plan, wip/, backups |
-| Nested test harnesses (local) | .local-dev/desktop-spike/, .local-dev/phase2/2A/ (real config, private runtime dir), 2C/ and 2E/ (shell copies + pixel diff), 2D/, swallow-crash/desktop.sh, measure/, vpointer/, vkey/ |
+| Nested test harnesses (local) | .local-dev/desktop-spike/, .local-dev/phase2/2A/ (real config, private runtime dir), 2C/ and 2E/ (shell copies + pixel diff), 2D/, phase3/3B/ and 3C/ (nested session with the core, mock buses), phase3/3D/ (slider + wallpaper benches), phase3/3M/ (measurement scripts, sG.sh = glass on/off), phase1/1F/run.sh and glass-small/ (glass harness), swallow-crash/desktop.sh, measure/, vpointer/, vkey/ |
 
 ## 2. Roles
 
@@ -124,20 +125,30 @@ After a crash or reboot: `journalctl -b -1` for the cause (2026-12-04 it was the
 5. A second setup run must be a no-op: no sudo lines, same qs PID.
 6. Greeter or system files: give the user the exact sudo command; they run it.
 
-## 7. Next phases (after Phase 2)
+## 7. Next phases (after Phase 3)
 
-Order and the tasks are in AUDIT.md section 3. Notes for each:
-- **Phase 3, oblio-core** (C++ module Oblio.Core): measure first (docs/MEASUREMENTS.md has the baseline). The build
-  goes through setup's `build_component` (stamp: sources + `pacman -Q qt6-base qt6-declarative quickshell`), loaded
-  through QML_IMPORT_PATH in oblio.qs; D3: no QML fallback, a failed build keeps the last good one. 3.0 is done
-  (2026-12-08; cmake, ninja, clang, clazy, shellcheck installed). One C++ build at a time (build lock). Then lanes per domain (files
-  3.1, network + iwd agent 3.2, notifications + backlight 3.3/3.4). Each class replaces a QML service behind the same
-  QML name, so views don't change. The network lane must never run real network actions: use a mock iwd on a private
-  D-Bus or the Wi-Fi lab (AGENTS.md).
-- **Phase 4, slim oblio-glass**: one lane, alone (builds are heavy). Pixel compare against the current build in the
-  glass harness (.local-dev/phase1/1F/run.sh); the 1F try/catch render guard is replaced by the no-exception design.
+Order and the tasks are in AUDIT.md section 3. Phases 0-3 are closed (Phase 3 on 2026-12-09). Notes for each:
+- **Phase 3, oblio-core (closed)**: desktop/core, one shared library, built by setup's `build_component` (stamp:
+  sources + `pacman -Q qt6-base qt6-declarative quickshell`), loaded through QML_IMPORT_PATH in oblio.qs; D3: no QML
+  fallback, a failed build keeps the last good one and stops setup. Classes: UserInfo, files/ (3.1), network/ (3.2),
+  NotificationStore (3.3), Backlight (3.4); 3.5/3.8 fixed in QML; 3.6/3.7 dropped. How to add a class: CONVENTIONS.md
+  "Add an oblio-core class"; facts and test switches: OBLIO-CORE.md. CI builds and tests it (desktop.yml job core).
+- **Phase 4, slim oblio-glass** (NEXT): ONE lane, alone (C++ builds against Hyprland's headers are heavy; build lock
+  anyway). Read GLASS.md (sections 11c/11d), AUDIT.md Phase 4 + the GL findings (section 5 GL, table "section 3" of
+  what Oblio uses), CONVENTIONS.md. Order: 4.6's BEFORE numbers first (Hyprland CPU with glass on/off, 0.2 scenarios
+  that involve glass: .local-dev/phase3/3M/sG.sh), then 4.1 cut -> 4.2 flat SStyle -> 4.3 render costs -> 4.4 hygiene
+  (incl. the clazy findings: 8 non-POD globals, 2 C-linkage functions returning C++ types; -Wall -Wextra -Wpedantic
+  -Wshadow; a sanitizer build) -> 4.5 new Lua API + Glass.qml/Styles.qml -> 4.6 after numbers + line count. Every step:
+  pixel compare against the current build in the glass harness (.local-dev/phase1/1F/run.sh; small shapes:
+  .local-dev/glass-small/run.sh), nested Hyprland only (started THROUGH the host, never from the terminal). The 1F
+  try/catch render guard goes with the no-exception design (4.4). The user runs Default = glass (blur 1.1, refraction
+  90, opacity 28): their look must stay pixel-identical unless a change is agreed. Live swap on sync: setup loads a
+  new build only when the running Hyprland's tag+abiHash match the headers (else at the next login).
 - **Phase 5, view refactors**: one lane per area (bar, dock, notifications, search/wallpaper, settings, desktop,
   greeter), two at a time, each following the CONVENTIONS checklist; pixel compare where nothing should change.
+  Carried over from Phase 3: WallpaperPage finds its Flickable by walking up parents (pass it in, 5.5); Launch should
+  use the Settings terminal (GLib can't open terminal apps like micro without a terminal it knows; 5.6 or small task);
+  Paths.desktop() unused; desktop delegates from model roles (5.6).
 - **Phase 6, close-out**: measure every scenario again, setup twice, update AGENTS.md / OBLIO-CORE.md / DESKTOP.md.
 
 ## 8. Lessons that cost something
@@ -150,3 +161,12 @@ Order and the tasks are in AUDIT.md section 3. Notes for each:
 - Merges of an automatically named branch carried the tool's name into a merge message: check messages before pushing.
 - `hyprctl configerrors` is cleared by every Lua dispatch: the screenshot is the real check.
 - Battery: check it before long runs and syncs.
+- CI failed for a day after 3.1 (a new build dependency missing in the core job) and nobody looked: check
+  `gh run list` after every push; new core dependencies go into desktop.yml in the same commit, tested under `env -i`.
+- A test reached the host's session bus and opened a Files window: test environments are set BEFORE
+  QGuiApplication exists (desktop/core/tests/TestEnv.h); private buses for every D-Bus test.
+- Usage limits stopped lanes mid-work twice: lanes commit every step; the coordinator backs up uncommitted work
+  (.local-dev/phaseN/wip/) before resuming a lane.
+- Two lanes both appended to the end of MEASUREMENTS.md: the merge conflicted (keep both sections; harmless).
+- Lanes may not touch real hardware state (brightness, Wi-Fi): the coordinator makes ONE live check after the sync
+  and restores the exact value (brightness: busctl logind SetBrightness RAW, AGENTS.md).

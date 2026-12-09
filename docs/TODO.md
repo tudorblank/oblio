@@ -18,10 +18,11 @@
       nautilus`) onto the desktop; Zen running under X11; real multi-monitor (tested only with
       virtual screens); a real hand's drags (tested with a virtual pointer)
 - [ ] Desktop icons: progress for big copies and moves (files just appear when done)
-- [ ] oblio-core (next): measure first (desktop icons on/off: frame times, CPU), then a C++ QML
-      module (built by setup, like the glass plugin) for the shell's services that do I/O (desktop
-      files first, then network, notification history): native GIO and D-Bus instead of helper
-      processes, off the main thread, models for QML
+- [x] oblio-core: the shell's C++ module (built by setup), desktop files, network, notification
+      history and brightness native (GIO, D-Bus, udev, logind), off the main thread; the shell runs
+      with no helper processes (restructure Phase 3, 2026-12-09)
+- [ ] The desktop restructure (docs/AUDIT.md): Phase 4 slim oblio-glass (next), Phase 5 view
+      refactors, Phase 6 close-out
 - [ ] Desktop icons, Windows/KDE-style grid: check that Settings > Desktop > Placement "Grid" (already
       there: icons snap to cells, glide into the cell nearest the drop) matches the classic desktop;
       refine what's missing
@@ -33,11 +34,12 @@
 - [x] Search (SUPER+R): Oblio's own app search in the shell, replacing rofi
 - [ ] Search: more than apps (files, settings pages, calculations, commands)
 - [ ] A calendar app that syncs with the bar's clock widget (its calendar popup)
-- [ ] Wi-Fi passwords reach iwctl as an argument (visible to the user's own processes for a moment);
-      an iwd agent over D-Bus would avoid that
+- [x] Wi-Fi passwords no longer reach iwctl as an argument: oblio-core answers iwd as its agent
+- [ ] Wi-Fi: more than one Wi-Fi device, hidden networks, enterprise (802.1X) networks (only a message now)
 - [ ] Media widget: scrolling title, waveform style (needs cava or a PipeWire capture)
 - [ ] Tray menus in Oblio's own popover (they use Qt's menu now, outside the menu keybind mode)
-- [ ] On-screen display for volume and brightness keys
+- [ ] On-screen display for volume and brightness keys (brightness keys reach the shell as global
+      shortcuts since 2026-12-09)
 - [ ] Later bar widgets (need more of the system first): keyboard layout, quick toggles (caffeine,
       night light), system monitor, weather, clipboard, screenshot and color picker (with more
       desktop packages), privacy indicators, devices. No control center.
@@ -100,7 +102,8 @@
       repeat past the screen); Hyprland's blur follows Default as the fallback, matched by measurement
 - [ ] Glass optics of our own (GLASS.md section 6): squircle Snell bezel, clamped travel, tint as
       absorption, rim in the backdrop's colour, colour fringing only in motion
-- [ ] Glass: rebuild automatically after a Hyprland update (today: run desktop/setup)
+- [x] Glass, oblio-core and Quickshell rebuilt automatically after an update (`oblio-update`; a plain
+      pacman -Syu warns that Quickshell needs a rebuild)
 - [x] Theme: light/dark, accent, fonts (SF Pro, JetBrains Mono) for the shell, GTK 3/4, Qt, browsers,
       icons (WhiteSur), terminal, Hyprland
 - [x] Files (Nautilus) as the file manager, in Oblio's GTK theme; Thunar and oblio-gtk-module removed

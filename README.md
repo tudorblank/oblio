@@ -97,7 +97,7 @@ What it provides:
 | | Packages |
 |---|---|
 | Compositor | `hyprland` with Oblio's config (Lua modules in `~/.config/hypr/modules/`) |
-| Shell | `quickshell` running Oblio's bar, dock, desktop icons, settings panel, search and notifications |
+| Shell | `quickshell` running Oblio's bar, dock, desktop icons, settings panel, search and notifications, with oblio-core (the shell's C++ part: files, network, notification history, brightness; setup builds it with `cmake` `ninja`) |
 | Login screen | `greetd` with Oblio's greeter (your lock screen wallpaper and accent, session picker, remembers your choice) |
 | Apps | `alacritty` (terminal), `nautilus` (files: extracts and compresses by itself, with `ffmpegthumbnailer` for video thumbnails and `gvfs` for trash, phones and network shares), `zen-browser-bin` (browser); finding and opening apps is the shell's own Search |
 | Desktop plumbing | `hyprpolkitagent` (password prompts), `xdg-desktop-portal-hyprland` (screen sharing), `xdg-desktop-portal-gtk` (file pickers), `xdg-utils` (opening links and files), `fuse2` (AppImages), `qt6-wayland`, `qt6-imageformats` (WebP wallpapers), `xorg-xhost` |
@@ -155,8 +155,8 @@ and Dock, set them up the same way:
   it).
 - Where: any edge for either; the edge the other one uses is greyed out.
 
-The bar's widgets sit in three sections (left, center, right; top, middle, bottom on a side bar);
-Settings > Bar adds them, drags them around and sets their options: workspaces, current app (icon,
+The bar's widgets sit in islands (as many as you like, spread along the bar; one surface or each
+island its own); Settings > Bar adds them, drags them around and sets their options: workspaces, current app (icon,
 title), clock (any Qt date format, in a language of your choice; calendar), media player (art,
 seeking, controls), system tray, volume (speaker, microphone, and every app playing sound),
 brightness, battery (time left, power profile), network (cable and Wi-Fi through iwd: pick a
@@ -261,7 +261,9 @@ oblio-update
 
 updates everything: Arch and CachyOS packages, Oblio's own packages (from Oblio's signed package
 repository, `[oblio]`), and the desktop when it's installed: it lists the changes since your version
-and asks first. `desktop/setup` records which commit the desktop came from in
+and asks first. It also rebuilds what has to match the system: Quickshell after a Qt update, the
+glass plugin after a Hyprland update, oblio-core after either (a plain `pacman -Syu` warns when
+Quickshell needs it). `desktop/setup` records which commit the desktop came from in
 `~/.local/state/oblio-desktop/version`.
 
 Installs from before the repository existed have neither the repository nor its key yet. Once, with
@@ -298,6 +300,7 @@ base/         what an installed Oblio is made of
   packages/     Oblio's own packages: oblio-keyring, oblio-hooks, oblio-settings
 desktop/      the Oblio desktop
   glass/        oblio-glass, the Hyprland plugin that draws blur and glass (setup builds it)
+  core/         oblio-core, the shell's C++ module (setup builds it; tests in core/tests)
   setup         installs it (packages, files, login screen)
   config/       Hyprland's, Alacritty's and fastfetch's config, lands in ~/.config
   oblio-shell/  Oblio's shell (bar, dock, settings, search, notifications), lands in ~/.config/oblio-shell
@@ -305,9 +308,12 @@ desktop/      the Oblio desktop
 tools/        installing and tooling
   installer/    oblio-install (the step-by-step installer), engine.sh (install steps), oblio-repos (CPU detection)
   build-packages (also signs, for the [oblio] repository; `base` builds only the base ones),
-  package-version, oblio-vm (test VM)
+  package-version, oblio-vm (test VM), lint/ (the lint gate), core-check (oblio-core tests, sanitizers)
 iso/          the Oblio ISO: build-iso, and what it adds on top of Arch's live ISO
-.github/      workflows/packages.yml: builds, signs and publishes Oblio's packages
+.github/      workflows/packages.yml: builds, signs and publishes Oblio's packages; desktop.yml: builds and
+                tests oblio-core, then signs and publishes the desktop (release `desktop`, used by oblio-desktop)
+docs/         working notes: the plan (TODO.md), the restructure (AUDIT.md, RESTRUCTURE.md), conventions,
+                measurements, design notes
 ```
 
 Oblio's packages: every push that changes `base/packages/` or `desktop/packages/` makes GitHub Actions build them

@@ -1,4 +1,7 @@
-# oblio-core: plan
+# oblio-core
+
+Status (2026-12-09): built and live (AUDIT Phase 3 closed): UserInfo, desktop files, network, notification store,
+backlight. The plan below is kept for the record; the sections from "How it's built" on describe what exists.
 
 In docs/ with DESKTOP.md and GLASS.md. Read it, AGENTS.md and TODO.md before
 starting. The user decided on 2026-12-02: keep QML as the view, give the shell a C++ "backend" as a QML
@@ -53,12 +56,12 @@ Desktop numbers from Phase 0 (DESKTOP.md): idle 0 %, hover 4.7 % CPU, frames 3.3
      copies: that's the TODO item "progress for big copies"); the launcher (.desktop) reader.
    - stays in QML: layout(), placement, selection, carry/drag, menus. Those are the shell's design and
      already cheap; move them only if a measurement says so.
-2. **Network** (services/Network.qml): today busctl/networkctl JSON polls + iwctl actions. Core: iwd and
+2. **Network** — **done in 3.2** (desktop/core/network: Connectivity, NetworkModel). Was: busctl/networkctl JSON polls + iwctl actions. Core: iwd and
    networkd over D-Bus (QtDBus) with signals instead of polling; an iwd agent for passwords (fixes the
    TODO item: Wi-Fi passwords reach iwctl as an argument).
-3. **Notification history** (services/Notifications.qml): JSON file written from JS; core: load/save off
-   the main thread.
-4. Small ones, only if they show up in measurements: font lists (fc-list), Displays
+3. **Notification history** — **done in 3.3** (NotificationStore; no model: see its section). Was: JSON file written
+   from JS; core: load/save off the main thread.
+4. Small ones, only if they show up in measurements: font lists (fc-list: dropped, no measured cost), Displays
    (hyprctl monitors), Brightness (brightnessctl: done in 3.4). User (getent) moved in 3.0 as the proof of the whole chain
    (UserInfo), not for speed.
 

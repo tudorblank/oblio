@@ -1,7 +1,8 @@
 # Oblio desktop measurements
 
 Baseline numbers for the restructure (docs/AUDIT.md task 0.2, also oblio-core step 0). Every later change made for
-performance is measured again with the same scenario and compared with the numbers here.
+performance is measured again with the same scenario and compared with the numbers here. Since Phase 0: "Before
+Phase 3" and each task's "After 3.x" section; Phase 4 adds "Before/After Phase 4" (glass); Phase 6 re-measures all.
 
 ## Machine and method
 

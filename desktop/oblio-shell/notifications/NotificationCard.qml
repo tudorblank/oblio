@@ -7,7 +7,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell.Widgets
-import Quickshell.Services.Notifications
 import qs.services
 import qs.controls
 import qs.surfaces
@@ -23,8 +22,8 @@ Card {
     property bool compact: false        // in the list: fewer lines
     property real remaining: -1         // -1: no countdown
     readonly property bool hovered: hover.hovered
-    // var: a JS array of the app's NotificationActions
-    readonly property var buttons: Notifications.live[card.entry.key] ? Notifications.actions(card.entry.key) : []
+    // its buttons, as text: it changes only when they do, not whenever a notification comes or goes
+    readonly property string buttons: JSON.stringify(Notifications.actions(card.entry.key))
     // the body's markup without pictures (they'd be fetched) and with links only to the web or mail
     function link(url: string): bool { return /^(https?:|mailto:)/i.test(url.trim()) }
     // text: var, the body may be missing
@@ -38,7 +37,7 @@ Card {
     signal closed()
     signal seen()
 
-    width: parent ? parent.width : 360
+    required width
     height: content.implicitHeight + 24
     // in the bell's list it's a card inside a popover, 8 px from its edge; on its own (a toast) it's
     // a menu, in the menus' style
@@ -46,6 +45,10 @@ Card {
     color: compact ? Theme.card : look.fill
     border.width: compact || entry.critical ? 1 : look.lineWidth
     border.color: entry.critical ? Theme.tint(Theme.danger, 0.6) : compact ? Theme.hairline : look.line
+
+    // "5 min ago" stays right while it's on screen
+    Component.onCompleted: Notifications.need(card, true)
+    Component.onDestruction: Notifications.need(card, false)
 
     HoverHandler { id: hover }
     MouseArea {
@@ -149,16 +152,16 @@ Card {
 
         // its actions
         Row {
-            visible: card.buttons.length > 0
+            visible: card.buttons !== "[]"
             spacing: 6
             topPadding: 2
             Repeater {
-                model: card.buttons
+                model: JSON.parse(card.buttons)
                 Button {
                     id: action
-                    required property NotificationAction modelData
-                    text: action.modelData?.text ?? ""
-                    onClicked: Notifications.invoke(card.entry.key, action.modelData.identifier)
+                    required property var modelData   // var: { id, text } (Notifications.actions)
+                    text: action.modelData.text
+                    onClicked: Notifications.invoke(card.entry.key, action.modelData.id)
                 }
             }
         }

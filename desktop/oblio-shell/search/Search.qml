@@ -15,7 +15,7 @@ Scope {
     id: root
 
     readonly property bool shown: overlay.shown
-    property string query: ""
+    readonly property alias query: field.text
     property int selected: 0
     readonly property bool typing: root.query !== ""
     // the pointer picks a row only once it moves: a list appearing under a resting pointer
@@ -35,7 +35,6 @@ Scope {
 
     function opt(key: string): var { return Parts.option("search", key) }
     function open(): void {
-        root.query = ""
         field.text = ""
         overlay.open(null)
     }
@@ -111,7 +110,6 @@ Scope {
                 selectedTextColor: Theme.accentFg
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.textLarge
-                onTextChanged: root.query = field.text
 
                 Keys.onEscapePressed: root.close()
                 Keys.onReturnPressed: root.launch(results.values[root.selected])

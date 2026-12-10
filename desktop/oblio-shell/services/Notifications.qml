@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Oblio's notification server. Each new notification is an entry: shown as a card for a while
-// (notifications/Toasts.qml) unless Do Not Disturb is on (critical ones still are), and kept in the
-// history the bar's bell lists, saved in the shell's state folder so it outlasts restarts, until
-// removed there (oblio-core NotificationStore writes the file: off the GUI thread, a broken one is moved
-// aside, never written over). Transient ones (notices like the floating mode's) are only cards.
+// (notifications/Toasts.qml; clocks: the time each has left) unless Do Not Disturb is on (critical
+// ones still are), and kept in the history the bar's bell lists, saved in the shell's state folder so
+// it outlasts restarts, until removed there (oblio-core NotificationStore writes the file: off the GUI
+// thread, a broken one is moved aside, never written over). Transient ones (notices like the floating
+// mode's) are only cards.
 // An entry: key, app, icon, summary, body, image, time (ms), critical, transient. While the app
 // keeps its notification, live[key] is it: its actions work. The shell's own notices (battery,
 // desktop errors) come through post(): an entry at once, no D-Bus round trip, no actions.
@@ -51,13 +52,73 @@ Singleton {
         memory.links = JSON.stringify(l)
     }
     onLiveChanged: remember()
-    onToastsChanged: remember()
+    onToastsChanged: { remember(); trim() }
     onHistoryChanged: remember()
 
-    // ticks while anything is listed, so "5 min ago" moves on
+    // moves "5 min ago" on, only while a card is on screen (each one needs it: NotificationCard)
     property real now: Date.now()
     readonly property int tick: 30000            // "N min ago" is in minutes: twice a minute is enough
-    Timer { running: root.history.length > 0; interval: root.tick; repeat: true; onTriggered: root.now = Date.now() }
+    Demand { id: cards; onActiveChanged: if (cards.active) root.now = Date.now() }
+    function need(who: QtObject, on: bool): void { cards.need(who, on) }
+    Timer { running: cards.active; interval: root.tick; repeat: true; onTriggered: root.now = Date.now() }
+
+    // how long each card has left, by key: { total, left (ms, when it last started or stopped), since
+    // (the watch's time then; -1 while it stands still: the pointer is on it) }. A critical one has
+    // none (it stays until closed), nor one on its way out
+    property var clocks: ({})                    // var: a map, replaced on every change
+    property string pointed: ""                   // the card the pointer is on
+    ElapsedTimer { id: watch }                   // the date can be set while a card counts
+    function setClock(key: string, total: real, left: real): void {
+        clocks = Object.assign({}, clocks, { [key]: { total, left, since: pointed === key ? -1 : watch.elapsedMs() } })
+        schedule()
+    }
+    // c: a clocks entry (var: a plain object)
+    function leftOf(c: var): real { return c.since < 0 ? c.left : Math.max(0, c.left - (watch.elapsedMs() - c.since)) }
+    // the pointer is on a card (it stands still meanwhile), or left it
+    function hold(key: string, on: bool): void {
+        if (on === (pointed === key)) return
+        const before = pointed
+        pointed = on ? key : ""
+        for (const k of new Set([before, key])) if (clocks[k]) setClock(k, clocks[k].total, leftOf(clocks[k]))
+    }
+    // cards on their way out, folding (Toasts says when they have: folded()): key -> why. Until then they
+    // and their notifications are still here: one its app replaces meanwhile opens again
+    property var leaving: ({})                   // var: a map, replaced on every change
+    function leave(key: string, reason: string): void {
+        leaving = Object.assign({}, leaving, { [key]: reason })
+        trim()
+    }
+    function folded(key: string): void { if (key in leaving) hideToast(key, leaving[key]) }
+    // one its app closed, or clicked to run its action, is gone at once (true: it folds like the others)
+    readonly property bool foldAll: false
+    function drop(key: string): void { if (foldAll) leave(key, "dismissed"); else hideToast(key, "dismissed") }
+    // only the cards shown have a clock or are leaving
+    function trim(): void {
+        const going = {}, kept = {}
+        for (const e of toasts) {
+            if (e.key in leaving) going[e.key] = leaving[e.key]
+            else if (clocks[e.key] && !e.critical) kept[e.key] = clocks[e.key]
+        }
+        leaving = going
+        clocks = kept
+        if (!toasts.some(e => e.key === pointed)) pointed = ""
+        schedule()
+    }
+    // one timer, for the next one to run out
+    function schedule(): void {
+        const running = Object.values(clocks).filter(c => c.since >= 0).map(c => leftOf(c))
+        expiry.stop()
+        if (!running.length) return
+        expiry.interval = Math.ceil(Math.min(...running))
+        expiry.start()
+    }
+    Timer {
+        id: expiry
+        onTriggered: {
+            for (const k of Object.keys(root.clocks).filter(k => root.leftOf(root.clocks[k]) === 0)) root.leave(k, "expired")
+            root.schedule()
+        }
+    }
 
     // how long an entry's card stays
     function timeout(e: var): int {
@@ -101,11 +162,13 @@ Singleton {
         const a = live[key]?.actions.find(a => a.identifier === id)
         if (!a) return false
         a.invoke()
-        hideToast(key, "dismissed")
+        drop(key)
         return true
     }
-    // var: a JS array of the live notification's NotificationActions
-    function actions(key: string): var { return (live[key]?.actions ?? []).filter(a => a.identifier !== "default") }
+    // var: the buttons of a live one, [{ id, text }]
+    function actions(key: string): var {
+        return (live[key]?.actions ?? []).filter(a => a.identifier !== "default").map(a => ({ id: a.identifier, text: a.text }))
+    }
     function ago(e: var): string { return Format.ago(e.time, now) }
     // the app's icon: what it sent, or its desktop entry's (by id, or found by the app's name)
     function icon(e: var): string { return Apps.icon(e.icon) }
@@ -127,15 +190,19 @@ Singleton {
     // newest first in the history; pictures the app sent as data don't outlast the shell: files only
     function record(e: var): void {
         load()
-        const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "", rev: undefined })
+        const kept = Object.assign({}, e, { image: /^(\/|file:)/.test(e.image) ? e.image : "" })
         const all = [kept].concat(history.filter(h => h.key !== e.key))
         for (const h of all.slice(keep)) live[h.key]?.expire()
         history = all.slice(0, keep)
         save()
     }
-    function show(e: var): void { toasts = [e].concat(toasts.filter(t => t.key !== e.key)) }
-    // an app replaced one: the server changed it in place. Its entry follows, newest again; its card shows the new
-    // text with a fresh countdown (rev)
+    // a new card on top, or one's new text in its place; its time starts over
+    function show(e: var): void {
+        delete leaving[e.key]
+        toasts = toasts.some(t => t.key === e.key) ? toasts.map(t => t.key === e.key ? e : t) : [e].concat(toasts)
+        if (!e.critical) setClock(e.key, timeout(e), timeout(e))
+    }
+    // an app replaced one: the server changed it in place. Its entry follows, newest again, and so does its card
     property var updated: []   // var: a JS array the next applyUpdates() takes
     function changed(n: Notification): void {
         if (!updated.includes(n)) updated.push(n)
@@ -147,13 +214,10 @@ Singleton {
         for (const n of list) {
             const key = Object.keys(live).find(k => live[k] === n)
             if (key === undefined || !n.tracked) continue
-            const old = toasts.find(t => t.key === key)
             const e = entry(n, key, Date.now())
-            e.rev = (old?.rev ?? 0) + 1
             now = e.time
             if (!e.transient) record(e)
-            if (old) toasts = toasts.map(t => t.key === key ? e : t)
-            else if (!dnd || e.critical) show(e)
+            if (!dnd || e.critical || toasts.some(t => t.key === key)) show(e)
             else if (!needed(n)) n.expire()
         }
     }
@@ -233,8 +297,7 @@ Singleton {
             const l = {}
             for (const k in root.live) if (root.live[k]?.tracked) l[k] = root.live[k]
             root.live = l
-            const kept = root.toasts.filter(e => l[e.key] !== undefined)
-            if (kept.length !== root.toasts.length) root.toasts = kept
+            for (const e of root.toasts.filter(e => l[e.key] === undefined)) root.drop(e.key)
         }
     }
 

@@ -43,10 +43,11 @@ EdgePanel {
 
     // the islands with something to show, in order, and the room along the bar they go in: as long as
     // the bar is now, so they move with it while it grows
-    property list<BarLane> allLanes: []
+    // var: JS arrays of BarLane (a typed list of the shell's own types refuses them after a shell reload)
+    property var allLanes: []
     function addLane(lane: BarLane): void { root.allLanes = root.allLanes.concat([lane]) }
     function removeLane(lane: BarLane): void { root.allLanes = root.allLanes.filter(l => l !== lane) }
-    readonly property list<BarLane> lanes: root.allLanes.filter(l => l.shows).sort((a, b) => a.order - b.order)
+    readonly property var lanes: root.allLanes.filter(l => l.shows).sort((a, b) => a.order - b.order)
     readonly property real span: root.vertical ? root.contentItem.height : root.contentItem.width
     // Where each of them starts, before any stretching: island i of n sits i/(n-1) of the way along the
     // free travel, so the first at the start, the last at the end and the ones between spread evenly

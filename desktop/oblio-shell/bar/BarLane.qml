@@ -22,8 +22,8 @@ Item {
     readonly property bool boxed: root.bar.split && !root.scattered
     readonly property real pad: root.boxed ? root.bar.m.gap : 0
 
-    // its slots, in no order
-    property list<BarSlot> slots: []
+    // its slots, in no order (var: a JS array of BarSlot; a typed list refuses them after a shell reload)
+    property var slots: []
     function add(slot: BarSlot): void { root.slots = root.slots.concat([slot]) }
     function remove(slot: BarSlot): void { root.slots = root.slots.filter(s => s !== slot) }
     readonly property int shownCount: root.slots.filter(s => s.natural > 0).length

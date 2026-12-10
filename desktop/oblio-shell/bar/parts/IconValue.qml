@@ -4,8 +4,9 @@
 import QtQuick
 import qs.services
 import qs.controls
+import qs.bar
 
-Grid {
+BarFlow {
     id: iv
 
     required property BarWidget widget
@@ -15,13 +16,10 @@ Grid {
     property color color: Theme.text
 
     anchors.centerIn: parent
-    rows: iv.widget.vertical ? -1 : 1
-    columns: iv.widget.vertical ? 1 : -1
-    flow: iv.widget.vertical ? Grid.TopToBottom : Grid.LeftToRight
+    vertical: iv.widget.vertical
     spacing: iv.widget.vertical ? 0 : iv.widget.m.gap
     horizontalItemAlignment: Grid.AlignHCenter
     verticalItemAlignment: Grid.AlignVCenter
-    readonly property real length: iv.widget.vertical ? iv.implicitHeight : iv.implicitWidth
 
     Glyph {
         text: iv.icon

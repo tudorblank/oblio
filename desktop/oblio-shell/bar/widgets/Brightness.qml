@@ -6,6 +6,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.services
 import qs.bar
+import qs.bar.parts
+import qs.bar.popups
 
 BarWidget {
     id: w
@@ -26,12 +28,6 @@ BarWidget {
 
     Component {
         id: panel
-        PopupSlider {
-            icon: w.glyph(Brightness.percent)
-            title: "Brightness"
-            detail: "Built-in screen"
-            value: Brightness.percent
-            onMoved: v => Brightness.setPercent(Math.round(v))
-        }
+        BrightnessPopup { glyph: w.glyph(Brightness.percent) }
     }
 }

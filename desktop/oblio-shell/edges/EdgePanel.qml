@@ -7,10 +7,10 @@
 //   shape       floating, attached or full, and roundness (Surface.qml)
 //   showing     always | autohide (the edge brings it back) | smart (hides while a window
 //               reaches into it), sliding off the edge
-// Its settings are Settings.opts.<prefix><Name> (Edge, Shape, Roundness, Length, LengthPercent,
-// Mode, Size); its look is the style of the shell part named by its prefix (services/Styles.qml),
-// whose rule for the layer "oblio-<prefix>" blurs behind it. The content goes inside as children,
-// laid out in contentItem, and says how long it is along the edge (contentLength) for the "fit" length.
+// Its settings are Settings.opts.<prefix><Name> (EdgeConfig.qml); its look is the style of the
+// shell part named by its prefix (services/Styles.qml), whose rule for the layer "oblio-<prefix>"
+// blurs behind it. The content goes inside as children, laid out in contentItem, and says how long
+// it is along the edge (contentLength) for the "fit" length. Hidden, none of it is drawn.
 //
 // Two layer surfaces: the panel itself, which ignores reserved space so it sits exactly at the
 // screen's edge, and an invisible 1x1 one that only reserves the space.
@@ -21,7 +21,6 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.services
-import qs.surfaces
 
 Scope {
     id: root
@@ -37,33 +36,22 @@ Scope {
     default property alias content: contentArea.data
     readonly property Item contentItem: contentArea
 
-    // Settings.opts keys by prefix: <prefix>Edge, <prefix>Shape...
-    readonly property QtObject o: Settings.opts
-    readonly property string edge: root.o[root.prefix + "Edge"]
-    readonly property string shape: root.o[root.prefix + "Shape"]
-    readonly property string mode: root.o[root.prefix + "Mode"]
-    readonly property int thickness: root.o[root.prefix + "Size"]
+    readonly property EdgeConfig config: EdgeConfig { prefix: root.prefix }
+    readonly property string edge: root.config.edge
+    readonly property string shape: root.config.shape
+    readonly property string mode: root.config.mode
+    readonly property int thickness: root.config.size
     readonly property bool vertical: root.edge === "left" || root.edge === "right"
     readonly property bool floating: root.shape === "floating"
-    readonly property var look: Styles.look(root.prefix)   // var: { tint, fill, line, lineWidth }
 
     // a floating island keeps this far from the screen's edges
     readonly property int gap: root.floating ? 8 : 0
     readonly property int extent: root.gap + root.thickness
     readonly property int reserved: root.mode === "always" && !root.empty ? root.extent : 0
     // roundness: 0 square .. 100 fully round ends
-    function rounded(thick: real): real { return Theme.rounded(root.o[root.prefix + "Roundness"], thick) }
+    function rounded(thick: real): real { return Theme.rounded(root.config.roundness, thick) }
     readonly property real radius: root.shape === "full" ? 0 : root.rounded(root.thickness)
     readonly property real fillet: root.shape === "attached" ? root.radius : 0
-    // its glass (GlassShape): rounded all round floating, square full, attached only away from the edge
-    // (var: a radius or [tl, tr, br, bl])
-    readonly property var glassRadii: {
-        const edge = root.edge
-        if (root.shape === "floating") return root.radius
-        if (root.shape === "full") return 0
-        const r = root.radius
-        return edge === "bottom" ? [r, r, 0, 0] : edge === "top" ? [0, 0, r, r] : edge === "left" ? [0, r, r, 0] : [r, 0, 0, r]
-    }
 
     // along the edge: side panels fit between the top and bottom ones
     // (screen is null for a moment while a monitor goes away)
@@ -77,7 +65,7 @@ Scope {
         if (root.shape === "full") return root.available
         const room = root.available - 2 * (root.gap + root.fillet)
         const fit = Math.min(root.fitLength, room)
-        const wanted = root.o[root.prefix + "Length"] === "fixed" ? fit + (room - fit) * root.o[root.prefix + "LengthPercent"] / 100 : fit
+        const wanted = root.config.length === "fixed" ? fit + (room - fit) * root.config.lengthPercent / 100 : fit
         return Math.max(root.thickness, wanted)
     }
     readonly property real start: root.startInset + (root.available - root.length) / 2
@@ -85,28 +73,17 @@ Scope {
     property bool hovering: false
     readonly property HyprlandMonitor monitor: Hyprland.monitorFor(root.screen)
     // smart: is a window on this screen's workspace reaching into the panel's band?
-    readonly property bool covered: {
-        const s = root.screen, m = root.monitor, ex = root.extent
-        if (root.mode !== "smart" || !m || !m.activeWorkspace) return false
-        let x0, y0, x1, y1
-        if (root.vertical) {
-            y0 = s.y + root.start; y1 = y0 + root.length
-            x0 = root.edge === "left" ? s.x : s.x + s.width - ex; x1 = x0 + ex
-        } else {
-            x0 = s.x + root.start; x1 = x0 + root.length
-            y0 = root.edge === "top" ? s.y : s.y + s.height - ex; y1 = y0 + ex
-        }
-        for (const t of Hyprland.toplevels.values) {
-            if (t.workspace !== m.activeWorkspace) continue
-            const w = t.lastIpcObject
-            if (!w || !w.at || !w.size) continue
-            if (w.at[0] < x1 && w.at[0] + w.size[0] > x0 && w.at[1] < y1 && w.at[1] + w.size[1] > y0) return true
-        }
-        return false
+    readonly property bool watching: root.mode === "smart" && !root.empty
+    readonly property int workspace: root.monitor?.activeWorkspace?.id ?? 0   // 0: none
+    readonly property rect band: {
+        const s = root.screen
+        const x = s?.x ?? 0, y = s?.y ?? 0, w = s?.width ?? 0, h = s?.height ?? 0
+        if (root.vertical) return Qt.rect(root.edge === "left" ? x : x + w - root.extent, y + root.start, root.extent, root.length)
+        return Qt.rect(x + root.start, root.edge === "top" ? y : y + h - root.extent, root.length, root.extent)
     }
+    readonly property bool covered: root.watching && root.workspace !== 0 && Space.covered(root.workspace, root.band)
     readonly property bool shown: !root.empty && (root.mode === "always" || root.hovering || root.forceShown || (root.mode === "smart" && !root.covered))
 
-    readonly property bool watching: root.mode === "smart" && !root.empty
     Component.onCompleted: {
         Space.add(root)
         Hyprland.refreshToplevels()
@@ -158,7 +135,7 @@ Scope {
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
         WlrLayershell.namespace: "oblio-" + root.prefix
-        mask: Region { item: root.empty ? nothing : root.shown ? band : strip }
+        mask: Region { item: root.empty ? nothing : root.shown ? shownArea : strip }
 
         HoverHandler {
             id: hover
@@ -179,41 +156,33 @@ Scope {
 
         Item { id: nothing }
         // the panel and the gap to the edge, so the pointer resting on the edge keeps it shown
-        Placed { id: band; along: root.start; depth: 0; len: root.length; thick: root.extent }
+        Placed { id: shownArea; along: root.start; depth: 0; len: root.length; thick: root.extent }
         // a thin strip on the edge that brings a hidden panel back
         Placed { id: strip; along: root.start; depth: 0; len: root.length; thick: 3 }
 
         Placed {
             id: body
             along: root.startInset + (root.available - body.len) / 2
-            depth: root.shown ? root.gap : -(root.thickness + 4)
+            depth: root.shown ? root.gap : body.hiddenDepth
+            // just past the screen's edge; there, nothing is drawn
+            readonly property real hiddenDepth: -(root.thickness + 4)
+            visible: root.shown || body.depth > body.hiddenDepth
             len: root.length
             thick: root.thickness
 
             Behavior on depth { NumberAnimation { duration: Theme.ms(240); easing.type: Easing.OutCubic } }
             Behavior on len { NumberAnimation { duration: Theme.ms(220); easing.type: Easing.OutCubic } }
 
-            Surface {
-                visible: root.drawSurface
+            Loader {
                 anchors.fill: parent
-                anchors.leftMargin: root.vertical ? 0 : -root.fillet
-                anchors.rightMargin: root.vertical ? 0 : -root.fillet
-                anchors.topMargin: root.vertical ? -root.fillet : 0
-                anchors.bottomMargin: root.vertical ? -root.fillet : 0
-                edge: root.edge
-                shape: root.shape
-                fill: root.look.fill
-                line: root.look.line
-                lineWidth: root.look.lineWidth
-                radius: root.radius
-                fillet: root.fillet
-            }
-            GlassShape {
-                visible: root.drawSurface
-                anchors.fill: parent
-                namespace: "oblio-" + root.prefix
-                part: root.prefix
-                radius: root.glassRadii
+                active: root.drawSurface
+                sourceComponent: EdgeSurface {
+                    part: root.prefix
+                    edge: root.edge
+                    shape: root.shape
+                    radius: root.radius
+                    fillet: root.fillet
+                }
             }
 
             Item {

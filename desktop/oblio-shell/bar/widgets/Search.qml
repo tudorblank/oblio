@@ -3,6 +3,7 @@
 import QtQuick
 import qs.services
 import qs.bar
+import qs.bar.parts
 
 BarWidget {
     id: w

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Oblio's notification server. Each new notification is an entry: shown as a card for a while
-// (notifications/Toasts.qml; clocks: how long each has left) unless Do Not Disturb is on (critical ones still are), and kept in the
-// history the bar's bell lists, saved in the shell's state folder so it outlasts restarts, until
-// removed there (oblio-core NotificationStore writes the file: off the GUI thread, a broken one is moved
-// aside, never written over). Transient ones (notices like the floating mode's) are only cards.
+// (notifications/Toasts.qml; clocks: the time each has left) unless Do Not Disturb is on (critical
+// ones still are), and kept in the history the bar's bell lists, saved in the shell's state folder so
+// it outlasts restarts, until removed there (oblio-core NotificationStore writes the file: off the GUI
+// thread, a broken one is moved aside, never written over). Transient ones (notices like the floating
+// mode's) are only cards.
 // An entry: key, app, icon, summary, body, image, time (ms), critical, transient. While the app
 // keeps its notification, live[key] is it: its actions work. The shell's own notices (battery,
 // desktop errors) come through post(): an entry at once, no D-Bus round trip, no actions.

@@ -8,12 +8,13 @@ import Quickshell.Widgets
 import Quickshell.Hyprland
 import qs.services
 import qs.bar
+import qs.bar.parts
 
 BarWidget {
     id: w
 
     readonly property HyprlandToplevel window: Windows.active
-    readonly property HyprlandMonitor monitor: w.bar ? Hyprland.monitorFor(w.bar.screen) : null
+    readonly property HyprlandMonitor monitor: w.bar.monitor
     readonly property bool here: w.window !== null && w.window.workspace !== null && w.monitor !== null
                                  && w.window.workspace === w.monitor.activeWorkspace
     readonly property string title: w.here ? w.window.title : ""
@@ -25,9 +26,7 @@ BarWidget {
     interactive: false
     length: !w.here ? 0 : w.vertical ? (w.showIcon ? w.m.icon : 0)
         : Math.min((w.showIcon ? w.m.icon : 0) + (w.showIcon && w.showTitle ? w.m.gap : 0)
-                   + (w.showTitle ? Math.ceil(metrics.advanceWidth) + 1 : 0), w.opt("maxLength"))
-
-    TextMetrics { id: metrics; font: label.font; text: w.title }
+                   + (w.showTitle ? label.fullLength : 0), w.opt("maxLength"))
 
     Row {
         anchors.centerIn: parent
@@ -39,17 +38,13 @@ BarWidget {
             implicitSize: w.m.icon
             source: w.iconSource
         }
-        Text {
+        BarLabel {
             id: label
             visible: w.showTitle
             anchors.verticalCenter: parent.verticalCenter
-            width: w.length - (w.showIcon ? w.m.icon + w.m.gap : 0)
-            textFormat: Text.PlainText
+            maxLength: w.opt("maxLength") - (w.showIcon ? w.m.icon + w.m.gap : 0)
             text: w.title
-            elide: Text.ElideRight
-            color: Theme.text
             opacity: 0.8
-            font.family: Theme.fontUi
             font.pixelSize: w.m.text
         }
     }

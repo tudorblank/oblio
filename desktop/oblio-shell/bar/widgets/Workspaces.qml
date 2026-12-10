@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import Quickshell.Hyprland
 import qs.services
 import qs.bar
@@ -39,13 +38,12 @@ BarWidget {
         spacing: w.numbers ? 0 : w.m.gap
 
         Repeater {
-            // keyed by number, so the pills that stay keep moving when one comes or goes
-            model: ScriptModel { values: Array.from({ length: w.last }, (_, i) => i + 1) }
+            model: w.last
 
             Item {
                 id: ws
-                required property int modelData
-                readonly property int number: ws.modelData
+                required property int index
+                readonly property int number: ws.index + 1
                 readonly property bool current: ws.number === w.active
                 readonly property bool occupied: w.busy.includes(ws.number)
                 // the current one is a longer pill along the bar

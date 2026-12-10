@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One notification entry (services/Notifications.qml): app icon, app and time, summary, body, its
 // picture, and its actions while the app still keeps it. Clicking it runs its default action
-// (without one: seen()); × is closed(). clock (a card on its own, Notifications.clocks) draws how
-// long it has left as a line along its bottom, shrinking to the left.
+// (without one: seen()); × is closed(). remaining (0..1, a card on its own) draws how long it has
+// left as a line along its bottom, shrinking to the left.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -20,7 +20,7 @@ Card {
 
     required property var entry         // var: a notification entry map (services/Notifications.qml)
     property bool compact: false        // in the list: fewer lines
-    property var clock: null            // var: an entry of Notifications.clocks; null: no countdown
+    property real remaining: -1         // -1: no countdown
     property bool leaving: false        // on its way out: its buttons stay as they were
     readonly property bool hovered: hover.hovered
     // its buttons, as text: it changes only when they do, not whenever a notification comes or goes
@@ -170,25 +170,9 @@ Card {
         }
     }
 
-    // the time left, along the bottom inside the corners. The render thread moves it: no code runs
-    // while it shrinks
+    // the time left, along the bottom inside the corners
     Rectangle {
-        id: line
-        readonly property int turn: card.clock?.turn ?? 0
-        onTurnChanged: line.follow()
-        onWidthChanged: line.follow()
-        // from where its clock is now; it stands still while that does, and stays as it is without one
-        // (the card is folding away)
-        function follow(): void {
-            if (!card.clock || line.width <= 0) return
-            const left = Notifications.leftOf(card.clock)
-            shrink.stop()
-            bar.x = -run.x - line.width * (1 - left / card.clock.total)
-            shrink.to = -run.x - line.width
-            shrink.duration = left
-            if (card.clock.since >= 0) shrink.start()
-        }
-        visible: !card.compact && !card.entry.critical
+        visible: card.remaining >= 0
         x: Theme.radius / 2
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 5
@@ -196,32 +180,11 @@ Card {
         height: 3
         radius: height / 2
         color: Theme.hairline
-        // its round start, which the edge that cuts the bar off would square
         Rectangle {
-            visible: bar.x > -run.x - line.width
-            width: line.height
-            height: line.height
-            radius: line.radius
+            width: parent.width * Math.max(0, card.remaining)
+            height: parent.height
+            radius: parent.radius
             color: Theme.accent
-        }
-        Item {
-            id: run
-            x: 2
-            width: line.width - run.x
-            height: line.height
-            clip: true
-            Rectangle {
-                id: bar
-                x: -run.x - line.width          // no time left
-                width: line.width
-                height: line.height
-                radius: line.radius
-                color: Theme.accent
-            }
-            XAnimator {
-                id: shrink
-                target: bar
-            }
         }
     }
 }

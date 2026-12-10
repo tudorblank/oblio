@@ -66,6 +66,14 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "oblio-notifications"
 
+    // the lines on the cards all move at once, under a pixel at a time: moving them at the screen's
+    // rate (165 Hz) took twice the CPU
+    Timer {
+        id: steps
+        interval: 16
+        repeat: true
+        running: Object.values(Notifications.clocks).some(c => c.since >= 0)
+    }
     Column {
         id: list
         width: parent.width
@@ -80,6 +88,15 @@ PanelWindow {
                 id: toast
                 required property var modelData   // var: a notification entry map
                 readonly property string key: toast.modelData.key
+                // how much of its time is left (0..1); as it was while the card folds
+                readonly property var clock: Notifications.clocks[toast.key] ?? null   // var: a map, or null
+                property real part: 1
+                function follow(): void { if (toast.clock) toast.part = Notifications.leftOf(toast.clock) / toast.clock.total }
+                onClockChanged: toast.follow()
+                Connections {
+                    target: steps
+                    function onTriggered(): void { toast.follow() }
+                }
                 readonly property bool leaving: !win.shown(toast.key)
                 function close(): void {
                     const key = toast.key     // a local first: closing it can remove this card
@@ -103,7 +120,7 @@ PanelWindow {
                     id: card
                     width: toast.width
                     entry: toast.modelData
-                    clock: Notifications.clocks[toast.key] ?? null
+                    remaining: toast.modelData.critical ? -1 : toast.part
                     leaving: toast.leaving
                     onHoveredChanged: Notifications.hold(toast.key, card.hovered)
                     onClosed: toast.close()

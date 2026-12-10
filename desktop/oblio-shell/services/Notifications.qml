@@ -62,15 +62,14 @@ Singleton {
     Timer { running: cards.active; interval: root.tick; repeat: true; onTriggered: root.now = Date.now() }
 
     // how long each card has left, by key: { total, left (ms, when it last started or stopped), since
-    // (the watch's time then; -1 while it stands still: the pointer is on it), turn (a new number every
-    // time it starts or stops) }. A critical one has none: it stays until closed
+    // (the watch's time then; -1 while it stands still: the pointer is on it) }. A critical one has
+    // none: it stays until closed
     property var clocks: ({})                    // var: a map, replaced on every change
-    property int turns: 0
     property string pointed: ""                   // the card the pointer is on
     signal expired(key: string)                  // its time ran out: its card goes now
     ElapsedTimer { id: watch }                   // the date can be set while a card counts
     function setClock(key: string, total: real, left: real): void {
-        clocks = Object.assign({}, clocks, { [key]: { total, left, since: pointed === key ? -1 : watch.elapsedMs(), turn: ++turns } })
+        clocks = Object.assign({}, clocks, { [key]: { total, left, since: pointed === key ? -1 : watch.elapsedMs() } })
         schedule()
     }
     // c: a clocks entry (var: a plain object)

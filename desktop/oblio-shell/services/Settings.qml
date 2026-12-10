@@ -55,7 +55,7 @@ Singleton {
         if (adapter[key] === value && !previewed) return ""
         previewed = false
         adapter[key] = value
-        if (key === "barEdge" || key === "dockEdge" || key === "barEnabled") keepEdgesApart(key)
+        keepEdgesApart(key)
         readOnly = false
         queueSave()
         return ""
@@ -84,14 +84,22 @@ Singleton {
         return set(prefix + name, value, preview)
     }
 
-    // the bar and the dock never share an edge: the one that didn't just move goes to a free one
+    // The edge panels never share an edge: the one that was just moved or turned on keeps its edge,
+    // another one on it goes to the first free edge in its own order. One that's off doesn't count.
+    // var: { prefix, enabled (the key that turns it on, "" for always), order }
+    readonly property var edgePanels: [
+        { prefix: "bar", enabled: "barEnabled", order: ["top", "bottom", "left", "right"] },
+        { prefix: "dock", enabled: "", order: ["bottom", "left", "right", "top"] },
+    ]
     function keepEdgesApart(changed: string): void {
-        const o = adapter
-        if (!o.barEnabled || o.barEdge !== o.dockEdge) return
-        const moveDock = changed !== "dockEdge"
-        const order = moveDock ? ["bottom", "left", "right", "top"] : ["top", "bottom", "left", "right"]
-        const free = order.find(e => e !== (moveDock ? o.barEdge : o.dockEdge))
-        o[moveDock ? "dockEdge" : "barEdge"] = free
+        const on = root.edgePanels.filter(p => p.enabled === "" || adapter[p.enabled])
+        const kept = on.find(p => changed === p.prefix + "Edge" || changed === p.enabled)
+        if (!kept) return
+        for (const p of on) {
+            if (p === kept || adapter[p.prefix + "Edge"] !== adapter[kept.prefix + "Edge"]) continue
+            const taken = on.filter(x => x !== p).map(x => adapter[x.prefix + "Edge"])
+            adapter[p.prefix + "Edge"] = p.order.find(e => !taken.includes(e))
+        }
     }
 
     // every key at its default, once, before anything is read

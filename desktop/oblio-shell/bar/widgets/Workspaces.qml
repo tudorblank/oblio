@@ -7,35 +7,32 @@ import QtQuick
 import Quickshell.Hyprland
 import qs.services
 import qs.bar
+import qs.bar.parts
 
 BarWidget {
     id: w
 
-    readonly property HyprlandMonitor monitor: w.bar ? Hyprland.monitorFor(w.bar.screen) : null
+    readonly property HyprlandMonitor monitor: w.bar.monitor
     readonly property int active: w.monitor && w.monitor.activeWorkspace ? w.monitor.activeWorkspace.id : 1
     // this screen's: other monitors' windows don't make a pill look busy here
     // var: a JS array of HyprlandWorkspace
     readonly property var used: Hyprland.workspaces.values.filter(ws => ws.id > 0 && (!w.monitor || ws.monitor === w.monitor))
     readonly property int last: Math.max(w.opt("count"), w.active, ...w.used.map(ws => ws.id))
     readonly property bool numbers: w.opt("style") === "numbers"
-    function windows(id: int): int {
-        const ws = w.used.find(x => x.id === id)
-        return ws ? ws.toplevels.values.length : 0
-    }
+    // var: a JS array of ids
+    readonly property var busy: w.used.filter(ws => ws.toplevels.values.length > 0).map(ws => ws.id)
     // target: a workspace number or a relative one like "m+1"
     function go(target: var): void { Hypr.dsp("focus", { workspace: target }) }
 
     interactive: false
     onScrolled: s => w.go(s > 0 ? "m-1" : "m+1")
-    length: w.vertical ? row.implicitHeight : row.implicitWidth
+    length: row.length
 
     // pills along the bar: a row, or a column on a side bar
-    Grid {
+    BarFlow {
         id: row
         anchors.centerIn: parent
-        rows: w.vertical ? -1 : 1
-        columns: w.vertical ? 1 : -1
-        flow: w.vertical ? Grid.TopToBottom : Grid.LeftToRight
+        vertical: w.vertical
         horizontalItemAlignment: Grid.AlignHCenter
         verticalItemAlignment: Grid.AlignVCenter
         spacing: w.numbers ? 0 : w.m.gap
@@ -48,7 +45,7 @@ BarWidget {
                 required property int index
                 readonly property int number: ws.index + 1
                 readonly property bool current: ws.number === w.active
-                readonly property bool occupied: w.windows(ws.number) > 0
+                readonly property bool occupied: w.busy.includes(ws.number)
                 // the current one is a longer pill along the bar
                 readonly property real along: w.numbers ? w.m.cell : ws.current ? w.m.pill : w.m.dot
                 readonly property real across: w.numbers ? w.m.cell : w.m.dot

@@ -52,16 +52,16 @@ EdgePanel {
     // free travel, so the first at the start, the last at the end and the ones between spread evenly
     // (with three, the middle one centered), moved aside where a neighbour is too long; a lone island
     // in the middle
-    readonly property list<real> starts: {
-        const n = root.lanes.length, gap = root.laneGap
-        const len = [], at = []
-        for (const l of root.lanes) len.push(l.natural)
-        for (let i = 0; i < n; i++) at.push((root.span - len[i]) * (n === 1 ? 0.5 : i / (n - 1)))
+    // var: JS arrays of numbers, worked out every frame while the bar's length moves (typed lists are slower)
+    readonly property var lengths: root.lanes.map(l => l.natural)
+    readonly property var starts: {
+        const len = root.lengths, n = len.length, gap = root.laneGap, span = root.span
+        const at = len.map((l, i) => (span - l) * (n === 1 ? 0.5 : i / (n - 1)))
         for (let i = 1; i < n - 1; i++) at[i] = Math.max(at[i], at[i - 1] + len[i - 1] + gap)
         for (let i = n - 2; i >= 1; i--) at[i] = Math.min(at[i], at[i + 1] - gap - len[i])
         return at
     }
-    contentLength: root.lanes.reduce((n, l) => n + l.natural, 0) + Math.max(0, root.lanes.length - 1) * root.laneGap
+    contentLength: root.lengths.reduce((n, l) => n + l, 0) + Math.max(0, root.lengths.length - 1) * root.laneGap
 
     function openPopup(widget: BarWidget, component: Component, width: real): void {
         popupContent.sourceComponent = component

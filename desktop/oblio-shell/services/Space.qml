@@ -48,7 +48,8 @@ Singleton {
     readonly property int pollMs: 500
     readonly property int eventMs: 60    // after an event, once Hyprland is done with it
     Timer {
-        running: root.watching && root.windows.some(w => root.panels.some(p => p.watching && p.workspace === w.workspace))
+        // asks the window list itself: a window nobody has asked about yet has no place in `windows`
+        running: root.watching && Hyprland.toplevels.values.some(t => root.panels.some(p => p.watching && p.workspace === t.workspace?.id))
         interval: root.pollMs
         repeat: true
         onTriggered: Hyprland.refreshToplevels()

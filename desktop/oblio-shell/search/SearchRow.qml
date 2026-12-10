@@ -15,8 +15,6 @@ Item {
     signal hovered(point at)            // where the pointer is, on the screen
     signal picked()
 
-    height: 56
-
     Image {
         id: icon
         x: 8

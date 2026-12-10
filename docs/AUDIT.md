@@ -572,19 +572,25 @@ code by name). Already done: 5.5's page registry with ids, schema-made pages, ge
 every file Bound and typed (2.5). Not reproduced: DK-M3 (previews re-attach once, 0.4), so only look at it again if
 seen. Smaller than it reads: 5.7's idle drift runs only without a lock picture. Everything else is still open.
 
-- [ ] **5.1 Bar and edges**: BarLane/BarSlot files, lazy islands and surfaces, `visible` false when hidden (explicit
+- [x] **5.1 Bar and edges**: BarLane/BarSlot files, lazy islands and surfaces, `visible` false when hidden (explicit
   animation), placement from the target length, typed EdgeConfig, BarMetrics with `text(percent)`, popups in
   `bar/popups/` with required data, popover closed when its slot dies, capped lists, shared BarFlow/BarCell/BarLabel,
   Workspaces keyed model, one `covered` computation per screen and edge (or a Lua event per 0.1), empty bar handled,
   generic edge-conflict rule. (BAR-M1, BAR-M4, BAR-M5, BAR-M6, BAR-M7, BAR-M10, BAR-M11, BAR-M12, BAR minor, ST-M11)
+  Done 2026-12-10, except, each because the user would see it (asked): BAR-M1's keyed workspace pills (they change the
+  motion when a far workspace closes), the empty bar, clicks through a split bar's gaps. BAR-M6: placement still follows
+  the animated length (the islands move with the bar); no speed gained.
 - [ ] **5.2 Dock**: DockItem with required props and signals, PreviewController with a phase enum, previews capped and
   scrollable, capture only visible tiles and minimized ones once, re-attach only after content was lost, Genie per-frame
   JS hoisted into animations, ClippingRectangle replaced where measured, one shared name label, divider without a Loader
   per slot. (DK-M2, DK-M3, DK-M7, DK-M8, DK-M14, DK-M15, DK-M21, DK-m2..m9, DK-m17..m19)
-- [ ] **5.3 Notifications views**: Toasts as a ListView with one fold for every removal; expiry owned by the service
+- [x] **5.3 Notifications views**: Toasts as a ListView with one fold for every removal; expiry owned by the service
   (`expiresAt`, hold); countdown line on a render-thread animator; required entry + width; `ago()` with dates; the 30 s
   timer only while something is shown. (DK-M6, DK-M16, DK-M17, DK-m10..m13, IO-m6, IO-m7)
-- [ ] **5.4 Search and wallpaper window**: `query` as an alias; one control entry; row height once; A/B wallpaper roles
+  Done 2026-12-10, differently where measured: a Column, not a ListView (delayRemove froze the place of cards folding at
+  once); no animator (an XAnimator saved nothing): 16 ms steps. One fold for every removal waits for the user
+  (Notifications.foldAll). DK-m11 left (the folding card's glass: changing it changes the motion).
+- [x] **5.4 Search and wallpaper window**: `query` as an alias; one control entry; row height once; A/B wallpaper roles
   with a null-safe screen. (DK-m14, DK-m15, DK-m16)
 - [ ] **5.5 Settings UI**: page registry with stable ids (`SettingsPages`), generic draft banner, schema-generated
   pages, the window lazy-loaded on first open, one shared ColorPicker, TargetPicker model only while open, hidden
@@ -4078,3 +4084,17 @@ desktop/glass/
   release 50b4d5a. Checkup: laptop = repo = GitHub (audit.sh: only the stale local [oblio] db and the user's untracked
   PRACTICES-A.md), setup a no-op, no crashes, the shell without child processes. Phase 5 checked against the code and
   split into waves (RESTRUCTURE.md section 7). Next: Phase 5, wave 1.
+- 2026-12-10: **PHASE 5, WAVE 1 done** (5.1 lane 5A, 5.3 + 5.4 lane 5B; merged 029fb7b, synced). Compared with the base:
+  169 bar/dock stills and 44 popups within 2/255 (base against itself: 1/255); bar motion in 13 scenes and toast motion frame
+  by frame: the same. Both lanes together in one nested session: 10 reloads, no leak, no new warnings. Live: shell log clean,
+  a card counted down and folded, settings.json unchanged, second setup run a no-op. Seen on the way: a smart panel
+  that didn't notice windows already there, and typed lists of own types breaking on reload (both 5A's own, fixed).
+  Differences kept: a popup closes with its removed widget; over-long Bluetooth/volume lists scroll; the toast line moves
+  63 times a second instead of 165; cards stay on their screen; a second wallpaper change waits for the fade.
+  Measured (3 cards counting down, plugged in): qs 7.0-7.7 -> 5.6-6.9 %, Hyprland 5.4-5.6 -> 3.4-4.2 %; items in the
+  bar's window 295 -> 175. Bar length changes and reload memory: no difference.
+  Not tested: a real second monitor in use, tray app menus, network rows.
+  Open bugs, all from before Phase 5 (for the user to decide): a shell notice's card (battery, desktop errors) vanishes when
+  an app's notification comes or goes (onValuesChanged drops every key not in `live`); a card its app closes stays up
+  (`tracked` is probably still true then); an app icon that isn't found leaves a 16 px gap; a body cut after 5 lines shows
+  no "…"; the last 8 px jump when a folded card goes; unplugging a card's screen hides it until the next batch.

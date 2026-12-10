@@ -137,7 +137,7 @@ Order and the tasks are in AUDIT.md section 3. Phases 0-4 are closed (Phase 4 on
 - **Phase 4, slim oblio-glass (closed)**: desktop/glass 13,354 -> 4,797 lines, new Lua API, `make test`; GLASS.md 11e,
   numbers in MEASUREMENTS.md "After Phase 4". Harness: .local-dev/phase4/4A/ (session.sh, scenes.sh + cmp.py = pixel
   compares, measure.sh, swap.sh = the live plugin swap replayed nested). The plugin and the shell change together.
-- **Phase 5, view refactors** (NEXT): the same desktop, better built. What is done and open: AUDIT.md Phase 5. Three
+- **Phase 5, view refactors** (wave 1 done 2026-12-10, NEXT: wave 2): the same desktop, better built. What is done and open: AUDIT.md Phase 5. Three
   waves of two lanes; a wave is merged, synced, tried by the user and pushed before the next one starts:
 
   | Wave | Lane | Tasks | Owns (desktop/...) |
@@ -193,3 +193,9 @@ Order and the tasks are in AUDIT.md section 3. Phases 0-4 are closed (Phase 4 on
   moving things are compared frame by frame at the real refresh rate with animations on.
 - A test that shows nothing proves nothing: toasts and previews "passed" because a quoting error kept them from appearing.
   Look at a screenshot of every scene once.
+- A session file kept across a reboot (state.env with a PID) would make `session.sh stop` kill whatever has that number
+  now: delete state.env and pid in the harness copies after every reboot, before resuming a lane.
+- Two lanes, one nested session: a lane held the lock for half an hour while the other could do nothing. About 20 minutes
+  per hold when someone waits.
+- A first lane report is rarely the last: both wave 1 lanes were sent back, and the follow-ups found a real bug and two
+  behaviour changes nobody had agreed to.

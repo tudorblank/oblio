@@ -926,3 +926,19 @@ No plugin (Hyprland's own blur, after): scroll GPU 1159 ms, CPU 114 / 151 ms; wi
 - **Not better:** Hyprland's CPU. Moving things behind glass still costs it about twice what Hyprland's own blur does
   (190 vs 115 ms per 4 s). Where it goes was not measured.
 - **Worse:** Hyprland's memory, by 1 to 1.7 MB (why was not looked into).
+
+## After Phase 5, wave 1 (2026-12-10)
+
+Nested session, plugged in, 165 Hz, glass. Three notification cards counting down; base 8 runs, after 7 runs.
+
+| | Before | After | |
+|---|---|---|---|
+| qs CPU | 7.0-7.7 % | 5.6-6.9 % | about -15 % |
+| qs main thread | 2.2-2.3 % | 2.0-2.5 % | same |
+| Hyprland CPU | 5.4-5.6 % | 3.4-4.2 % | about -30 % |
+| Frames per second | 165 | 63 | the line moves in 16 ms steps |
+
+Two runs earlier that day, power state not noted, gave other absolute numbers (qs 14-15 % before): compare only within one
+table. Also: items in the bar's window 295 -> 175; a hidden bar with a seconds clock, 20 s: main thread 14.8 -> 12.4-13.1 ms.
+No difference: ten bar length changes (308-338 / 311-333 ms), memory over 36 reloads (PSS 356-367 / 361-375 MB), GPU memory
+of the wallpaper (130-136 MB both).

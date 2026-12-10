@@ -168,14 +168,16 @@ desktop/oblio-shell/       Quickshell shell -> ~/.config/oblio-shell, run as `en
 desktop/oblio-shell/bar/    Bar.qml (EdgePanel on any edge). ISLANDS = groups of widgets, any number, in order along the bar:
                            Settings.opts.barWidgets = [{ uid, style: continuous|scattered, widgets: [{ uid, type, ...options }] }]
                            (the old { start, center, end } object still reads as 3 islands; JsonAdapter gives back a
-                           list that is NOT a JS Array: Array.isArray fails, test .length). One Lane (Grid) per island,
-                           Slot = padding + island/hover + widget file, one shared Popover, right-click menu.
-                           Placement (Bar.placement, the one source): island i of n at i/(n-1) of the free travel
+                           list that is NOT a JS Array: Array.isArray fails, test .length). Since 2026-12-10 one file per piece:
+                           BarLane (an island; registers itself with the bar), BarSlot (padding + island/hover + widget
+                           file; closes its popup when it dies), BarMetrics (typed sizes, bar.m), bar/parts/ (IconValue,
+                           BarFlow, BarCell, BarLabel), bar/popups/<Type>Popup.qml, one shared Popover, right-click menu.
+                           Placement (Bar.starts, the one source; follows the bar's ANIMATED length on purpose): island i of n at i/(n-1) of the free travel
                            (first at start, last at end, 3 = middle centered), clamped by neighbours; a lone island
                            centered; only the first and last stretch (spacers with expand) into the room next to them.
                            Fit length packs them. barIslands "bar" (one surface) | "sections" (each island its own;
                            scattered = one per widget). BarWidget.qml (base: `length` along the bar, `vertical`, entry,
-                           opt(), popup, handlesRightClick, activated/scrolled), IconValue.qml, widgets/*.qml one per type.
+                           opt(), popup, activated/scrolled), widgets/*.qml one per type.
                            Catalog + editing in services/BarWidgets.qml (add/move/remove widgets, addIsland/removeIsland/
                            moveIsland/setStyle); settings/bar/BarLayout.qml = editor (island rows: style, move, delete; drag
                            chips between islands; Add island). Tested 1/2/3/4 islands, full/fixed/fit, left edge.
@@ -281,9 +283,12 @@ services/Network.qml        thin wrapper over oblio-core Connectivity (since 202
                            entries via PersistentProperties; history = plain property + FileView.setText, no JsonAdapter,
                            no self-watch; replaced notifications followed through the object's change signals;
                            expire on timeout / never shown, dismiss only on a user close). Toast timeout: app's (min 3 s) or
-                           7 s; Toasts.qml: NumberAnimation on timeLeft IS the timer (paused on hover), drawn by
-                           NotificationCard.remaining as a line shrinking left, then fold (height+opacity) ->
-                           hideToast. Card = entry, never the server object. Tested: countdown, fold, restart keeps
+                           7 s. Since 2026-12-10 the SERVICE owns each card's time: clocks[key] (total, left, since; ElapsedTimer),
+                           one expiry timer, hold(key, on) while hovered; leave(key, why) starts the fold, Toasts reports
+                           folded(key) at its end and only then is the app's notification released (one replaced meanwhile
+                           opens again in its place). Toasts only draws: a Column (a ListView's delayRemove froze the
+                           place of cards folding at once), the line in 16 ms steps (an XAnimator saved nothing), the
+                           cards stay on the screen they came on. `now` ticks only while a card exists (need()). Card = entry, never the server object. Tested: countdown, fold, restart keeps
                            history + unread, open = read, transient not stored.
 Bar scale                  BarWidgets.metrics(thickness) = THE ONLY ratios on the bar (icon square, text, small
                            text, picture, cell, dot, pill, gap, pad, padIsland, inset). Bar.qml `m`, BarWidget `m`;
@@ -297,14 +302,15 @@ services/Menus.qml          open shell menus -> Hyprland submap "oblio-menu" (bi
                            surfaces/Popover.qml = full-screen overlay + card (used by bar widgets, DockMenu).
 desktop/oblio-shell/edges/  the desktop-space engine. EdgePanel.qml (Scope, per screen): settings by prefix
                            (Settings.opts.<prefix>Edge/Shape/Roundness/Length/LengthPercent/Mode/Size; bar and dock
-                           never share an edge: Settings.keepEdgesApart; look = Styles.look(prefix), namespace
+                           never share an edge: Settings.keepEdgesApart over the list Settings.edgePanels; EdgeConfig.qml = the
+                           typed settings; EdgeSurface.qml = Surface + glass, only while drawn; look = Styles.look(prefix), namespace
                            "oblio-<prefix>", ONE panel surface, no Variants),
                            space (reserves gap+thickness; floating gap 8, attached/full 0), placement (side panels
                            between top/bottom ones via services/Space.qml), always/autohide/smart, slide animation,
                            hover strip, mask. TWO layer surfaces: the panel (ExclusionMode.Ignore, so it sits exactly at
                            the screen edge and smart-hide math is exact) + a 1x1 "oblio-space" surface anchored to the
                            edge that only reserves (tested: Hyprland honours a single-edge 1x1 exclusive zone).
-                           Surface.qml: shape only (fill + line given), drawn for the bottom edge and rotated; glass goes here.
+                           Surface.qml: shape only (fill + line given), drawn for the bottom edge and rotated. Smart hide: Space.covered().
                            Content (Dock, Bar) = children in contentItem + contentLength. Tested: gaps equal on all
                            sides (gaps_out + 2 px border), every shape on bar and dock, left/right dock (vertical drag),
                            aspects, autohide, smart. Settings: settings/edges/EdgeSettings.qml shared by BarPage/DockPage,
@@ -615,6 +621,10 @@ docs/OBLIO-CORE.md         oblio-core (the shell's C++ module): design, facts, t
   the injected handler parameter (give handlers formal parameters); `locale` is not a property type; `as` works with a
   file's own inline component; a child holding a property of its parent's type lints clean with `import qs.<own folder>`
   (non-singletons only); qmllint can't see members of `PanelWindow.screen`: add `readonly property ShellScreen x: screen`.
+- A list typed with one of OUR OWN QML types (`property list<BarLane>`) breaks after a shell reload ("Cannot append
+  BarLane to a QML list of BarLane", nulls inside; a fresh start shows nothing): `var` + a comment. list<QtObject> and
+  C++ types are fine. Files loaded by name (bar widgets) can import only `qs.<folder>`s that something reachable from
+  shell.qml imports ("module not installed"). (2026-12-10)
 - An `id` inside a Process/Component that matches a property name of an outer object shadows it: `job = ...` then threw
   "not an lvalue" and desktop paste/copy-into-folder silently did nothing (fixed 2026-12-08 with qualified names).
 - FileView `reload()` without a watch keeps its last written text, and `setText` of the same text writes nothing:
@@ -855,6 +865,7 @@ Audit: .local-dev/audit.sh (after a nosudo setup run) compares machine and repo;
 [oblio] version check reads the local pacman db, which can be stale: compare with `gh release view repo`).
 GTK rule (user agreed): CSS first (apply-theme still appends oblio-shell/theme/<gtk version>/*.css if that folder exists).
 RESTRUCTURE (docs/AUDIT.md, run as docs/RESTRUCTURE.md says): Phases 0-4 closed (Phase 4 = slim oblio-glass, 2026-12-09,
-its flicker fixed the same evening). NEXT: Phase 5 (view refactors: three waves of two lanes, RESTRUCTURE.md section 7),
-Phase 6 (close-out). After that docs/TODO.md (idle/lock
+its flicker fixed the same evening). Phase 5 (view refactors, three waves, RESTRUCTURE.md section 7): wave 1 done
+2026-12-10 (bar, edges, notifications, search, wallpaper window); NEXT: wave 2 (dock + Hyprland leftovers, settings UI),
+wave 3 (desktop icons, greeter), Phase 6 (close-out). After that docs/TODO.md (idle/lock
 (use Wallpaper.lock + the greeter's look), OSD, glass vs KWin on thin bars, reference shot .local-dev/kwin-bbdx-reference.png); rebuild the ISO (keyring, [oblio]).

@@ -30,7 +30,7 @@ platform    Hyprland, files, D-Bus, processes
   one line saying what they show.
 - `pragma ComponentBehavior: Bound` in every QML file that has delegates or inline components.
 - Properties are typed. `property var` only for real JS values (maps, lists of objects) and with a
-  reason. Inputs a component can't work without are `required`.
+  reason; also for lists of the shell's own QML types (a typed one breaks on a shell reload). Inputs a component can't work without are `required`.
 - Functions are typed: `function open(screen: ShellScreen): void`.
 - Qualified access: `root.x`, `item.y`, never a bare name from an outer scope; `function onX()` inside
   `Connections`.
@@ -130,7 +130,9 @@ Everything sent to Hyprland is derived from bindings and sent again on start and
    default). Read options only through `opt(key)`.
 4. `length` = content size along the bar (0 hides it); every size from the bar's metrics.
 5. Outside strings: PlainText, elided.
-6. Popup as a `Component` (loaded on open); `onActivated` / `onScrolled` call service intents only.
+6. Popup in `bar/popups/<Type>Popup.qml` (required data), given as a `Component` (loaded on open); `onActivated` /
+   `onScrolled` call service intents only. Widgets are loaded by name: a new `qs.<folder>` import works only if
+   something reachable from shell.qml imports it too.
 7. Motion through `Anim`/`Theme.ms`; something that comes and goes animates `reveal`.
 8. Test: all four edges; continuous, scattered and one surface; fit, fixed and full; the popup on
    every edge; N reloads with no orphaned processes and holds back at 0.
@@ -138,7 +140,7 @@ Everything sent to Hyprland is derived from bindings and sent again on start and
 ### Add an edge panel
 1. Settings keys `<prefix>Edge/Shape/Roundness/Length/LengthPercent/Mode/Size`.
 2. A Parts entry (namespace `oblio-<prefix>`, floor) so Styles and layer rules pick it up.
-3. Add it to the edge-conflict rule (panels never share an edge).
+3. Add it to `Settings.edgePanels` (panels never share an edge).
 4. Content as children of `EdgePanel` + `contentLength`; its own metrics.
 5. An `EdgeSettings` page with the prefix.
 6. Test every edge, shape, mode (always, autohide, smart) and the gaps.

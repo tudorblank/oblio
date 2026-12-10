@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// New notifications as cards in the corner of the focused screen, on the bar's side (top or
-// bottom). Each one counts down its time (Notifications.timeout) on a line along its bottom, paused
-// while the pointer is on it, then folds away; critical ones stay until closed. The window keeps
-// one size (the screen's side) and takes the pointer only on the cards: a layer resized every
-// frame of a fold is what made closing a card jerky.
+// New notifications as cards in the corner of the screen that had the focus when the first one came,
+// on the bar's side (top or bottom). Each one counts down its time (services/Notifications.qml),
+// standing still while the pointer is on it, then folds away; critical ones stay until closed. The
+// window keeps one size (the screen's side) and takes the pointer only on the cards: a layer
+// resized every frame of a fold is what made closing a card jerky.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -17,8 +17,45 @@ PanelWindow {
     id: win
 
     readonly property bool bottom: Settings.opts.barEnabled && Settings.opts.barEdge === "bottom"
-    screen: Quickshell.screens.find(s => Hyprland.focusedMonitor && s.name === Hyprland.focusedMonitor.name) ?? Quickshell.screens[0]
-    visible: Notifications.toasts.length > 0
+
+    // the cards: what Notifications shows, and after it goes there, the ones still folding away
+    property var rows: []               // var: entries (services/Notifications.qml), newest first
+    // which fold as they go: every one, or only those whose time ran out or that × closed (or a click
+    // with nothing to run). One its app closed, or clicked to run its action, is gone at once
+    readonly property bool foldAll: false
+    property list<string> folds: []
+    function fold(key: string): void { if (!win.folds.includes(key)) win.folds = win.folds.concat([key]) }
+    function folded(key: string): void {
+        win.folds = win.folds.filter(k => k !== key)
+        win.rows = win.rows.filter(e => e.key !== key)
+    }
+    function shown(key: string): bool { return Notifications.toasts.some(e => e.key === key) }
+    function update(): void {
+        const now = Notifications.toasts
+        win.folds = win.folds.filter(k => !win.shown(k))
+        const added = now.filter(e => !win.rows.some(r => r.key === e.key))
+        const kept = win.rows.map(r => now.find(e => e.key === r.key) ?? r)
+        win.rows = added.concat(kept.filter(r => win.foldAll || win.folds.includes(r.key) || win.shown(r.key)))
+    }
+    Connections {
+        target: Notifications
+        function onToastsChanged(): void { win.update() }
+        function onExpired(key: string): void { win.fold(key) }
+    }
+    Component.onCompleted: win.update()
+
+    // they stay on the screen they came on (another if it goes away)
+    property string home: ""
+    function screenNamed(name: string): ShellScreen { return Quickshell.screens.find(s => s.name === name) ?? null }
+    readonly property string focused: Hyprland.focusedMonitor?.name ?? ""
+    screen: win.screenNamed(win.home) ?? win.screenNamed(win.focused) ?? Quickshell.screens[0]
+    visible: false
+    readonly property bool needed: win.rows.length > 0
+    onNeededChanged: {
+        if (win.needed) win.home = win.focused
+        win.visible = win.needed
+    }
+
     anchors { top: true; bottom: true; right: true }
     margins { top: 8; bottom: 8; right: 8 }
     exclusionMode: ExclusionMode.Normal
@@ -36,21 +73,18 @@ PanelWindow {
         spacing: 8
 
         Repeater {
-            model: ScriptModel { values: Notifications.toasts; objectProp: "key" }
+            model: ScriptModel { values: win.rows; objectProp: "key" }
 
             // the card, folding its room away as it goes
             Item {
                 id: toast
                 required property var modelData   // var: a notification entry map
-                readonly property bool critical: toast.modelData.critical
-                property bool leaving: false
-                property string reason: "expired"
-                function leave(why: string): void { toast.reason = why; toast.leaving = true }
-                // the app replaced it: the new text gets its full time again
-                readonly property int rev: toast.modelData.rev ?? 0
-                onRevChanged: {
-                    toast.leaving = false
-                    if (!toast.critical) countdown.restart()
+                readonly property string key: toast.modelData.key
+                readonly property bool leaving: !win.shown(toast.key)
+                function close(): void {
+                    const key = toast.key     // a local first: closing it can remove this card
+                    win.fold(key)
+                    Notifications.hideToast(key, "dismissed")
                 }
                 width: list.width
                 height: toast.leaving ? 0 : card.height
@@ -59,30 +93,22 @@ PanelWindow {
 
                 Behavior on height { Anim {} }
                 Behavior on opacity { Anim {} }
-                // gone from the list once folded (a local first: hiding it removes this toast)
                 Timer {
                     running: toast.leaving
                     interval: Theme.motionNormal
-                    onTriggered: { const key = toast.modelData.key, why = toast.reason; Notifications.hideToast(key, why) }
+                    onTriggered: { const key = toast.key; win.folded(key) }
                 }
 
                 NotificationCard {
                     id: card
                     width: toast.width
                     entry: toast.modelData
-                    remaining: toast.critical ? -1 : card.timeLeft
-                    property real timeLeft: 1
-                    onClosed: toast.leave("dismissed")
-                    onSeen: toast.leave("dismissed")
+                    clock: Notifications.clocks[toast.key] ?? null
+                    leaving: toast.leaving
+                    onHoveredChanged: Notifications.hold(toast.key, card.hovered)
+                    onClosed: toast.close()
+                    onSeen: toast.close()
 
-                    NumberAnimation on timeLeft {
-                        id: countdown
-                        running: !toast.critical
-                        paused: running && card.hovered
-                        from: 1; to: 0
-                        duration: Notifications.timeout(toast.modelData)
-                        onFinished: toast.leave("expired")
-                    }
                     NumberAnimation on opacity { from: 0; to: 1; duration: Theme.ms(180); easing.type: Easing.OutCubic }
                 }
             }

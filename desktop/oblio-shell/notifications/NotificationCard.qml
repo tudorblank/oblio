@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One notification entry (services/Notifications.qml): app icon, app and time, summary, body, its
 // picture, and its actions while the app still keeps it. Clicking it runs its default action
-// (without one: seen()); × is closed(). remaining (0..1, a card on its own) draws how long it has
-// left as a line along its bottom, shrinking to the left.
+// (without one: seen()); × is closed(). clock (a card on its own, Notifications.clocks) draws how
+// long it has left as a line along its bottom, shrinking to the left.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -20,10 +20,13 @@ Card {
 
     required property var entry         // var: a notification entry map (services/Notifications.qml)
     property bool compact: false        // in the list: fewer lines
-    property real remaining: -1         // -1: no countdown
+    property var clock: null            // var: an entry of Notifications.clocks; null: no countdown
+    property bool leaving: false        // on its way out: its buttons stay as they were
     readonly property bool hovered: hover.hovered
     // its buttons, as text: it changes only when they do, not whenever a notification comes or goes
-    readonly property string buttons: JSON.stringify(Notifications.actions(card.entry.key))
+    readonly property string actions: JSON.stringify(Notifications.actions(card.entry.key))
+    property string buttons: "[]"
+    onActionsChanged: if (!card.leaving) card.buttons = card.actions
     // the body's markup without pictures (they'd be fetched) and with links only to the web or mail
     function link(url: string): bool { return /^(https?:|mailto:)/i.test(url.trim()) }
     // text: var, the body may be missing
@@ -167,9 +170,22 @@ Card {
         }
     }
 
-    // the time left, along the bottom inside the corners
+    // the time left, along the bottom inside the corners. The render thread moves it: no code runs
+    // while it shrinks
     Rectangle {
-        visible: card.remaining >= 0
+        id: line
+        readonly property int turn: card.clock?.turn ?? 0
+        onTurnChanged: line.follow()
+        Component.onCompleted: line.follow()
+        // from where its clock is now; it stands still while that does
+        function follow(): void {
+            shrink.stop()
+            if (!card.clock) return
+            bar.x = line.width * (card.clock.left / card.clock.total - 1)
+            shrink.duration = card.clock.left
+            if (card.clock.since >= 0) shrink.start()
+        }
+        visible: card.clock !== null
         x: Theme.radius / 2
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 5
@@ -177,11 +193,21 @@ Card {
         height: 3
         radius: height / 2
         color: Theme.hairline
-        Rectangle {
-            width: parent.width * Math.max(0, card.remaining)
-            height: parent.height
-            radius: parent.radius
-            color: Theme.accent
+        Item {
+            anchors.fill: parent
+            clip: true
+            Rectangle {
+                id: bar
+                width: line.width
+                height: line.height
+                radius: line.radius
+                color: Theme.accent
+            }
+            XAnimator {
+                id: shrink
+                target: bar
+                to: -line.width
+            }
         }
     }
 }

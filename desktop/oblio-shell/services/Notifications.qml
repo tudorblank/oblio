@@ -54,10 +54,12 @@ Singleton {
     onToastsChanged: remember()
     onHistoryChanged: remember()
 
-    // ticks while anything is listed, so "5 min ago" moves on
+    // moves "5 min ago" on, only while a card is on screen (each one needs it: NotificationCard)
     property real now: Date.now()
     readonly property int tick: 30000            // "N min ago" is in minutes: twice a minute is enough
-    Timer { running: root.history.length > 0; interval: root.tick; repeat: true; onTriggered: root.now = Date.now() }
+    Demand { id: cards; onActiveChanged: if (cards.active) root.now = Date.now() }
+    function need(who: QtObject, on: bool): void { cards.need(who, on) }
+    Timer { running: cards.active; interval: root.tick; repeat: true; onTriggered: root.now = Date.now() }
 
     // how long an entry's card stays
     function timeout(e: var): int {
@@ -104,8 +106,10 @@ Singleton {
         hideToast(key, "dismissed")
         return true
     }
-    // var: a JS array of the live notification's NotificationActions
-    function actions(key: string): var { return (live[key]?.actions ?? []).filter(a => a.identifier !== "default") }
+    // var: the buttons of a live one, [{ id, text }]
+    function actions(key: string): var {
+        return (live[key]?.actions ?? []).filter(a => a.identifier !== "default").map(a => ({ id: a.identifier, text: a.text }))
+    }
     function ago(e: var): string { return Format.ago(e.time, now) }
     // the app's icon: what it sent, or its desktop entry's (by id, or found by the app's name)
     function icon(e: var): string { return Apps.icon(e.icon) }

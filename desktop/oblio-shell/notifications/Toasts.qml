@@ -68,6 +68,7 @@ PanelWindow {
 
                 NotificationCard {
                     id: card
+                    width: toast.width
                     entry: toast.modelData
                     remaining: toast.critical ? -1 : card.timeLeft
                     property real timeLeft: 1

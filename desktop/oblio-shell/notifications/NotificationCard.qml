@@ -176,16 +176,19 @@ Card {
         id: line
         readonly property int turn: card.clock?.turn ?? 0
         onTurnChanged: line.follow()
-        Component.onCompleted: line.follow()
-        // from where its clock is now; it stands still while that does
+        onWidthChanged: line.follow()
+        // from where its clock is now; it stands still while that does, and stays as it is without one
+        // (the card is folding away)
         function follow(): void {
+            if (!card.clock || line.width <= 0) return
+            const left = Notifications.leftOf(card.clock)
             shrink.stop()
-            if (!card.clock) return
-            bar.x = line.width * (card.clock.left / card.clock.total - 1)
-            shrink.duration = card.clock.left
+            bar.x = -run.x - line.width * (1 - left / card.clock.total)
+            shrink.to = -run.x - line.width
+            shrink.duration = left
             if (card.clock.since >= 0) shrink.start()
         }
-        visible: card.clock !== null
+        visible: !card.compact && !card.entry.critical
         x: Theme.radius / 2
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 5
@@ -193,11 +196,23 @@ Card {
         height: 3
         radius: height / 2
         color: Theme.hairline
+        // its round start, which the edge that cuts the bar off would square
+        Rectangle {
+            visible: bar.x > -run.x - line.width
+            width: line.height
+            height: line.height
+            radius: line.radius
+            color: Theme.accent
+        }
         Item {
-            anchors.fill: parent
+            id: run
+            x: 2
+            width: line.width - run.x
+            height: line.height
             clip: true
             Rectangle {
                 id: bar
+                x: -run.x - line.width          // no time left
                 width: line.width
                 height: line.height
                 radius: line.radius
@@ -206,7 +221,6 @@ Card {
             XAnimator {
                 id: shrink
                 target: bar
-                to: -line.width
             }
         }
     }

@@ -89,8 +89,9 @@ EdgePanel {
         onClicked: e => root.openMenu(back, e.x, e.y)
     }
 
-    // the tallest popup that fits on the screen, with the popover's room around it
-    readonly property real popupMaxHeight: (root.screen?.height ?? 0) - 2 * (8 + popover.padding)
+    // the tallest popup content that fits between the bar and the far side of the screen (beside a side
+    // bar: on the screen), with the popover's 8 px of room at both ends
+    readonly property real popupMaxHeight: (root.screen?.height ?? 0) - (root.vertical ? 0 : root.extent) - 2 * (8 + popover.padding)
     function closePopup(): void { popover.close() }
     // the widget whose popup is open (var: Popover.owner is a widget or a name)
     readonly property var popupOwner: popover.shown ? popover.owner : null

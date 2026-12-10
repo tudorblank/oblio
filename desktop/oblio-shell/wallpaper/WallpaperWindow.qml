@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The desktop's picture on one screen, under every window; a new one fades in over the old.
+// The desktop's picture on one screen, under every window; a new one fades in over the old. Two
+// Pictures take turns: `front` is the one shown, `back` loads the next one, fades in over it and
+// becomes the front; the old one lets its picture go. A change during a fade waits for its end.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -18,33 +20,62 @@ PanelWindow {
 
     // ShellScreen: qmllint can't see the members of PanelWindow.screen's type
     readonly property ShellScreen shellScreen: win.screen
-    readonly property string source: Paths.toUrl(Wallpaper.desktop)
-    onSourceChanged: {
-        fade.stop()
-        next.opacity = 0
-        next.source = win.source
-        if (!win.source) shown.source = ""
+    // the last size while the screen goes away (null then): another one would load the picture again
+    property size room: Qt.size(0, 0)
+    Binding {
+        target: win
+        property: "room"
+        value: Qt.size(win.shellScreen?.width ?? 0, win.shellScreen?.height ?? 0)
+        when: win.shellScreen !== null
+        restoreMode: Binding.RestoreNone
+    }
+
+    property Picture front: one
+    readonly property Picture back: win.front === one ? two : one
+
+    function change(): void {
+        const url = Paths.toUrl(Wallpaper.desktop)
+        if (url === "") {
+            fade.stop()
+            win.back.opacity = 0
+            win.front.url = win.back.url = ""
+        } else if (!fade.running) {
+            win.back.url = url === win.front.url ? "" : url
+        }
+    }
+    Component.onCompleted: win.front.url = Paths.toUrl(Wallpaper.desktop)
+    Connections {
+        target: Wallpaper
+        function onDesktopChanged(): void { win.change() }
     }
 
     component Picture: Image {
+        id: picture
+        property string url: ""
         anchors.fill: parent
+        z: win.front === picture ? 0 : 1
+        source: picture.url
         fillMode: Image.PreserveAspectCrop
-        sourceSize: Qt.size(win.shellScreen.width, win.shellScreen.height)
+        sourceSize: win.room
         asynchronous: true
+        onStatusChanged: if (picture.status === Image.Ready && win.back === picture && !fade.running) fade.start()
     }
+    Picture { id: one }
+    Picture { id: two; opacity: 0 }
 
-    Picture { id: shown; Component.onCompleted: shown.source = win.source }
-
-    Picture {
-        id: next
-        opacity: 0
-        onStatusChanged: if (next.status === Image.Ready && next.source !== shown.source) fade.restart()
-    }
-
-    // the new picture stays on top until the next change; the one under it catches up meanwhile
-    SequentialAnimation {
+    NumberAnimation {
         id: fade
-        NumberAnimation { target: next; property: "opacity"; to: 1; duration: Theme.ms(450); easing.type: Easing.InOutCubic }
-        ScriptAction { script: shown.source = next.source }
+        target: win.back
+        property: "opacity"
+        to: 1
+        duration: Theme.ms(450)
+        easing.type: Easing.InOutCubic
+        onFinished: {
+            const old = win.front
+            old.opacity = 0
+            old.url = ""
+            win.front = win.back
+            win.change()
+        }
     }
 }

@@ -21,12 +21,9 @@ Card {
     required property var entry         // var: a notification entry map (services/Notifications.qml)
     property bool compact: false        // in the list: fewer lines
     property real remaining: -1         // -1: no countdown
-    property bool leaving: false        // on its way out: its buttons stay as they were
     readonly property bool hovered: hover.hovered
     // its buttons, as text: it changes only when they do, not whenever a notification comes or goes
-    readonly property string actions: JSON.stringify(Notifications.actions(card.entry.key))
-    property string buttons: "[]"
-    onActionsChanged: if (!card.leaving) card.buttons = card.actions
+    readonly property string buttons: JSON.stringify(Notifications.actions(card.entry.key))
     // the body's markup without pictures (they'd be fetched) and with links only to the web or mail
     function link(url: string): bool { return /^(https?:|mailto:)/i.test(url.trim()) }
     // text: var, the body may be missing

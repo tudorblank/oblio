@@ -64,10 +64,9 @@ Singleton {
 
     // how long each card has left, by key: { total, left (ms, when it last started or stopped), since
     // (the watch's time then; -1 while it stands still: the pointer is on it) }. A critical one has
-    // none: it stays until closed
+    // none (it stays until closed), nor one on its way out
     property var clocks: ({})                    // var: a map, replaced on every change
     property string pointed: ""                   // the card the pointer is on
-    signal expired(key: string)                  // its time ran out: its card goes now
     ElapsedTimer { id: watch }                   // the date can be set while a card counts
     function setClock(key: string, total: real, left: real): void {
         clocks = Object.assign({}, clocks, { [key]: { total, left, since: pointed === key ? -1 : watch.elapsedMs() } })
@@ -82,10 +81,25 @@ Singleton {
         pointed = on ? key : ""
         for (const k of new Set([before, key])) if (clocks[k]) setClock(k, clocks[k].total, leftOf(clocks[k]))
     }
-    // only the cards shown have one
+    // cards on their way out, folding (Toasts says when they have: folded()): key -> why. Until then they
+    // and their notifications are still here: one its app replaces meanwhile opens again
+    property var leaving: ({})                   // var: a map, replaced on every change
+    function leave(key: string, reason: string): void {
+        leaving = Object.assign({}, leaving, { [key]: reason })
+        trim()
+    }
+    function folded(key: string): void { if (key in leaving) hideToast(key, leaving[key]) }
+    // one its app closed, or clicked to run its action, is gone at once (true: it folds like the others)
+    readonly property bool foldAll: false
+    function drop(key: string): void { if (foldAll) leave(key, "dismissed"); else hideToast(key, "dismissed") }
+    // only the cards shown have a clock or are leaving
     function trim(): void {
-        const kept = {}
-        for (const e of toasts) if (clocks[e.key] && !e.critical) kept[e.key] = clocks[e.key]
+        const going = {}, kept = {}
+        for (const e of toasts) {
+            if (e.key in leaving) going[e.key] = leaving[e.key]
+            else if (clocks[e.key] && !e.critical) kept[e.key] = clocks[e.key]
+        }
+        leaving = going
         clocks = kept
         if (!toasts.some(e => e.key === pointed)) pointed = ""
         schedule()
@@ -101,10 +115,7 @@ Singleton {
     Timer {
         id: expiry
         onTriggered: {
-            for (const k of Object.keys(root.clocks).filter(k => root.leftOf(root.clocks[k]) === 0)) {
-                root.expired(k)
-                root.hideToast(k, "expired")
-            }
+            for (const k of Object.keys(root.clocks).filter(k => root.leftOf(root.clocks[k]) === 0)) root.leave(k, "expired")
             root.schedule()
         }
     }
@@ -151,7 +162,7 @@ Singleton {
         const a = live[key]?.actions.find(a => a.identifier === id)
         if (!a) return false
         a.invoke()
-        hideToast(key, "dismissed")
+        drop(key)
         return true
     }
     // var: the buttons of a live one, [{ id, text }]
@@ -187,6 +198,7 @@ Singleton {
     }
     // a new card on top, or one's new text in its place; its time starts over
     function show(e: var): void {
+        delete leaving[e.key]
         toasts = toasts.some(t => t.key === e.key) ? toasts.map(t => t.key === e.key ? e : t) : [e].concat(toasts)
         if (!e.critical) setClock(e.key, timeout(e), timeout(e))
     }
@@ -285,8 +297,7 @@ Singleton {
             const l = {}
             for (const k in root.live) if (root.live[k]?.tracked) l[k] = root.live[k]
             root.live = l
-            const kept = root.toasts.filter(e => l[e.key] !== undefined)
-            if (kept.length !== root.toasts.length) root.toasts = kept
+            for (const e of root.toasts.filter(e => l[e.key] === undefined)) root.drop(e.key)
         }
     }
 
